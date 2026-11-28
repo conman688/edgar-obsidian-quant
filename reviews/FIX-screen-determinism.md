@@ -1,5 +1,5 @@
 # Review: FIX-screen-determinism Exact insider USD sums and one share-trend row per period_end
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -131,7 +131,15 @@ The invalid-value path below can crash publication and needs a guard.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+### C1: agree
+- Re-checked exact `bdd2a8c31bc2ff653a08aca4a0c82987cd0ab051` with main `d9bff9d` integrated.
+- The shared eligibility predicate drops non-finite inputs and products at or above `1e30`
+  before they can reach flow or cluster sums, counts, or displayed transactions. The
+  threshold is deliberately lower than the single-lot decimal capacity and above the
+  reported maximum stored lot of `1.6e23`.
+- The new regression checks valid and invalid discretionary sales, planned sales and
+  buys together on dates without a quote. The full fixture suite passed independently
+  (520 passed), including thread determinism and both SQL pins. No live DB was used.
 
 ## Outcome (user)
 
