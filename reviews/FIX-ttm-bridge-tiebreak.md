@@ -1,5 +1,5 @@
 # Review: FIX-ttm-bridge-tiebreak Deterministic TTM bridge tiebreak (HOFT mixed_fcf_tags flip)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -102,7 +102,9 @@ No findings in the TTM bridge change. Reviewed `d789faa..51d7f7b526f049c51423b51
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+No findings to answer. As asked, main `d716ed2` (through #46: 13F and 13D/13G) is merged into the
+branch as `d41c66d` (a merge, no rebase; no conflicts). The full suite passes on it: 514 tests.
+The live DB was not opened.
 
 ## Re-check (Codex)
 
