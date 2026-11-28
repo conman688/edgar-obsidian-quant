@@ -528,3 +528,149 @@ def short_interest_sql() -> str:
     WHERE s.known_at <= $as_of AND s.settlement_date > $as_of - INTERVAL {SHORT_INTEREST_MAX_AGE_DAYS} DAY
     QUALIFY row_number() OVER (PARTITION BY ps.cik ORDER BY s.settlement_date DESC) = 1
     """
+
+
+# M12-B6: 13F institutional holdings. A quarter is read once its filing deadline has passed.
+
+# A CUSIP's validity under its symbol ends this long after its last fails-to-deliver sighting
+# when the next CUSIP under that symbol was first seen much later (a reused ticker).
+CUSIP_SLACK_DAYS = 92
+
+
+def cusip_periods_sql() -> str:
+    """When each CUSIP stands for a company: its fails-to-deliver symbol is the company's current
+    ticker (price_status; a ticker two companies hold maps to neither). A CUSIP seen under another
+    symbol more than CUSIP_SLACK_DAYS after its last sighting under this one only borrowed the
+    ticker (live: the Roundhill Metaverse ETF traded as META 2021-07..2022-01, then METV to
+    2026-10) and never stands for the company. Days under a temporary symbol at a CUSIP change
+    do not count (live: HON's old CUSIP under HONZZZZ for 15 days, LRCX's under LRCXXXXX).
+    The others take turns in order of their first sighting under any symbol (live: Meta's
+    30303M102 traded as FB until 2022-06): each is valid from that sighting (the first one from
+    the start, so it covers years before its first fail) until the next one's, or until
+    CUSIP_SLACK_DAYS after its own last sighting if that is earlier. A same-ticker CUSIP change
+    (reverse split, reorganisation) keeps the company's history; an old issuer's CUSIP under a
+    reused ticker stays with the years it traded. Callers also require the quarter to fall in
+    the company's own price history."""
+    return f"""
+    WITH c AS (SELECT cusip, min(first_seen) AS first_any, max(last_seen) AS last_any FROM cusip_symbols GROUP BY cusip),
+         own AS (SELECT s.symbol, s.cusip, c.first_any, s.last_seen
+                 FROM cusip_symbols s JOIN c USING (cusip)
+                 WHERE NOT EXISTS (SELECT 1 FROM cusip_symbols o WHERE o.cusip = s.cusip AND o.symbol <> s.symbol
+                                   AND o.last_seen > s.last_seen + INTERVAL {CUSIP_SLACK_DAYS} DAY)),
+         e AS (SELECT symbol, cusip, first_any, lag(last_seen) OVER w AS prev_last, row_number() OVER w AS k
+               FROM own WINDOW w AS (PARTITION BY symbol ORDER BY first_any, cusip)),
+         v AS (SELECT symbol, cusip, k,
+                      CASE WHEN k = 1 THEN DATE '0001-01-01'
+                           ELSE least(first_any, CAST(prev_last + INTERVAL {CUSIP_SLACK_DAYS} DAY AS DATE)) END AS valid_from
+               FROM e),
+         iv AS (SELECT *, coalesce(lead(valid_from) OVER (PARTITION BY symbol ORDER BY k), DATE '9999-12-31') AS valid_to
+                FROM v),
+         t AS (SELECT ticker, min(cik) AS cik, min(first_date) AS price_from, max(last_date) AS price_to
+               FROM price_status GROUP BY ticker HAVING count(*) = 1)
+    SELECT t.cik, iv.cusip, iv.valid_from, iv.valid_to, t.price_from, t.price_to
+    FROM iv JOIN t ON t.ticker = iv.symbol
+    """
+
+
+def institutional_sql() -> str:
+    """Per mapped company, the newest 13F quarter with on-time reports whose deadline is <= as_of
+    (never the quarter end). Shares are read under the CUSIP valid at that quarter's end. A
+    manager holds the company in a quarter if it reports any CUSIP valid for the company during
+    that quarter (live HON 2026-06-30: the new CUSIP came on 2026-06-16 and some managers still
+    reported the old one). A company no manager reported has 0 holders. New and exited count
+    managers with a report in both this quarter and the one before, so a CUSIP change is not a
+    change of holders; NULL when the quarter before has no on-time reports. Binds $as_of."""
+    return f"""
+    WITH p AS (SELECT * FROM form13f_periods WHERE deadline <= $as_of AND filers > 0 ORDER BY period DESC LIMIT 1),
+         pp AS (SELECT f.period FROM form13f_periods f CROSS JOIN p
+                WHERE f.period = last_day(p.period - INTERVAL 3 MONTH) AND f.filers > 0),
+         cp AS ({cusip_periods_sql()}),
+         m AS (SELECT c.cik, c.cusip FROM cp c CROSS JOIN p
+               WHERE c.valid_from <= p.period AND p.period < c.valid_to AND c.price_from <= p.period
+                 AND p.period <= c.price_to + INTERVAL {CUSIP_SLACK_DAYS} DAY),
+         -- every CUSIP valid for the company at some time in quarter q (ending q.period)
+         cq AS (SELECT c.cik, c.cusip, p.period FROM cp c CROSS JOIN p
+                WHERE c.cik IN (SELECT cik FROM m) AND c.valid_from <= p.period
+                  AND c.valid_to > last_day(p.period - INTERVAL 3 MONTH)
+                UNION ALL
+                SELECT c.cik, c.cusip, pp.period FROM cp c CROSS JOIN pp
+                WHERE c.cik IN (SELECT cik FROM m) AND c.valid_from <= pp.period
+                  AND c.valid_to > last_day(pp.period - INTERVAL 3 MONTH)),
+         h AS (SELECT DISTINCT cq.cik, cq.period, f.filer_cik FROM cq
+               JOIN form13f_positions f ON f.cusip = cq.cusip AND f.period = cq.period),
+         both_ AS (SELECT f.filer_cik FROM form13f_positions f JOIN p USING (period)
+                   INTERSECT SELECT f.filer_cik FROM form13f_positions f JOIN pp USING (period)),
+         cur AS (SELECT h.cik, h.filer_cik FROM h JOIN p USING (period)),
+         chg AS (SELECT coalesce(c.cik, o.cik) AS cik, count(*) FILTER (WHERE o.filer_cik IS NULL) AS new_,
+                        count(*) FILTER (WHERE c.filer_cik IS NULL) AS gone
+                 FROM (SELECT * FROM cur WHERE filer_cik IN (SELECT filer_cik FROM both_)) c
+                 FULL JOIN (SELECT h.cik, h.filer_cik FROM h JOIN pp USING (period)
+                            WHERE h.filer_cik IN (SELECT filer_cik FROM both_)) o
+                   ON o.cik = c.cik AND o.filer_cik = c.filer_cik
+                 GROUP BY 1),
+         n AS (SELECT cik, count(*) AS holders FROM cur GROUP BY cik)
+    SELECT m.cik, p.period AS inst_period, p.deadline AS inst_known_at, q.title AS inst_title,
+           coalesce(n.holders, 0) AS inst_holders, coalesce(q.shares, 0) AS inst_shares,
+           CASE WHEN EXISTS (SELECT 1 FROM pp) THEN coalesce(chg.new_, 0) END AS inst_holders_new,
+           CASE WHEN EXISTS (SELECT 1 FROM pp) THEN coalesce(chg.gone, 0) END AS inst_holders_exited
+    FROM m CROSS JOIN p LEFT JOIN form13f_quarters q ON q.period = p.period AND q.cusip = m.cusip
+    LEFT JOIN chg ON chg.cik = m.cik LEFT JOIN n ON n.cik = m.cik
+    """
+
+
+STAKE_MIN_PCT = 5.0
+NEW_13D_DAYS = 90
+STAKE_MAX_AGE_DAYS = 3 * 365
+XML_13G_FROM = date(2024, 12, 18)       # structured 13D/13G required; legacy 13G is not loaded
+
+
+def stakes_coverage_sql() -> str:
+    """One row: whether 13D and 13G counts are known at $as_of (review C1, C3). 13D is known from
+    the first indexed quarter, inside an indexed quarter, before the day that quarter's form.idx
+    was read (later filings are not in it), and before the oldest indexed filing naming a priced
+    company that is not loaded yet (a failed fetch, --limit or a stopped run). 13G also needs
+    XML_13G_FROM. Outside, a count of 0 would pass a missing input as a good value."""
+    return f"""
+    WITH q AS (SELECT make_date(CAST(left(quarter, 4) AS INTEGER), 3 * CAST(right(quarter, 1) AS INTEGER) - 2, 1)
+                          AS q_start, CAST(indexed_at AS DATE) AS read_on
+               FROM sched13_quarters),
+         missing AS (SELECT min(filed) AS first_missing FROM sched13_index
+                     WHERE accn IN (SELECT accn FROM sched13_index WHERE cik IN (SELECT cik FROM price_status))
+                       AND accn NOT IN (SELECT accn FROM sched13_filings WHERE status IN ('done', 'skipped'))),
+         k AS (SELECT coalesce($as_of >= (SELECT min(q_start) FROM q)
+                               AND EXISTS (SELECT 1 FROM q WHERE q_start <= $as_of AND $as_of < q_start + INTERVAL 3 MONTH
+                                                             AND $as_of < read_on)
+                               AND coalesce($as_of < (SELECT first_missing FROM missing), true), false) AS known)
+    SELECT known AS has_13d, known AND $as_of >= DATE '{XML_13G_FROM}' AS has_13g FROM k
+    """
+
+
+def stakes_sql() -> str:
+    """Per issuer, the stakes of 5% or more at $as_of (M12-B7): each filer's latest Schedule 13D or
+    13G filed on or before as_of (never by event date) stands, so an amendment below 5% ends the
+    stake and a filer moving from 13G to 13D counts once, under 13D. A filing listed under its
+    subject only has no filer: it stands for itself. Unreadable percents count as no stake.
+    A stake whose latest filing is more than STAKE_MAX_AGE_DAYS old is not counted: filers often stop
+    filing without an exit (live JOB: 17 of 20 such 13D stakes were last filed 2005-2017).
+    new_13d: a holder of a 13D stake whose initial 13D was filed in the last NEW_13D_DAYS."""
+    return f"""
+    WITH s AS (SELECT *, coalesce(CAST(filer_cik AS VARCHAR), accn) AS holder FROM sched13_stakes
+               WHERE filed <= $as_of AND issuer_cik IS NOT NULL),
+         last AS (SELECT * FROM s
+                  QUALIFY row_number() OVER (PARTITION BY issuer_cik, holder
+                                             ORDER BY filed DESC, accepted DESC NULLS LAST, accn DESC) = 1),
+         on_ AS (SELECT l.*, n.holder IS NOT NULL AS new_ FROM last l
+                 LEFT JOIN (SELECT DISTINCT issuer_cik, holder FROM s
+                            WHERE form = '13D' AND NOT amendment AND filed > $as_of - INTERVAL {NEW_13D_DAYS} DAY) n
+                   USING (issuer_cik, holder)
+                 WHERE l.pct >= {STAKE_MIN_PCT} AND l.filed > $as_of - INTERVAL {STAKE_MAX_AGE_DAYS} DAY)
+    SELECT issuer_cik AS cik,
+           count(*) FILTER (WHERE form = '13D') AS holders_13d,
+           max(pct) FILTER (WHERE form = '13D') AS max_pct_13d,
+           max(filed) FILTER (WHERE form = '13D') AS last_filed_13d,
+           arg_max(filer_name, pct) FILTER (WHERE form = '13D') AS top_filer_13d,
+           count(*) FILTER (WHERE form = '13G') AS holders_13g,
+           max(pct) FILTER (WHERE form = '13G') AS max_pct_13g,
+           bool_or(form = '13D' AND new_) AS new_13d
+    FROM on_ GROUP BY issuer_cik
+    """

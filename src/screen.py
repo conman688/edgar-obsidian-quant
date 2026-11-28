@@ -28,7 +28,8 @@ import pyarrow.parquet as pq
 
 from src.db.pit import Policy
 from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, UNTRUSTED_SHARE_ISSUES, cluster_buys_sql,
-                             events_8k_sql, insider_flow_sql, last_results_8k_sql, share_trend_sql, short_interest_sql, valuation_sql)
+                             events_8k_sql, insider_flow_sql, institutional_sql, last_results_8k_sql, share_trend_sql,
+                             short_interest_sql, stakes_coverage_sql, stakes_sql, valuation_sql)
 
 
 @dataclass(frozen=True)
@@ -116,6 +117,11 @@ def rank_sql(filters: Filters, source: str) -> str:
     """
 
 
+# M12-B6: 13F titles of class that are not the ordinary shares the cover page counts.
+INST_ADR_RE = r"\bADRS?\b|\bADS\b|SPON|DEPOSITAR"
+INST_CLASS_RE = r"\bCL(ASS)?\.?\s*[A-Z]\b"
+
+
 def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
     """Ranked rows (one as_of) plus M12 information: insider selling and `signals`. Joined
     after ranking, so status, rank and order are exactly `ranked`'s. Binds $as_of.
@@ -129,22 +135,43 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
            FROM ({events_8k_sql()}) GROUP BY cik),
     res AS ({last_results_8k_sql()}),
     si AS ({short_interest_sql()}),
+    inst AS ({institutional_sql()}),
+    st AS ({stakes_sql()}),
+    cov AS ({stakes_coverage_sql()}),
     x0 AS (
         SELECT r.*,
                -- FINRA counts shares at settlement: put them on the price date's split basis.
                si.short_shares * split_factor(r.cik, si.settlement_date) / split_factor(r.cik, r.price_date)
                    / nullif(r.mcap / nullif(r.close_raw, 0), 0) AS si_ratio,
-               si.days_to_cover, si.settlement_date AS short_settlement_date, si.known_at AS short_known_at
-        FROM r LEFT JOIN si ON si.cik = r.cik
+               si.days_to_cover, si.settlement_date AS short_settlement_date, si.known_at AS short_known_at,
+               -- 13F shares at the quarter end, on the price date's split basis (M12-B6).
+               inst.inst_shares * split_factor(r.cik, inst.inst_period) / split_factor(r.cik, r.price_date)
+                   / nullif(r.mcap / nullif(r.close_raw, 0), 0) AS inst_ratio,
+               inst.inst_period, inst.inst_known_at, inst.inst_title, inst.inst_holders, inst.inst_holders_new,
+               inst.inst_holders_exited
+        FROM r LEFT JOIN si ON si.cik = r.cik LEFT JOIN inst ON inst.cik = r.cik
     ),
     -- A share of shares outstanding only where the count can be trusted: not stale, jumped or
     -- a 20-F/40-F count, and not below the short position itself (cover counts of 1 or 1,000
     -- shares). Days to cover is FINRA's own figure and is kept.
-    x AS (
-        SELECT * EXCLUDE (si_ratio),
+    x1 AS (
+        SELECT * EXCLUDE (si_ratio, inst_title),
                CASE WHEN NOT list_has_any(issues, {list(UNTRUSTED_SHARE_ISSUES)}) AND si_ratio <= 1
-                    THEN si_ratio END AS short_interest_pct
+                    THEN si_ratio END AS short_interest_pct,
+               -- Why 13F shares are not a share of shares outstanding: 13F counts depositary
+               -- shares or one class, or the count is untrusted. Above 100% is shown and flagged
+               -- (managers sharing discretion can report the same shares).
+               CASE WHEN inst_holders IS NULL THEN NULL
+                    WHEN regexp_matches(coalesce(inst_title, ''), '{INST_ADR_RE}') THEN 'adr'
+                    WHEN regexp_matches(coalesce(inst_title, ''), '{INST_CLASS_RE}') THEN 'share_class'
+                    WHEN list_has_any(issues, {list(UNTRUSTED_SHARE_ISSUES)}) THEN 'untrusted_shares'
+                    WHEN inst_ratio > 1 THEN 'above_100pct' END AS inst_pct_note
         FROM x0
+    ),
+    x AS (
+        SELECT * EXCLUDE (inst_ratio),
+               CASE WHEN inst_pct_note IS NULL OR inst_pct_note = 'above_100pct' THEN inst_ratio END AS inst_pct
+        FROM x1
     )
     SELECT r.*,
            fl.usd_sold AS insider_sell_90d_usd, fl.n_sellers, fl.sellers,
@@ -154,12 +181,22 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
            list_filter([CASE WHEN fl.n_sellers >= 2 THEN 'cluster_sell' END,
                         CASE WHEN r.n_insiders IS NOT NULL AND fl.n_peer_sellers > 0 THEN 'buy_while_peers_sell' END,
                         {eight_k},
-                        CASE WHEN r.short_interest_pct >= {HIGH_SHORT_INTEREST} THEN 'high_short_interest' END],
+                        CASE WHEN r.short_interest_pct >= {HIGH_SHORT_INTEREST} THEN 'high_short_interest' END,
+                        CASE WHEN st.new_13d THEN 'new_13d' END],
                        lambda x: x IS NOT NULL) AS signals,
-           ev.accns AS form8k_accns, res.last_results_8k
+           ev.accns AS form8k_accns, res.last_results_8k,
+           -- Schedule 13D/13G stakes of 5% or more (M12-B7)
+           -- NULL where no filings are loaded for as_of (review C1); 13G only from XML_13G_FROM.
+           CASE WHEN cov.has_13d THEN coalesce(st.holders_13d, 0) END AS holders_13d,
+           CASE WHEN cov.has_13d THEN st.max_pct_13d END AS max_pct_13d,
+           CASE WHEN cov.has_13d THEN st.last_filed_13d END AS last_filed_13d,
+           CASE WHEN cov.has_13d THEN st.top_filer_13d END AS top_filer_13d,
+           CASE WHEN cov.has_13g THEN coalesce(st.holders_13g, 0) END AS holders_13g,
+           CASE WHEN cov.has_13g THEN st.max_pct_13g END AS max_pct_13g
     FROM x r LEFT JOIN fl ON fl.issuer_cik = r.cik
     LEFT JOIN ev ON ev.cik = r.cik
     LEFT JOIN res ON res.cik = r.cik
+    LEFT JOIN st ON st.cik = r.cik CROSS JOIN cov
     ORDER BY r.as_of, CASE r.status WHEN 'shortlist' THEN 0 WHEN 'quarantine' THEN 1 ELSE 2 END,
              r.ev_ebit NULLS LAST, r.cik
     """

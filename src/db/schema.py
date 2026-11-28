@@ -408,6 +408,103 @@ CREATE TABLE IF NOT EXISTS cboe_daily (
     PRIMARY KEY (index_id, trade_date)
 );
 """),
+    (13, """
+-- M12-B6: 13F institutional holdings, one row per quarter and CUSIP. A quarter counts only the
+-- reports filed by its deadline (quarter end + 45 days, next business day), so a row never
+-- changes and is known from that deadline. Shares on SH lines only: no options, no PRN.
+CREATE TABLE IF NOT EXISTS form13f_quarters (
+    period          DATE    NOT NULL,
+    cusip           VARCHAR NOT NULL,
+    holders         INTEGER NOT NULL,
+    shares          BIGINT  NOT NULL,
+    title           VARCHAR,            -- the most common title of class (ADR, CL A, COM, ...)
+    known_at        DATE    NOT NULL,
+    PRIMARY KEY (period, cusip)
+);
+-- One row per quarter: what its window held by the deadline.
+CREATE TABLE IF NOT EXISTS form13f_periods (
+    period        DATE      PRIMARY KEY,
+    deadline      DATE      NOT NULL,
+    source_file   VARCHAR   NOT NULL,
+    filers        INTEGER   NOT NULL,   -- managers with a holdings or combination report
+    notices       INTEGER   NOT NULL,   -- 13F-NT: holdings reported by another manager
+    restatements  INTEGER   NOT NULL,
+    new_holdings  INTEGER   NOT NULL,
+    other_amendments INTEGER NOT NULL,  -- no amendment type: not used
+    late          INTEGER   NOT NULL,   -- reports for the quarter filed after the deadline: not used
+    elsewhere     INTEGER   NOT NULL,   -- on-time reports for another quarter found in this window
+    bad_cusip_rows INTEGER  NOT NULL,   -- SH lines whose CUSIP is not 9 characters or fails its check digit
+    outlier_rows  INTEGER   NOT NULL,   -- SH lines dropped: price (value / shares) off the CUSIP's median in the filing's unit
+    outlier_filers INTEGER  NOT NULL,   -- reports dropped whole: as many lines off the median as in the filing's unit
+    cusips        INTEGER   NOT NULL,
+    loaded_at     TIMESTAMP NOT NULL
+);
+-- Every loaded quarter's positions per manager. New and exited managers are counted from it per
+-- company when read, across the company's CUSIP at each quarter. cusip NULL marks a manager with
+-- a report and no SH lines; a report dropped whole has no rows.
+CREATE TABLE IF NOT EXISTS form13f_positions (
+    period     DATE    NOT NULL,
+    filer_cik  INTEGER NOT NULL,
+    cusip      VARCHAR,
+    shares     BIGINT
+);
+-- SEC fails-to-deliver files pair a CUSIP with the ticker it traded under (first and last
+-- settlement date seen). The only SEC source of CUSIP-ticker pairs.
+CREATE TABLE IF NOT EXISTS cusip_symbols (
+    cusip        VARCHAR NOT NULL,
+    symbol       VARCHAR NOT NULL,
+    first_seen   DATE    NOT NULL,
+    last_seen    DATE    NOT NULL,
+    description  VARCHAR,
+    PRIMARY KEY (cusip, symbol)
+);
+"""),
+    (14, """
+-- M12-B7: Schedule 13D/13G stakes of 5% or more. Filings come one by one from the quarterly
+-- form.idx (each is listed under the subject and under the filer). XML from 2024-12-18 (13D and
+-- 13G); legacy SC 13D and SC 13D/A text before. Known at the filing date, never the event date.
+CREATE TABLE IF NOT EXISTS sched13_index (
+    quarter    VARCHAR NOT NULL,
+    accn       VARCHAR NOT NULL,
+    cik        INTEGER NOT NULL,
+    form_type  VARCHAR NOT NULL,
+    filed      DATE    NOT NULL,
+    path       VARCHAR NOT NULL,
+    PRIMARY KEY (accn, cik)
+);
+-- Each quarter whose form.idx was read, even if it listed no 13D/13G line: counts are known
+-- (0 or more) only for dates inside the indexed quarters.
+CREATE TABLE IF NOT EXISTS sched13_quarters (
+    quarter     VARCHAR PRIMARY KEY,
+    lines       INTEGER   NOT NULL,
+    indexed_at  TIMESTAMP NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sched13_filings (
+    accn        VARCHAR PRIMARY KEY,
+    status      VARCHAR   NOT NULL,     -- done, skipped (no schedule document) or failed (retried)
+    error       VARCHAR,
+    fetched_at  TIMESTAMP NOT NULL
+);
+-- One row per filing. The stake is the largest reporting person's: group members repeat it.
+CREATE TABLE IF NOT EXISTS sched13_stakes (
+    accn        VARCHAR PRIMARY KEY,
+    form        VARCHAR NOT NULL,       -- 13D or 13G
+    amendment   BOOLEAN NOT NULL,
+    form_type   VARCHAR NOT NULL,       -- as indexed: SCHEDULE 13D/A, SC 13D, ...
+    source      VARCHAR NOT NULL,       -- xml or text (legacy cover page)
+    issuer_cik  INTEGER,                -- XML issuer, else the header's subject company
+    filer_cik   INTEGER,                -- the header's FILED BY; NULL when only the subject is listed
+    filer_name  VARCHAR,
+    cusip       VARCHAR,
+    event_date  DATE,                   -- the event that required the filing
+    filed       DATE    NOT NULL,       -- the known-at date
+    accepted    TIMESTAMP,
+    rule        VARCHAR,                -- 13G only: 13d-1(b), (c) or (d)
+    persons     INTEGER NOT NULL,
+    shares      DOUBLE,                 -- NULL when the cover page could not be read
+    pct         DOUBLE                  -- percent of class, NULL when the cover page could not be read
+);
+"""),
 ]
 
 # Macros and views are code, not data: recreated on every connect so edits take effect.
