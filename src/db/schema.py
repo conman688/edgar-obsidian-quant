@@ -519,11 +519,13 @@ CREATE TABLE IF NOT EXISTS filings_nt (
     primary_doc  VARCHAR,
     PRIMARY KEY (accn, cik)
 );
--- Each snapshot whose notices were loaded, and the last day it is complete through: the day
--- before its newest filing of any form (read from the archive, so a replayed old zip stays old).
+-- Each snapshot with a trustworthy date, and the last day it is complete through: the day before
+-- the earlier of its quorum horizon (the newest day 20 company files had filed by) and SEC's
+-- Last-Modified for those exact bytes. No provenance: no row, so counts stay unknown.
 CREATE TABLE IF NOT EXISTS filings_nt_snapshots (
     sha256            VARCHAR   PRIMARY KEY,
     complete_through  DATE      NOT NULL,
+    published_et      TIMESTAMP NOT NULL,   -- SEC's Last-Modified, Eastern time
     loaded_at         TIMESTAMP NOT NULL
 );
 """),

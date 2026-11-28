@@ -198,11 +198,10 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
            CASE WHEN cov.has_13d THEN st.top_filer_13d END AS top_filer_13d,
            CASE WHEN cov.has_13g THEN coalesce(st.holders_13g, 0) END AS holders_13g,
            CASE WHEN cov.has_13g THEN st.max_pct_13g END AS max_pct_13g,
-           -- NT 10-K / NT 10-Q late-filing notices (M12-B9); NULL where none are loaded. The count
+           -- NT 10-K / NT 10-Q late-filing notices (M12-B9); the count is NULL without a dated snapshot. It
            -- runs to nt_known_through, the last day the loaded snapshots cover (review C1).
            CASE WHEN covnt.has_nt THEN coalesce(nt.nt_count_2y, 0) END AS nt_count_2y,
-           CASE WHEN covnt.has_nt THEN nt.nt_last_filed END AS nt_last_filed,
-           CASE WHEN covnt.has_nt THEN nt.nt_last_form END AS nt_last_form,
+           nt.nt_last_filed, nt.nt_last_form,       -- observed: shown even when the count is unknown
            covnt.nt_known_through
     FROM x r LEFT JOIN fl ON fl.issuer_cik = r.cik
     LEFT JOIN ev ON ev.cik = r.cik

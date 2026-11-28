@@ -48,7 +48,8 @@ def dating(filed, n=DATING, first=9_000_000):
 
 def published_on(day):
     """SEC's Last-Modified for a snapshot built late on `day` (Eastern time)."""
-    return datetime.fromisoformat(f"{day}T23:21:09-05:00")
+    from zoneinfo import ZoneInfo
+    return datetime.fromisoformat(f"{day}T23:21:09").replace(tzinfo=ZoneInfo("America/New_York"))
 
 
 def load(con, tmp_path, recent, pages=(), sha=SHA, sic="3571", through="2024-09-30", extra=None,
@@ -183,7 +184,8 @@ def test_company_note_dashboard_and_source_note_show_nt(con, tmp_path):
 def test_the_note_says_none_or_not_loaded(con, tmp_path):
     add_buy(con, CIK, "b1")
     sync_vault(con, tmp_path / "v1", AS_OF)
-    assert "Late-filing notices (NT 10-K, NT 10-Q) are not loaded." in (tmp_path / "v1" / "Companies" / "ACME.md").read_text()
+    assert ("The count of late-filing notices (NT 10-K, NT 10-Q) is unknown: no dated SEC list is loaded."
+            in (tmp_path / "v1" / "Companies" / "ACME.md").read_text())
     load(con, tmp_path, [ev("a1", "2024-08-01", "8.01")])
     sync_vault(con, tmp_path / "v2", AS_OF)
     assert ("No late-filing notice (NT 10-K, NT 10-Q) in the 2 years to 2024-09-03."
@@ -274,6 +276,7 @@ def test_without_provenance_coverage_is_unknown(con, tmp_path):
     load(con, tmp_path, [nt("n1", "2024-08-15")], published=None)
     r = row(con)
     assert (r["nt_count_2y"], r["nt_known_through"]) == (None, None) and "late_filing" in r["signals"]
+    assert (r["nt_last_filed"], r["nt_last_form"]) == (date(2024, 8, 15), "NT 10-K")    # observed
 
 
 def test_replaying_identical_bytes_later_never_extends_coverage(con, tmp_path):

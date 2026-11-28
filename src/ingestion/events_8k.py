@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import json
 import zipfile
+from collections import Counter
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import duckdb
@@ -27,6 +29,10 @@ STAGE = "filings_8k"
 FORMS = ("8-K", "8-K/A")
 NT_STAGE = "filings_nt"
 NT_FORMS = ("NT 10-K", "NT 10-K/A", "NT 10-Q", "NT 10-Q/A")
+# The archive's horizon: the newest day by which this many company files had filed (review C2).
+# One filer's stray date cannot move it; the live 2026-11-28 archive has 1,466 at its newest day.
+DATING_QUORUM = 20
+EASTERN = ZoneInfo("America/New_York")
 BATCH = 200_000
 
 SCHEMA = pa.schema([
@@ -84,18 +90,40 @@ def load_8k_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str) -> int:
     return _load_zip(con, path, sha256, STAGE, "filings_8k", FORMS)
 
 
-def load_nt_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str) -> int:
-    """Insert the snapshot's NT 10-K / NT 10-Q notices not stored yet (M12-B9)."""
-    return _load_zip(con, path, sha256, NT_STAGE, "filings_nt", NT_FORMS)
+def load_nt_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str,
+                published: datetime | None = None) -> int:
+    """Insert the snapshot's NT 10-K / NT 10-Q notices not stored yet (M12-B9). `published` is
+    the snapshot's provenance (SEC's Last-Modified, matched to this sha256). The snapshot is
+    recorded as complete through the day before the earlier of its quorum horizon and that
+    publication date (Eastern). With no provenance or no quorum it is not recorded, so counts
+    stay unknown; the notices still load (review C2)."""
+    return _load_zip(con, path, sha256, NT_STAGE, "filings_nt", NT_FORMS, published)
+
+
+def _filing_day(v) -> date | None:
+    try:
+        return date.fromisoformat(v[:10]) if isinstance(v, str) and v else None
+    except ValueError:
+        return None
+
+
+def _horizon(newest_by_company: Counter) -> date | None:
+    """The newest day such that DATING_QUORUM company files have their newest filing on or after it."""
+    seen = 0
+    for day in sorted(newest_by_company, reverse=True):
+        seen += newest_by_company[day]
+        if seen >= DATING_QUORUM:
+            return day
+    return None
 
 
 def _load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, stage: str, table: str,
-              keep: tuple[str, ...]) -> int:
+              keep: tuple[str, ...], published: datetime | None = None) -> int:
     assert table in ("filings_8k", "filings_nt"), table
     if ledger.is_done(con, key(sha256), stage, SCHEMA_VERSION):
         return 0
     inserted = 0
-    newest: date | None = None          # the newest filing of any form: dates the snapshot
+    newest = Counter()                  # NT only: each company file's newest filing day
     batch: list[tuple] = []
 
     def flush() -> None:
@@ -120,10 +148,11 @@ def _load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, stage: st
                 if not (name.startswith("CIK") and name.endswith(".json") and "-submissions-" not in name):
                     continue
                 doc = json.loads(z.read(name))
-                # Every company file dates the archive, profiled or not.
-                dates = [d for d in (((doc.get("filings") or {}).get("recent") or {}).get("filingDate") or []) if d]
-                if dates:
-                    newest = max(newest, _date(max(dates))) if newest else _date(max(dates))
+                if table == "filings_nt":       # every company file dates the archive, profiled or not
+                    days = [d for d in map(_filing_day, ((doc.get("filings") or {}).get("recent") or {}).get("filingDate") or [])
+                            if d]
+                    if days:
+                        newest[max(days)] += 1
                 if not _profiled(doc):
                     continue
                 cik = int(doc["cik"])
@@ -136,11 +165,11 @@ def _load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, stage: st
                 if len(batch) >= BATCH:
                     flush()
         flush()
-        if table == "filings_nt":
-            if newest is None:
-                raise IncompleteSnapshot(f"{path.name} lists no filings: nothing dates it")
-            con.execute("INSERT OR REPLACE INTO filings_nt_snapshots VALUES (?, ?, now())",
-                        [sha256, newest - timedelta(days=1)])
+        horizon = _horizon(newest) if table == "filings_nt" else None
+        if horizon and published:
+            day = min(horizon, published.astimezone(EASTERN).date())
+            con.execute("INSERT OR REPLACE INTO filings_nt_snapshots VALUES (?, ?, ?, now())",
+                        [sha256, day - timedelta(days=1), published.astimezone(EASTERN).replace(tzinfo=None)])
         ledger.mark(con, key(sha256), stage, SCHEMA_VERSION, "done", sha256, output_ref=f"{table}+={inserted}")
         con.commit()
     except BaseException:

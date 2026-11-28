@@ -557,12 +557,14 @@ def late_filings_sql() -> str:
 
 
 def late_filings_coverage_sql() -> str:
-    """One row: whether NT notices are loaded at all, and the last day they are complete through
-    at as_of: the newest loaded snapshot's complete_through, or as_of if earlier. A weekday screen
+    """One row: whether a dated NT snapshot is loaded (one with provenance; review C2), and the
+    last day the notices are complete through at as_of: the newest loaded snapshot's complete_through, or as_of if earlier. A weekday screen
     after the Saturday snapshot is complete only through the day before that snapshot's newest
     filing (review C1)."""
+    # least() skips NULLs in DuckDB: with no dated snapshot it would return as_of.
     return """SELECT max(complete_through) IS NOT NULL AS has_nt,
-                     least(CAST($as_of AS DATE), max(complete_through)) AS nt_known_through
+                     CASE WHEN max(complete_through) IS NOT NULL
+                          THEN least(CAST($as_of AS DATE), max(complete_through)) END AS nt_known_through
               FROM filings_nt_snapshots"""
 
 
