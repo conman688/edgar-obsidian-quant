@@ -441,7 +441,8 @@ def test_a_submission_in_a_privacy_enhanced_envelope_is_accepted(con):
     assert not _is_submission(b"<html>Temporary upstream error</html>", N1)
 
 
-@pytest.mark.parametrize("bad", ["NaN", "Infinity", "10000000000000000"])
+@pytest.mark.parametrize("bad", ["NaN", "Infinity", "10000000000000000",
+                                 "9999999999999999.995", "-9999999999999999.995"])     # round to 1e16
 def test_an_unrepresentable_value_fails_that_notice_only(con, bad):
     """Review C3: one notice with aggregateMarketValue NaN, Infinity or past DECIMAL(18, 2) raised
     at the batch insert, rolled back the valid notice too, and stopped every later run."""
@@ -466,3 +467,13 @@ def test_a_truncated_submission_fails_and_is_retried(con):
     assert (s.done, s.skipped, s.failed) == (0, 0, 1)
     assert screen_rows(con)["ACME"]["form144_90d_usd"] is None
     assert f144.fetch_filings(con, FakeGet({N1: raw})).done == 1
+
+
+def test_the_largest_storable_value_rounds_to_cents_and_loads(con):
+    """Review C3 re-check: 9999999999999999.994 rounds half away from zero to ...99.99, which fits."""
+    body = xml144(blocks=((10_000, "9999999999999999.994", "08/21/2024"),))
+    docs = dict([notice(N1, date(2024, 8, 20), "120000"),
+                 (N2, ("144", date(2024, 8, 21), submission(N2, date(2024, 8, 21), body), SELLER2))])
+    s, _ = load(con, docs)
+    assert (s.done, s.failed) == (2, 0)
+    assert str(stored(con, N2)["market_value"]) == "9999999999999999.99"
