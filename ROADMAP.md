@@ -585,6 +585,14 @@ Phase B: medium effort (after Phase A)
        - how the shares were acquired.
    - **Fetch cost** at 8 req/s: about 101,000 priced filings, about 3.5 hours once, then about
      110 a business day.
+   - **Electronic from 2023-05-01.** Weekly notices were about 250 in late April 2023, then 645
+     in the week of 2023-05-01, and about 400-1,050 after. So a 90-day sum is known from 2023-07-30.
+   - **Scope (user, 2026-11-28):** the XML era only (from 2023q2). Older notices are not loaded.
+   - Status: built on `docs/m12-form144-research` (PR #47), review `reviews/M12-B8-form144.md`.
+     Migration 15; manual `ingest 144`, not scheduled. Informational only: 90-day sums per company,
+     and signal `form144_pending` for a notice filed in the last 10 days, outside a plan, with no
+     Form 4 sale yet. The form.idx index, fetch and coverage code is shared with 13D/13G
+     (`src/ingestion/form_index.py`).
 9. NT 10-K / NT 10-Q late-filing flags (**not yet researched**).
 10. Financial Statement and Notes data sets (`txt` table: going-concern and default text at scale;
     contents **inferred**).

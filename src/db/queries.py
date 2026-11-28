@@ -624,23 +624,31 @@ STAKE_MAX_AGE_DAYS = 3 * 365
 XML_13G_FROM = date(2024, 12, 18)       # structured 13D/13G required; legacy 13G is not loaded
 
 
+def index_known_sql(prefix: str, lookback_days: int = 0) -> str:
+    """A boolean SQL expression: whether a form.idx source (form_index: sched13, form144) is
+    complete for the dates from $as_of - lookback_days to $as_of (review C1, C3 of M12-B7). It is
+    complete from the first indexed quarter, inside an indexed quarter, before the day that
+    quarter's form.idx was read (later filings are not in it), and before the oldest indexed
+    filing naming a priced company that is not loaded yet (a failed fetch, --limit or a stopped
+    run). Outside, a count of 0 would pass a missing input as a good value."""
+    assert prefix in ("sched13", "form144"), prefix
+    return f"""(WITH q AS (SELECT make_date(CAST(left(quarter, 4) AS INTEGER), 3 * CAST(right(quarter, 1) AS INTEGER) - 2, 1)
+                               AS q_start, CAST(indexed_at AS DATE) AS read_on
+                    FROM {prefix}_quarters),
+              missing AS (SELECT min(filed) AS first_missing FROM {prefix}_index
+                          WHERE accn IN (SELECT accn FROM {prefix}_index WHERE cik IN (SELECT cik FROM price_status))
+                            AND accn NOT IN (SELECT accn FROM {prefix}_filings WHERE status IN ('done', 'skipped')))
+         SELECT coalesce($as_of - INTERVAL {int(lookback_days)} DAY >= (SELECT min(q_start) FROM q)
+                         AND EXISTS (SELECT 1 FROM q WHERE q_start <= $as_of AND $as_of < q_start + INTERVAL 3 MONTH
+                                                       AND $as_of < read_on)
+                         AND coalesce($as_of < (SELECT first_missing FROM missing), true), false))"""
+
+
 def stakes_coverage_sql() -> str:
-    """One row: whether 13D and 13G counts are known at $as_of (review C1, C3). 13D is known from
-    the first indexed quarter, inside an indexed quarter, before the day that quarter's form.idx
-    was read (later filings are not in it), and before the oldest indexed filing naming a priced
-    company that is not loaded yet (a failed fetch, --limit or a stopped run). 13G also needs
-    XML_13G_FROM. Outside, a count of 0 would pass a missing input as a good value."""
+    """One row: whether 13D and 13G counts are known at $as_of (index_known_sql). 13G also needs
+    XML_13G_FROM."""
     return f"""
-    WITH q AS (SELECT make_date(CAST(left(quarter, 4) AS INTEGER), 3 * CAST(right(quarter, 1) AS INTEGER) - 2, 1)
-                          AS q_start, CAST(indexed_at AS DATE) AS read_on
-               FROM sched13_quarters),
-         missing AS (SELECT min(filed) AS first_missing FROM sched13_index
-                     WHERE accn IN (SELECT accn FROM sched13_index WHERE cik IN (SELECT cik FROM price_status))
-                       AND accn NOT IN (SELECT accn FROM sched13_filings WHERE status IN ('done', 'skipped'))),
-         k AS (SELECT coalesce($as_of >= (SELECT min(q_start) FROM q)
-                               AND EXISTS (SELECT 1 FROM q WHERE q_start <= $as_of AND $as_of < q_start + INTERVAL 3 MONTH
-                                                             AND $as_of < read_on)
-                               AND coalesce($as_of < (SELECT first_missing FROM missing), true), false) AS known)
+    WITH k AS (SELECT {index_known_sql("sched13")} AS known)
     SELECT known AS has_13d, known AND $as_of >= DATE '{XML_13G_FROM}' AS has_13g FROM k
     """
 
@@ -673,4 +681,44 @@ def stakes_sql() -> str:
            max(pct) FILTER (WHERE form = '13G') AS max_pct_13g,
            bool_or(form = '13D' AND new_) AS new_13d
     FROM on_ GROUP BY issuer_cik
+    """
+
+
+FORM144_FROM = date(2023, 5, 1)         # electronic in full: weekly notices 250 -> 645 that week
+FORM144_WINDOW_DAYS = 90
+FORM144_PENDING_DAYS = 10               # Form 4 follows within 10 days for 173 of 176 matched notices
+
+
+def form144_coverage_sql() -> str:
+    """One row: whether Form 144 sums are known at $as_of: the whole window indexed and loaded
+    (index_known_sql), and inside the XML era."""
+    w = FORM144_WINDOW_DAYS
+    return f"""SELECT {index_known_sql("form144", w)} AND $as_of - INTERVAL {w} DAY >= DATE '{FORM144_FROM}' AS has_144"""
+
+
+def form144_sql() -> str:
+    """Per issuer, Form 144 notices of proposed sales filed in the FORM144_WINDOW_DAYS to $as_of
+    (M12-B8, informational). A 144/A replaces the notice it names from its own filing date.
+    pending_usd: notices filed in the last FORM144_PENDING_DAYS that give no 10b5-1 plan date and
+    whose seller has no Form 4 sale (code S) of the issuer, known by as_of, dated from 3 days
+    before the proposed sale date: the sale is announced but not reported yet. Sellers outside
+    Section 16 never file Form 4, so theirs stay pending for the whole span."""
+    w, pd = FORM144_WINDOW_DAYS, FORM144_PENDING_DAYS
+    return f"""
+    WITH n AS (SELECT *, coalesce(CAST(seller_cik AS VARCHAR), seller_name, accn) AS seller FROM form144_notices
+               WHERE filed <= $as_of AND filed > $as_of - INTERVAL {w} DAY AND issuer_cik IS NOT NULL
+                 AND accn NOT IN (SELECT previous_accn FROM form144_notices
+                                  WHERE filed <= $as_of AND previous_accn IS NOT NULL)),
+         p AS (SELECT n.* FROM n
+               WHERE n.filed > $as_of - INTERVAL {pd} DAY AND n.plan_adopted IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM form4_transactions t
+                                 WHERE t.issuer_cik = n.issuer_cik AND t.owner_cik = n.seller_cik
+                                   AND t.txn_code = 'S' AND NOT t.is_derivative AND t.filed <= $as_of
+                                   AND t.txn_date >= coalesce(n.approx_sale_date, n.filed) - INTERVAL 3 DAY))
+    SELECT n.issuer_cik AS cik, sum(n.market_value) AS usd, count(DISTINCT n.seller) AS sellers,
+           sum(n.market_value) FILTER (WHERE n.plan_adopted IS NOT NULL) AS planned_usd,
+           max(n.filed) AS last_filed, any_value(pp.pending_usd) AS pending_usd
+    FROM n LEFT JOIN (SELECT issuer_cik, sum(market_value) AS pending_usd FROM p GROUP BY issuer_cik) pp
+      USING (issuer_cik)
+    GROUP BY n.issuer_cik
     """
