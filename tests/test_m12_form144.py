@@ -11,7 +11,7 @@ Live facts (SEC, 2026-11-28, project User-Agent; ROADMAP item 8):
 - The header's REPORTING-OWNER is the seller; the XML filer CIK differs in 23 of 280 (agents).
 - Form 4 shows the same sale a median 1 day later in 176 of 217 sampled notices.
 """
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -22,6 +22,7 @@ from src.obsidian.sync import sync_vault
 from src.obsidian.writer import split_note
 from tests.test_failure_modes import CIK
 from tests.test_m4_screen import AS_OF, add_buy, add_company, cheap_company, screen_rows
+from src.ingestion import sched13
 from tests.test_m12_13dg import FakeGet, form_idx, idx_line, quarter_of
 from tests.test_m12_insider_sells import add_txn
 
@@ -342,3 +343,56 @@ def test_ingest_144_is_a_manual_job_from_2023q2(con, monkeypatch, capsys):
     assert cli.INGEST_JOBS["144"] == [cli.ingest_144]
     assert cli.ingest_144 not in cli.INGEST_JOBS["all"]
     assert all("144" not in step for steps in cli.RUN_STEPS.values() for step in steps)
+
+
+# --- review fixtures (Codex, LINE 2026-11-28) -------------------------------------------
+
+@pytest.mark.parametrize("mod, table", [(f144, "form144"), (sched13, "sched13")])
+def test_an_invalid_index_response_keeps_the_old_index_and_its_read_date(con, mod, table):
+    """A successful HTTP body that is not a form.idx (an HTML page) read as 0 lines: it deleted
+    the quarter's rows and advanced indexed_at, turning unknown counts into false zeros."""
+    form = "144" if mod is f144 else "SCHEDULE 13G"
+    mod.load_index(con, "2026q4", form_idx([idx_line(form, "ACME Corp", CIK, date(2026, 11, 20), N1)]),
+                   now=datetime(2026, 11, 26))
+    with pytest.raises(ValueError, match="form.idx"):
+        mod.load_index(con, "2026q4", "<html><body>Request Rate Threshold Exceeded</body></html>",
+                       now=datetime(2026, 11, 28))
+    assert con.execute(f"SELECT accn FROM {table}_index").fetchall() == [(N1,)]
+    assert con.execute(f"SELECT indexed_at FROM {table}_quarters").fetchall() == [(datetime(2026, 11, 26),)]
+
+
+def test_a_valid_index_without_target_forms_is_an_empty_quarter(con):
+    assert f144.load_index(con, "2024q3", form_idx([idx_line("4", "ACME Corp", CIK, date(2024, 8, 1), N1)])) == 0
+    assert con.execute("SELECT quarter, lines FROM form144_quarters").fetchall() == [("2024q3", 0)]
+
+
+def test_every_quarter_in_the_window_must_be_indexed(con):
+    load(con, {}, quarters=("2025q1", "2025q3"))                     # 2025q2 never indexed
+    def known(d):
+        return con.execute(queries.form144_coverage_sql(), {"as_of": d}).fetchone()[0]
+    assert known(date(2025, 7, 15)) is False                         # window from 2025-04-16
+    assert known(date(2025, 3, 31)) is True
+    load(con, {}, quarters=("2025q2",))
+    assert known(date(2025, 7, 15)) is True
+
+
+def test_an_earlier_quarter_read_before_it_ended_is_incomplete(con):
+    f144.load_index(con, "2024q2", form_idx([]), now=datetime(2024, 6, 20))    # missing June 20-30
+    f144.load_index(con, "2024q3", form_idx([]))
+    def known(d):
+        return con.execute(queries.form144_coverage_sql(), {"as_of": d}).fetchone()[0]
+    assert known(AS_OF) is False                                     # window from 2024-06-05
+    assert known(date(2024, 9, 30)) is True                          # window from 2024-07-02
+
+
+def test_pairing_reads_form4_as_amended_by_as_of(con):
+    """A same-seller sale (Aug 21) hides the notice; its 4/A (Aug 25) replaces it with a gift,
+    so from Aug 25 the notice is pending again (form4_effective, not raw rows)."""
+    load(con, dict([notice(N1, date(2024, 8, 20), "120000", sale=date(2024, 8, 20))]))
+    add_txn(con, "s1", SELLER, "2024-08-20", filed=date(2024, 8, 21))
+    add_txn(con, "s1a", SELLER, "2024-08-20", code="G", shares=10_000, price=0, filed=date(2024, 8, 25))
+    con.execute("UPDATE form4_transactions SET period_of_report = DATE '2024-08-20', "
+                "form_type = CASE accn WHEN 's1a' THEN '4/A' ELSE '4' END WHERE accn IN ('s1', 's1a')")
+    assert screen_rows(con, date(2024, 8, 20))["ACME"]["form144_pending_usd"] == 120_000
+    assert screen_rows(con, date(2024, 8, 22))["ACME"]["form144_pending_usd"] == 0
+    assert screen_rows(con, date(2024, 8, 26))["ACME"]["form144_pending_usd"] == 120_000
