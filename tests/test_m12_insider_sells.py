@@ -200,6 +200,30 @@ def test_sells_never_change_status_rank_or_shortlist():
     assert build(True) == build(False)
 
 
+def test_usd_sums_do_not_depend_on_thread_order(con):
+    # Float sums vary with the order threads combine them, and a total on a half cent
+    # rounds either way: the live screen's insider sums jittered by one cent run to run.
+    # 200,016 and 200,041 lots at 12 + (i % 9973) / 10000 sum to exactly 2,499,658.185 and
+    # 2,499,959.605, on the half cent: the exact totals round up.
+    from src.db.queries import cluster_buys_sql, insider_flow_sql
+    add_txn(con, "b1", 501, "2024-08-15", code="P", ad="A", shares=1, price=12.0)
+    add_txn(con, "b2", 502, "2024-08-15", code="P", ad="A", shares=10_000, price=12.0)
+    add_txn(con, "s1", 601, "2024-08-20", code="S", shares=1, price=12.0)
+    for accn, n in (("b1", 200_016), ("s1", 200_041)):
+        con.execute(f"""INSERT INTO form4_transactions
+            SELECT f.* REPLACE (i::INTEGER AS line_no, 12 + (i % 9973) / 10000 AS price)
+            FROM form4_transactions f CROSS JOIN range(1, {n}) r(i) WHERE f.accn = '{accn}'""")
+    seen = set()
+    for threads in (1, 4, 8, 1, 4, 8):
+        con.execute(f"SET threads = {threads}")
+        b = con.sql(cluster_buys_sql(90), params={"as_of": AS_OF})
+        f = con.sql(insider_flow_sql(90), params={"as_of": AS_OF})
+        b, f = dict(zip(b.columns, b.fetchall()[0])), dict(zip(f.columns, f.fetchall()[0]))
+        seen.add((b["usd_bought"], f["usd_sold"], f["net_flow"]))
+    # 2,499,658.185 + 120,000 bought; 2,499,959.605 sold; net from the rounded totals.
+    assert seen == {(2_619_658.19, 2_499_959.61, 119_698.58)}
+
+
 # --- vault --------------------------------------------------------------------------
 
 def test_company_note_lists_sells_and_a_second_sync_writes_nothing(con, tmp_path: Path):
