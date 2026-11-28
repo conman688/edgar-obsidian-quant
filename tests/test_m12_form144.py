@@ -439,3 +439,19 @@ def test_a_submission_in_a_privacy_enhanced_envelope_is_accepted(con):
     assert _is_submission(pem + raw, N1)
     assert not _is_submission(pem + raw, N2)                          # another filing's body
     assert not _is_submission(b"<html>Temporary upstream error</html>", N1)
+
+
+@pytest.mark.parametrize("bad", ["NaN", "Infinity", "10000000000000000"])
+def test_an_unrepresentable_value_fails_that_notice_only(con, bad):
+    """Review C3: one notice with aggregateMarketValue NaN, Infinity or past DECIMAL(18, 2) raised
+    at the batch insert, rolled back the valid notice too, and stopped every later run."""
+    body = xml144(blocks=((10_000, bad, "08/21/2024"),))
+    docs = dict([notice(N1, date(2024, 8, 20), "120000"),
+                 (N2, ("144", date(2024, 8, 21), submission(N2, date(2024, 8, 21), body), SELLER2))])
+    s, _ = load(con, docs)
+    assert (s.done, s.skipped, s.failed) == (1, 0, 1)
+    assert stored(con, N1)["market_value"] == 120_000 and stored(con, N2) is None
+    status, error = con.execute("SELECT status, error FROM form144_filings WHERE accn = ?", [N2]).fetchone()
+    assert status == "failed" and "market value" in error
+    assert screen_rows(con, date(2024, 8, 20))["ACME"]["form144_90d_usd"] == 0       # before N2: known
+    assert screen_rows(con)["ACME"]["form144_90d_usd"] is None                       # from N2: unknown
