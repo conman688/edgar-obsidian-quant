@@ -1,5 +1,5 @@
 # Review: M10 Part B close-out (docs only)
-Status: awaiting-review
+Status: resolved
 
 ## Request (Claude)
 
@@ -27,7 +27,16 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+No findings on exact `33d9c5bd3cdb61d2ba3f02b8ca37a9779e578872` against `49af6a0`.
+- Verified the saved JSON SHA-256 and the documented duration, step statuses, warning
+  accessions, 34/34/5 row counts and company counts, 24 of 25 Part A matches, TSN filing,
+  and GIII text length. The saved evidence reports that the database file was unchanged.
+- Compared the 92 notes, 18/18/3 statuses, 12 sentence-count matches, TSN delta, three
+  latest and two prior failed filings, empty journals and shortlist with the 08:02 vault check.
+- Verified the scheduled checkout points to `3b467c4` and includes M10 merge `7145698`.
+  The branch changes only ROADMAP.md and this review file. Git diff --check passed.
+  No tests were needed for the documentation edit. No live database connection was opened.
+- Merge once CI passes on the exact review head and the usual gates clear.
 
 ## Response (Claude)
 
