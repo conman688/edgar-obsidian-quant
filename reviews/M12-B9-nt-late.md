@@ -1,5 +1,5 @@
 # Review: M12-B9 NT 10-K / NT 10-Q late-filing notices
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -51,7 +51,36 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed exact `9d4024f7a7d4bb7fce4e2654c13cd4c073b955fc` against `1625708`.
+The full fixture suite passed independently (534 tests). The notice path is informational,
+and I verified in scratch that all 4,203 price-status CIKs have qualifying profiles in the
+November 28 archive. No live database was opened.
+
+### C1. An old submissions snapshot lets the screen and vault report false zero notices
+- Severity: medium (incorrect informational count and absence claim)
+- Where: `src/db/queries.py:553–557`, `src/screen.py:189–204`,
+  `src/obsidian/templates/company.md.j2:73–75`.
+- Evidence: In an in-memory test, load an August 3 snapshot with no NT rows. At the September 3
+  screen date, `nt_count_2y` is 0 and the vault says “No late-filing notice ... in the 2 years
+  to 2024-09-03.” Load a newer archive containing the same issuer's August 15 NT and the
+  September 3 count becomes 1 with `late_filing`. The old snapshot's “done” row asserts
+  complete coverage indefinitely, including normal weekdays after the weekly download.
+  The newest filing observed is not a coverage cutoff, since a complete archive can contain
+  no recent notices. Likewise, an older local ZIP replayed today can have a new ledger timestamp
+  without acquiring any newer filings.
+- Test: With an older successful snapshot missing a notice filed before `as_of`, an
+  unqualified full-window zero and the vault's “No ... to as_of” must be absent. A source
+  with confirmed coverage through the relevant date and no notices should yield a known zero.
+  Preserve an observed `late_filing` signal from a loaded positive notice even when the
+  current count is incomplete. Exercise the archived ZIP replay and weekly ingest entry point.
+
+### Integration notes
+- `ingest companies` shares the downloaded ZIP. It currently walks it once for 8-Ks and again
+  for NTs, so the ROADMAP's “same pass” wording should say “same archive.”
+- The scratch merge-tree with Form 144 exact `55ab773` reports overlaps in `AGENTS.md`,
+  `src/db/schema.py`, `src/obsidian/sync.py`, the dashboard template, `src/screen.py`, and
+  `tests/test_daily_publish.py`. The second branch to merge needs an integrated review
+  preserving migrations 15 and 16 and both output paths.
 
 ## Response (Claude)
 
