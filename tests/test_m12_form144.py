@@ -396,3 +396,35 @@ def test_pairing_reads_form4_as_amended_by_as_of(con):
     assert screen_rows(con, date(2024, 8, 20))["ACME"]["form144_pending_usd"] == 120_000
     assert screen_rows(con, date(2024, 8, 22))["ACME"]["form144_pending_usd"] == 0
     assert screen_rows(con, date(2024, 8, 26))["ACME"]["form144_pending_usd"] == 120_000
+
+
+@pytest.mark.parametrize("src", ["form144", "sched13"])
+def test_a_body_that_is_not_the_indexed_submission_fails_and_is_retried(con, src):
+    """A 200 HTML body for one filing (b'<html>Temporary upstream error</html>') was ledgered as
+    skipped for good and the window read 0 as known. It must fail, stay retryable and keep the
+    count unknown until SEC serves the real submission."""
+    html = b"<html>Temporary upstream error</html>"
+    if src == "form144":
+        accn, (form, filed, raw, seller) = notice(N1, date(2024, 8, 20))
+        s, _ = load(con, {N1: (form, filed, html, seller)})
+        assert (s.done, s.skipped, s.failed) == (0, 0, 1)
+        assert screen_rows(con)["ACME"]["form144_90d_usd"] is None
+        get = FakeGet({N1: raw})
+        assert f144.fetch_filings(con, get).done == 1
+        assert screen_rows(con)["ACME"]["form144_90d_usd"] == 120_000
+    else:
+        sched13.load_index(con, "2024q3", form_idx([idx_line("SCHEDULE 13G", "ACME Corp", CIK, date(2024, 8, 20), N1)]))
+        s = sched13.fetch_filings(con, FakeGet({N1: html}))
+        assert (s.done, s.skipped, s.failed) == (0, 0, 1)
+    status, error = con.execute(f"SELECT status, error FROM {src}_filings WHERE accn = ?", [N1]).fetchone()
+    assert status == ("done" if src == "form144" else "failed")
+    if src == "sched13":
+        assert "not the SEC submission" in error
+
+
+def test_a_form4_sale_dated_after_its_filing_never_hides_a_notice(con):
+    """A trade date after the filing date is a typo (2033 in a 2026 filing); the insider signals
+    already drop it, and pairing must too."""
+    load(con, dict([notice(N1, date(2024, 8, 30), "120000", sale=date(2024, 8, 30))]))
+    add_txn(con, "s-typo", SELLER, "2033-08-30", filed=date(2024, 9, 3))
+    assert screen_rows(con)["ACME"]["form144_pending_usd"] == 120_000
