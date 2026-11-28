@@ -124,7 +124,8 @@ SOURCES["SEC NT 10-K and NT 10-Q notices"] = {
             "periodic report filed after its due date; with the Part II representations, the report counts as "
             "timely if it follows within 15 (10-K) or 5 (10-Q) calendar days of the due date (SEC C&DI "
             "135.02-135.04). Informational only.",
-    "access": "Public, no key: the same submissions.zip snapshot as the company profiles and 8-Ks.",
+    "access": "Public, no key: the same submissions.zip snapshot as the company profiles and 8-Ks. A snapshot is "
+              "complete through the day before its newest filing; counts never run past that day.",
     "terms": "SEC filings, public.",
     "history": "From 1994 (48,147 NT 10-K and 80,280 NT 10-Q for profiled companies in the 2026-11-28 snapshot).",
     "known_at": "The notice's filing date. Its report date is SEC metadata and can name the wrong period, so the "

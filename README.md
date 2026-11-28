@@ -131,7 +131,7 @@ notice) in the last year and 5.02 (any director or officer change) in the last 9
 signal too, plus the date of the last results 8-K (Item 2.02). `ingest companies` stores them
 from the same `submissions.zip`, so they refresh on Saturdays. The same section gives the NT 10-K
 / NT 10-Q late-filing notices of the last 2 years (signal `late_filing` for one in the last 90
-days), from the same snapshot. A "Short interest" line gives
+days), from the same archive. A "Short interest" line gives
 FINRA's newest known cycle: short shares as a share of shares outstanding (signal
 `high_short_interest` at 10% or more) and days to cover. An "Institutional holders (13F)" line
 gives the newest quarter past its filing deadline: managers reporting a position, their shares as
@@ -334,7 +334,9 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
   2004-08-23 are not mapped to the current ones.
 - NT 10-K / NT 10-Q notices (M12) are known from their filing date. Their report date is SEC
   metadata that can name the wrong period, so it is stored but never read: the screen does not
-  infer whether the late report came. Counts are NULL until a snapshot's notices are loaded.
+  infer whether the late report came. Counts are NULL until a snapshot's notices are loaded, and
+  run only to the day the loaded snapshots are complete through (the day before the newest
+  filing in the archive), shown as `nt_known_through`.
 - FINRA short interest (M12) is known at the later of 9 weekdays after its settlement date
   (FINRA publishes after 7 business days) and the day it was first fetched, because rows are
   revised in place; it is matched to companies by current ticker. FINRA requests use a
