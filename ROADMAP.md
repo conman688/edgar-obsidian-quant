@@ -530,6 +530,61 @@ Phase B: medium effort (after Phase A)
    - Status: built on `feat/m12-13dg` (stacked on B6), review `reviews/M12-B7-13dg.md`.
      Informational only; manual `ingest 13dg`, not scheduled.
 8. Form 144 notices of proposed insider sales, paired with the Phase A sell signal.
+   Verified 2026-11-28. Sources: EDGAR `form.idx` for 2022Q1-2026Q4 (partial) and sample
+   quarters back to 2005; 340 sampled filings; SEC Form 144 PDF; Form 4 rows in a scratch copy of
+   the DB (filed up to 2026-11-20).
+   - **Form types.** `144` and `144/A`. The SEC form says it "must be filed in electronic
+     format" on EDGAR. Electronic filing became the norm in 2023Q2: 621 accessions in 2023Q1,
+     then 7,329 in 2023Q2.
+     - Before that EDGAR holds about 40-100 a quarter. Sampled 2005-2020 filings were HTML; the
+       2022Q4 and 2023Q1 samples were XML.
+   - **No bulk data set.** The SEC data pages list none for Form 144. The Insider Transactions
+     Data Sets cover Section 16 filings (Forms 3, 4 and 5) only. Filings are fetched one by one
+     through `form.idx`.
+   - **Volume.**
+     - 2023Q2-2026Q4: 130,824 accessions, of which 101,293 list a priced CIK.
+     - About 8,000-11,000 a quarter; 144/A is about 1%.
+     - Each filing is listed twice in `form.idx`, under the issuer and the seller.
+   - **XML fields** (`primary_doc.xml`; 280 sampled XML-era filings).
+     - Issuer CIK, the seller's name and their relationship to the issuer (officer, director,
+       10% holder, affiliate, former officer).
+     - Securities to be sold: class, broker, units, aggregate market value, units outstanding,
+       approximate sale date and exchange.
+     - How the securities were acquired, for example RSU vesting, option exercise or gift.
+     - Sales in the past 3 months.
+     - 10b5-1 plan adoption date(s), when the sale relies on a plan.
+     - Parse rate: units, value and sale date parsed in 280 of 280.
+     - The issuer CIK equals the header subject CIK in 280 of 280. One file drops the leading
+       zeros, so compare as integers.
+     - A filing has 1 securities block in 277 of 280.
+     - 116 of 280 give a plan adoption date.
+   - **Size.** Proposed value per filing: median $360,000, 10th percentile $27,600, 90th
+     percentile $5.3M. Units are a median 0.008% of shares outstanding, and the 99th percentile
+     is 1.2%.
+   - **Timing.**
+     - The approximate sale date equals the filing date in 268 of 280.
+     - The notice date equals the filing date in 271 of 280.
+     - 50 of 280 were accepted after 17:30 ET but still dated that day. So the known-at date is
+       the filing date.
+   - **Overlap with Form 4** (217 sampled notices with a priced issuer; owner CIK, issuer and an
+     open-market sale `S` dated from 3 days before to 30 days after the proposed sale date).
+     - 176 (81%) have a matching Form 4 sale.
+     - That Form 4 was filed a median 1 calendar day after the notice, and within 2 days for 141 of
+       176. Form 4 shares equal the notice's units at the median.
+     - 24 (11%) come from Form 4 filers with no matching sale: the sale did not happen, or was
+       reported outside the window.
+     - 17 (8%) come from sellers who never file Form 4, for example former officers and
+       affiliates.
+     - 10b5-1 agreement: the notice has a plan date and the Form 4 sale is flagged 10b5-1 in 93 of
+       176. Neither has one in 77. Only the Form 4 is flagged in 6.
+     - So Form 144 mostly repeats the A1 sell signal one or two days early.
+     - What only Form 144 adds:
+       - the plan adoption date (plan age at sale: median 171 days; 10% at 91 days or less);
+       - sellers outside Section 16;
+       - notices with no sale;
+       - how the shares were acquired.
+   - **Fetch cost** at 8 req/s: about 101,000 priced filings, about 3.5 hours once, then about
+     110 a business day.
 9. NT 10-K / NT 10-Q late-filing flags (**not yet researched**).
 10. Financial Statement and Notes data sets (`txt` table: going-concern and default text at scale;
     contents **inferred**).
