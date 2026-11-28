@@ -1,5 +1,5 @@
 # Review: FIX-screen-determinism Exact insider USD sums and one share-trend row per period_end
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -92,7 +92,26 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed exact `5290806c1267674ecde2bc0a0263df63fd93a9c4` against `d716ed2`.
+The share-trend tie resolution and deterministic precision for valid lots make sense.
+The invalid-value path below can crash publication and needs a guard.
+
+### C1. A parsed invalid lot can turn an operational screen into a conversion error
+- Severity: high (crash)
+- Where: `src/db/queries.py:313–330,388–393`, `src/ingestion/form4_insider.py:39–44`, `src/ingestion/form4_sources.py:83–84`
+- Evidence: an in-memory Form 4 XML fixture with S/D, 10,000 shares, a price of inf, and
+  no stored close for the trade date was accepted by parse_form4 and stored. The
+  positive-value and optional price-window predicates still admit it. Calling the
+  operational screen raised `ConversionException: Could not cast value inf to
+  DECIMAL(38,4)`. The quarterly ingest also uses DOUBLE casts, which can produce
+  non-finite input. The known-gap note describes a loud cast failure, but here a
+  parsed vendor row can stop the regular screen and its vault publication for every
+  company. Planned sales also reach a sum, so an informational-only lot can cause it.
+- Test: load a valid lot and an invalid non-finite or out-of-range lot via the existing
+  Form 4 fixtures on a date without a quote. Assert the screen completes and only
+  eligible, representable lots affect totals, counts, lists and signals. Validate the
+  amount before the shared eligibility calculation so bad legacy rows cannot crash
+  the screen and are not counted as conviction or peer activity.
 
 ## Response (Claude)
 
