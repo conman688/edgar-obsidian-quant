@@ -442,7 +442,8 @@ def test_a_submission_in_a_privacy_enhanced_envelope_is_accepted(con):
 
 
 @pytest.mark.parametrize("bad", ["NaN", "Infinity", "10000000000000000",
-                                 "9999999999999999.995", "-9999999999999999.995"])     # round to 1e16
+                                 "9999999999999999.995", "-9999999999999999.995",     # round to 1e16
+                                 "1e40"])
 def test_an_unrepresentable_value_fails_that_notice_only(con, bad):
     """Review C3: one notice with aggregateMarketValue NaN, Infinity or past DECIMAL(18, 2) raised
     at the batch insert, rolled back the valid notice too, and stopped every later run."""

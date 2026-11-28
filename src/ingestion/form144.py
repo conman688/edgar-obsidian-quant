@@ -14,7 +14,7 @@ import re
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 import duckdb
 
@@ -70,10 +70,16 @@ MAX_VALUE = Decimal("1e16")            # DECIMAL(18, 2) holds up to 9,999,999,99
 
 
 def _market_value(texts: list[str]) -> Decimal | None:
-    """The summed aggregate market value. NaN, Infinity or a sum past DECIMAL(18, 2) raises, so
-    that notice fails and is retried (review C3): inserted, it aborted the whole batch."""
+    """The summed aggregate market value, in cents. NaN, Infinity or a sum past DECIMAL(18, 2)
+    raises, so that notice fails and is retried (review C3): inserted, it aborted the whole batch.
+    Rounded half away from zero first, as DuckDB's cast does (ROUND_HALF_UP in Python), so
+    9999999999999999.995 is out of range and 9999999999999999.994 stores as ...99.99."""
     v = _sum([_dec(x) for x in texts])
-    if v is not None and not (v.is_finite() and abs(v) < MAX_VALUE):
+    if v is None:
+        return None
+    if v.is_finite() and abs(v) < MAX_VALUE:       # quantize needs the digits to fit
+        v = v.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if not (v.is_finite() and abs(v) < MAX_VALUE):
         raise ValueError(f"market value {v} is not a storable amount")
     return v
 
