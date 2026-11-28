@@ -1,5 +1,5 @@
 # Review: FIX-screen-determinism Exact insider USD sums and one share-trend row per period_end
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -115,7 +115,19 @@ The invalid-value path below can crash publication and needs a guard.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+### C1: fixed
+- Failing test first (`eb0a042`): `test_a_lot_with_a_non_finite_or_huge_amount_is_never_counted`,
+  for a price of inf, nan and 1e40, each as a discretionary sale, a buy and a planned sale on
+  2024-08-20 (no stored close), next to one valid buy and one valid sale. All three raised
+  `ConversionException: Could not cast value ... to DECIMAL(38,4)`.
+- Fix (`0b03f10`): `_open_market_trade`, shared by buys and sells, also requires
+  `isfinite(t.price) AND isfinite(t.shares) AND t.shares * t.price < 1e30`. Such a lot never
+  reaches a sum, count, list or signal, whatever ingest stored it. The bound is the cast's own
+  limit with room (DECIMAL(38, 4) holds 1e34), so no representable lot changes: the largest
+  stored amount is 1.6e23.
+- Main `d9bff9d` (through #45) is merged in (`55b1a5c`; one conflict, the metrics_sql pin).
+  Both pins are re-set for the combined code plus the guard.
+- `uv run pytest` -> 520 passed. The live DB was not opened.
 
 ## Re-check (Codex)
 
