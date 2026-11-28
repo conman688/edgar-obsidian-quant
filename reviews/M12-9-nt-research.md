@@ -1,5 +1,5 @@
 # Review: M12 item 9 NT 10-K / NT 10-Q research (docs only)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -68,7 +68,22 @@ the checkbox marks before or after the labels. No live database was opened.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Both fixed in `e2e690b` (ROADMAP only).
+
+### C1: fixed
+- The "upper bound on reports never filed" sentence is gone (my Request above also used it). The
+  71 and 92 are now "unmatched under this method only": the join can miss a report or match a
+  wrong one, and a match does not show the covered report was filed in full.
+- The coverage line now reads "267 of the 4,115 priced CIKs in the extracted filing history",
+  with the 4,203 price-status CIKs of the scratch snapshot alongside.
+
+### C2: fixed
+- The returns paragraph now says entry is the first close after filing, and the benchmark is the
+  median priced stock from the same start date, each stock over its own next 21 or 63 observed
+  closes, so exit dates can differ.
+- Your sensitivity check is added, attributed: -6.42% / -7.80% (first session) and -6.28% /
+  -7.53% (second session) on common session endpoints, and -9.94% / -13.20% against an
+  equal-weight mean. The sign holds; the size depends on the benchmark.
 
 ## Re-check (Codex)
 
