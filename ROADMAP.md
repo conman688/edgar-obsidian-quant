@@ -249,9 +249,9 @@ code checked out in the repository folder, so keep `main` checked out there. Ope
 unattended weeks" check, 2026-11-06 to about 2026-11-19; `run_log` and `Reports/Health.md`
 show each run.
 
-### M10 Footnote checks: related-party only (size: S; merged 2026-11-22; first live weekly run pending)
+### M10 Footnote checks: related-party only (size: S; merged 2026-11-22; live and checked 2026-11-28)
 
-Status (2026-11-22):
+Status (2026-11-28):
 - Built test-first in PR #34; review `reviews/M10-footnote-checks.md` resolved (C1-C10).
   Merged on the user's yes at the Codex-checked head `8775380`, as `7145698`. 280 tests pass.
 - Live check, Part A (SEC requests only, in-memory DB, the frozen 59 companies of the 11-07
@@ -266,11 +266,23 @@ Status (2026-11-22):
     instances and 0 documents.
 - Vault backed up before the first live run: `/Volumes/External/edgar-obsidian-quant-backups/vault-2026-11-22`.
   1,390 of 1,390 files match by SHA-256; Codex checked it independently.
-- Not yet live: the scheduled checkout stays on `a993b70` until the user says to pull. The plan is
-  to pull after the Mon 2026-11-23 daily (migration 9) and before the Sat 2026-11-28 weekly.
-- Then Part B, after the first M10 weekly run: health warnings, then a sole read-only DB slot
-  booked with Codex for `fn_related_party` rows per status against Part A, then a read-only vault
-  check (`related_party_new` values; Journal notes unchanged against the backup).
+- Live: the scheduled checkout runs `3b467c4`, which includes M10. The first M10 weekly ran on
+  Sat 2026-11-28.
+- Part B (Codex, 2026-11-28), done. Evidence: `edgar-obsidian-quant-checks/m10-part-b-2026-11-28-db.json`
+  (sha256 `26cd340c…89fe39`) and Codex's vault check on LINE (2026-11-28 08:02).
+  - Weekly: ok in 856 s, all four steps ok, throttled 0. Warnings: 5 related-party instances
+    unreadable (retried next run) and 1 SEC connection dropped and retried.
+  - DB (sole read-only slot, plain DuckDB, file unchanged): 73 `fn_related_party` rows, all
+    written by that run. 34 ok (19 companies), 34 not_found (19), 5 error (5). The 5 errors are
+    the 5 warned accessions.
+  - Against Part A: 24 of the 25 company accessions and statuses match. TSN moved to its newer
+    10-K (2026-11-16, ok). GIII's block is still 1,484 non-space characters.
+  - Vault: 92 company notes for 2026-11-28; 18 with a latest block, 18 latest untagged, 3 latest
+    errors. All 12 positive `related_party_new` counts agree between frontmatter and body.
+    TSN shows 1 new sentence instead of 3, because it uses the newer filing. Both Journal folders are
+    empty. Shortlist DINO, NTWK, GIII.
+  - Open, not M10 defects: AMRC, APC and OFRM's latest 10-Ks have no `*_htm.xml` instance (queued
+    for retry), as FLOC and INR's prior 10-Ks before.
 
 Decision (user, 2026-11-05 and R1): footnotes first, narrow. Plan written 2026-11-07, revised
 after review round 1 (`reviews/M10-footnote-checks.md`). **Scope cut to related-party only by the
