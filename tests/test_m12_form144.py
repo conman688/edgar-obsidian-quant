@@ -371,7 +371,7 @@ def test_every_quarter_in_the_window_must_be_indexed(con):
     def known(d):
         return con.execute(queries.form144_coverage_sql(), {"as_of": d}).fetchone()[0]
     assert known(date(2025, 7, 15)) is False                         # window from 2025-04-16
-    assert known(date(2025, 3, 31)) is True
+    assert known(date(2025, 9, 30)) is True                          # window from 2025-07-02: q3 only
     load(con, {}, quarters=("2025q2",))
     assert known(date(2025, 7, 15)) is True
 

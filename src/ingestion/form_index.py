@@ -7,6 +7,7 @@ quarter read, and when), `{prefix}_filings` (the fetch ledger: done, skipped or 
 own table of parsed rows. Counts are known only for dates the index covers; see
 queries.index_known_sql.
 """
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -18,6 +19,8 @@ INDEX_URL = "https://www.sec.gov/Archives/edgar/full-index/{year}/QTR{n}/form.id
 FILING_URL = "https://www.sec.gov/Archives/{path}"
 FORM_WIDTH = 17                         # the form type is the first 17 characters of a line
 PREFIXES = ("sched13", "form144")       # table names are built from these only
+# The column header and rule every form.idx has, before its first line.
+_HEADER = re.compile(r"^Form Type +Company Name +CIK +Date Filed +File Name *\r?\n-{20,}", re.M)
 
 
 @dataclass(frozen=True)
@@ -58,7 +61,11 @@ def parse_form_index(text: str, forms: frozenset[str]) -> list[tuple[str, int, s
 def load_index(con: duckdb.DuckDBPyConnection, src: Source, quarter: str, text: str,
                now: datetime | None = None) -> int:
     """Replace one quarter's lines. `now` is when the index was read: filings made from that day
-    on are not in it, so counts are unknown from then until the quarter is read again."""
+    on are not in it, so counts are unknown from then until the quarter is read again.
+    A body that is not a form.idx (an HTML error page served with 200) raises before anything is
+    changed: read as 0 lines, it would delete the quarter and pass false zeros (review M12-B8)."""
+    if not _HEADER.search(text):
+        raise ValueError(f"{src.prefix} {quarter}: the response is not an EDGAR form.idx")
     rows = [(quarter, *r) for r in parse_form_index(text, src.forms)]
     con.begin()
     try:
