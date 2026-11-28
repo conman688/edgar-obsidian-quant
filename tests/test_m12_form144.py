@@ -1,0 +1,344 @@
+"""M12-B8: Form 144 notices of proposed sales, informational only (XML era; user, 2026-11-28).
+
+Live facts (SEC, 2026-11-28, project User-Agent; ROADMAP item 8):
+- form.idx types `144` and `144/A`; each filing is listed under the issuer and the seller.
+- Electronic filing in full from 2023-05-01: weekly notices went from about 250 to 645. Before,
+  EDGAR holds 40-100 a quarter (HTML before 2022Q4). No SEC bulk data set.
+- primary_doc.xml (namespace http://www.sec.gov/edgar/ownership): issuerCik (one file drops the
+  leading zeros), relationshipToIssuer, one securitiesInformation block per class (noOfUnitsSold,
+  aggregateMarketValue, noOfUnitsOutstanding, approxSaleDate MM/DD/YYYY), securitiesToBeSold
+  (natureOfAcquisitionTransaction), planAdoptionDate (10b5-1), previousAccessionNumber on 144/A.
+- The header's REPORTING-OWNER is the seller; the XML filer CIK differs in 23 of 280 (agents).
+- Form 4 shows the same sale a median 1 day later in 176 of 217 sampled notices.
+"""
+from datetime import date
+
+import pytest
+
+from src.db import queries
+from src.db.schema import connect
+from src.ingestion import form144 as f144
+from src.obsidian.sync import sync_vault
+from src.obsidian.writer import split_note
+from tests.test_failure_modes import CIK
+from tests.test_m4_screen import AS_OF, add_buy, add_company, cheap_company, screen_rows
+from tests.test_m12_13dg import FakeGet, form_idx, idx_line, quarter_of
+from tests.test_m12_insider_sells import add_txn
+
+SELLER, SELLER2 = 501, 502
+N1, N2, N3, N4, N5 = (f"0001950047-24-00{i:04d}" for i in range(1, 6))
+
+
+def header(accn, form, filed: date, issuer=CIK, seller=SELLER, accepted="161530") -> str:
+    return (f"<SEC-DOCUMENT>{accn}.txt : {filed:%Y%m%d}\n<SEC-HEADER>{accn}.hdr.sgml : {filed:%Y%m%d}\n"
+            f"<ACCEPTANCE-DATETIME>{filed:%Y%m%d}{accepted}\nACCESSION NUMBER:\t\t{accn}\n"
+            f"CONFORMED SUBMISSION TYPE:\t{form}\nPUBLIC DOCUMENT COUNT:\t\t1\nFILED AS OF DATE:\t\t{filed:%Y%m%d}\n\n"
+            f"SUBJECT COMPANY:\t\n\n\tCOMPANY DATA:\t\n\t\tCOMPANY CONFORMED NAME:\t\t\tACME Corp\n"
+            f"\t\tCENTRAL INDEX KEY:\t\t\t{issuer:010d}\n\n\tFILING VALUES:\n\t\tFORM TYPE:\t\t{form}\n\n"
+            f"REPORTING-OWNER:\t\n\n\tCOMPANY DATA:\t\n\t\tCOMPANY CONFORMED NAME:\t\t\tSeller {seller}\n"
+            f"\t\tCENTRAL INDEX KEY:\t\t\t{seller:010d}\n\n\tFILING VALUES:\n\t\tFORM TYPE:\t\t{form}\n"
+            "</SEC-HEADER>\n")
+
+
+def xml144(issuer=f"{CIK:010d}", name="Jane Q Seller", rels=("Officer",), blocks=((10_000, "120000", "08/20/2024"),),
+           outstanding=1_000_000, plans=(), acquired=("RESTRICTED STOCK VESTING",), prev=None, form="144",
+           filer_cik=1_234_567) -> str:
+    sec = "".join(
+        f"<securitiesInformation><securitiesClassTitle>Common</securitiesClassTitle>"
+        f"<brokerOrMarketmakerDetails><name>Broker LLC</name></brokerOrMarketmakerDetails>"
+        f"<noOfUnitsSold>{u}</noOfUnitsSold><aggregateMarketValue>{v}</aggregateMarketValue>"
+        f"<noOfUnitsOutstanding>{outstanding}</noOfUnitsOutstanding><approxSaleDate>{d}</approxSaleDate>"
+        f"<securitiesExchangeName>NASDAQ</securitiesExchangeName></securitiesInformation>" for u, v, d in blocks)
+    acq = "".join(f"<securitiesToBeSold><securitiesClassTitle>Common</securitiesClassTitle>"
+                  f"<acquiredDate>01/02/2024</acquiredDate><natureOfAcquisitionTransaction>{a}"
+                  f"</natureOfAcquisitionTransaction></securitiesToBeSold>" for a in acquired)
+    plan = ("<planAdoptionDates>" + "".join(f"<planAdoptionDate>{p}</planAdoptionDate>" for p in plans)
+            + "</planAdoptionDates>") if plans else ""
+    prev_tag = f"<previousAccessionNumber>{prev}</previousAccessionNumber>" if prev else ""
+    return ('<?xml version="1.0" encoding="UTF-8"?><edgarSubmission xmlns="http://www.sec.gov/edgar/ownership" '
+            'xmlns:com="http://www.sec.gov/edgar/common"><headerData>'
+            f"<submissionType>{form}</submissionType>{prev_tag}<filerInfo><filer><filerCredentials>"
+            f"<cik>{filer_cik:010d}</cik><ccc>XXXXXXXX</ccc></filerCredentials></filer></filerInfo></headerData>"
+            f"<formData><issuerInfo><issuerCik>{issuer}</issuerCik><issuerName>ACME Corp</issuerName>"
+            f"<nameOfPersonForWhoseAccountTheSecuritiesAreToBeSold>{name}</nameOfPersonForWhoseAccountTheSecuritiesAreToBeSold>"
+            "<relationshipsToIssuer>" + "".join(f"<relationshipToIssuer>{r}</relationshipToIssuer>" for r in rels)
+            + f"</relationshipsToIssuer></issuerInfo>{sec}{acq}"
+            "<nothingToReportFlagOnSecuritiesSoldInPast3Months>Y</nothingToReportFlagOnSecuritiesSoldInPast3Months>"
+            f"<noticeSignature><noticeDate>08/20/2024</noticeDate>{plan}<signature>/s/ Jane</signature>"
+            "</noticeSignature></formData></edgarSubmission>")
+
+
+def submission(accn, filed, body, form="144", seller=SELLER, issuer=CIK, accepted="161530") -> bytes:
+    return (header(accn, form, filed, issuer, seller, accepted)
+            + f"<DOCUMENT>\n<TYPE>{form}\n<SEQUENCE>1\n<FILENAME>primary_doc.xml\n<TEXT>\n<XML>\n{body}\n</XML>\n"
+              "</TEXT>\n</DOCUMENT>\n</SEC-DOCUMENT>\n").encode()
+
+
+def notice(accn, filed, value="120000", sale=None, seller=SELLER, plans=(), form="144", prev=None, units=10_000):
+    sale = sale or filed
+    body = xml144(blocks=((units, value, f"{sale:%m/%d/%Y}"),), plans=plans, form=form, prev=prev)
+    return accn, (form, filed, submission(accn, filed, body, form, seller), seller)
+
+
+def load(con, docs: dict, fail=frozenset(), quarters=("2024q2", "2024q3")):
+    """docs: accn -> (form, filed, raw, seller). Each is indexed under the issuer and the seller,
+    in the quarter of its filing date; `quarters` are indexed too (as empty if nothing was filed)."""
+    lines: dict[str, list[str]] = {q: [] for q in quarters}
+    for accn, (form, filed, _, seller) in docs.items():
+        lines.setdefault(quarter_of(filed), []).extend(
+            [idx_line(form, "ACME Corp", CIK, filed, accn), idx_line(form, f"Seller {seller}", seller, filed, accn)])
+    for q, ls in lines.items():
+        f144.load_index(con, q, form_idx(ls))
+    get = FakeGet({a: d[2] for a, d in docs.items()}, fail)
+    return f144.fetch_filings(con, get), get
+
+
+@pytest.fixture
+def con():
+    c = connect(":memory:")
+    add_company(c, CIK, "ACME", cheap_company())             # 1,000,000 shares, close 12
+    return c
+
+
+def stored(con, accn):
+    cols = ("form_type", "amendment", "previous_accn", "issuer_cik", "seller_cik", "seller_name", "relationships",
+            "filed", "accepted", "units", "market_value", "units_outstanding", "approx_sale_date", "plan_adopted",
+            "acquired_how")
+    r = con.execute(f"SELECT {', '.join(cols)} FROM form144_notices WHERE accn = ?", [accn]).fetchall()
+    return dict(zip(cols, r[0])) if r else None
+
+
+# --- index, fetch and parse ---------------------------------------------------------
+
+def test_the_index_keeps_144_and_144a_only():
+    text = form_idx([idx_line("144", "10x Genomics, Inc.", 1770787, date(2026, 8, 11), "0001957799-26-000152"),
+                     idx_line("144/A", "Deily Richard H", 1358787, date(2026, 8, 12), "0001415889-26-000001"),
+                     idx_line("4", "Deily Richard H", 1358787, date(2026, 8, 12), "0001415889-26-000002"),
+                     idx_line("S-8", "FORM 144 HOLDINGS", 1, date(2026, 8, 12), "0001415889-26-000003")])
+    assert [(r[0], r[1], r[2]) for r in f144.parse_form_index(text)] == [
+        ("0001957799-26-000152", 1770787, "144"), ("0001415889-26-000001", 1358787, "144/A")]
+
+
+def test_an_xml_notice_gives_issuer_seller_value_sale_date_plan_and_acquisition(con):
+    body = xml144(rels=("Director", "Officer"), plans=("03/01/2024",),
+                  acquired=("RESTRICTED STOCK VESTING", "STOCK OPTION EXERCISE"),
+                  blocks=((10_000, "120000", "08/21/2024"), (500, "6,000.50", "08/20/2024")))
+    s, _ = load(con, {N1: ("144", date(2024, 8, 20), submission(N1, date(2024, 8, 20), body), SELLER)})
+    assert (s.done, s.skipped, s.failed) == (1, 0, 0)
+    r = stored(con, N1)
+    assert (r["form_type"], r["amendment"], r["previous_accn"], r["issuer_cik"], r["seller_cik"]) == (
+        "144", False, None, CIK, SELLER)
+    assert (r["seller_name"], r["relationships"]) == ("Jane Q Seller", "Director, Officer")
+    assert r["filed"] == date(2024, 8, 20) and str(r["accepted"]) == "2024-08-20 16:15:30"
+    assert (r["units"], float(r["market_value"]), r["units_outstanding"]) == (10_500, 126_000.50, 1_000_000)
+    assert r["approx_sale_date"] == date(2024, 8, 20)                  # the earliest block
+    assert r["plan_adopted"] == date(2024, 3, 1)
+    assert r["acquired_how"] == "RESTRICTED STOCK VESTING; STOCK OPTION EXERCISE"
+
+
+def test_the_seller_is_the_header_reporting_owner_not_the_xml_filer(con):
+    """Live: the XML filer CIK is a filing agent's in 23 of 280 sampled notices."""
+    load(con, dict([notice(N1, date(2024, 8, 20))]))
+    assert stored(con, N1)["seller_cik"] == SELLER
+
+
+def test_an_issuer_cik_without_leading_zeros_parses(con):
+    body = xml144(issuer=str(CIK))                                    # live: 0001977454-26-000106
+    load(con, {N1: ("144", date(2024, 8, 20), submission(N1, date(2024, 8, 20), body), SELLER)})
+    assert stored(con, N1)["issuer_cik"] == CIK
+
+
+def test_an_amendment_names_the_notice_it_replaces(con):
+    load(con, dict([notice(N2, date(2024, 8, 21), form="144/A", prev=N1)]))
+    r = stored(con, N2)
+    assert (r["form_type"], r["amendment"], r["previous_accn"]) == ("144/A", True, N1)
+
+
+def test_a_notice_without_xml_is_skipped_not_retried(con):
+    html = (header(N1, "144", date(2024, 8, 20)) + "<DOCUMENT>\n<TYPE>144\n<SEQUENCE>1\n<FILENAME>f144.htm\n"
+            "<TEXT>\n<HTML><BODY>FORM 144 NOTICE OF PROPOSED SALE</BODY></HTML>\n</TEXT>\n</DOCUMENT>\n").encode()
+    s, _ = load(con, {N1: ("144", date(2024, 8, 20), html, SELLER)})
+    assert (s.done, s.skipped) == (0, 1)
+    assert con.execute("SELECT status, error FROM form144_filings").fetchall() == [("skipped", "no Form 144 XML")]
+
+
+def test_an_xml_with_a_dtd_is_refused_and_retried(con):
+    body = xml144().replace('<?xml version="1.0" encoding="UTF-8"?>',
+                            '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]>')
+    s, _ = load(con, {N1: ("144", date(2024, 8, 20), submission(N1, date(2024, 8, 20), body), SELLER)})
+    assert s.failed == 1 and stored(con, N1) is None
+    assert "DTD" in con.execute("SELECT error FROM form144_filings").fetchone()[0]
+
+
+def test_only_notices_naming_a_priced_company_are_fetched(con):
+    other = 999_999
+    docs = dict([notice(N1, date(2024, 8, 20))])
+    s, get = load(con, docs)
+    f144.load_index(con, "2024q3", form_idx([idx_line("144", "OTHER CO", other, date(2024, 8, 20), N2),
+                                             idx_line("144", "Seller 7", 7, date(2024, 8, 20), N2)]))
+    assert f144.pending_filings(con) == []
+    assert len(get.urls) == 1
+
+
+# --- screen ------------------------------------------------------------------------
+
+def notices():
+    return dict([notice(N1, date(2024, 8, 20), "120000"),                                # in window
+                 notice(N2, date(2024, 7, 10), "50000", seller=SELLER2, plans=("01/15/2024",)),
+                 notice(N3, date(2024, 6, 5), "999"),                                    # 90 days before: out
+                 notice(N4, date(2024, 9, 4), "777")])                                   # after as_of
+
+
+def test_notices_filed_in_the_90_days_to_as_of_are_summed(con):
+    load(con, notices())
+    r = screen_rows(con)["ACME"]                                     # AS_OF 2024-09-03
+    assert (r["form144_90d_usd"], r["form144_sellers_90d"], r["form144_planned_90d_usd"]) == (170_000, 2, 50_000)
+    assert r["form144_last_filed"] == date(2024, 8, 20)
+
+
+def test_a_notice_filed_after_as_of_is_never_read(con):
+    load(con, notices())
+    assert screen_rows(con, date(2024, 8, 19))["ACME"]["form144_90d_usd"] == 50_000 + 999   # N3 back in the window
+    assert screen_rows(con, date(2024, 9, 4))["ACME"]["form144_90d_usd"] == 120_000 + 50_000 + 777
+
+
+def test_an_amendment_replaces_its_notice_from_its_own_filing_date(con):
+    docs = dict([notice(N1, date(2024, 8, 20), "120000"),
+                 notice(N2, date(2024, 8, 26), "60000", form="144/A", prev=N1)])
+    load(con, docs)
+    assert screen_rows(con, date(2024, 8, 23))["ACME"]["form144_90d_usd"] == 120_000
+    r = screen_rows(con)["ACME"]
+    assert (r["form144_90d_usd"], r["form144_sellers_90d"]) == (60_000, 1)
+
+
+def test_a_recent_unplanned_notice_not_yet_on_form4_is_pending(con):
+    load(con, dict([notice(N1, date(2024, 8, 30), "120000", sale=date(2024, 8, 30)),
+                    notice(N2, date(2024, 8, 30), "40000", seller=SELLER2, plans=("01/15/2024",))]))
+    r = screen_rows(con)["ACME"]
+    assert r["form144_pending_usd"] == 120_000                       # the planned notice is not pending
+    assert "form144_pending" in r["signals"]
+
+
+def test_a_form4_sale_known_by_as_of_ends_pending(con):
+    load(con, dict([notice(N1, date(2024, 8, 30), "120000", sale=date(2024, 8, 30))]))
+    add_txn(con, "s-late", SELLER, "2024-08-30", filed=date(2024, 9, 4))        # filed after as_of
+    assert screen_rows(con)["ACME"]["form144_pending_usd"] == 120_000
+    add_txn(con, "s1", SELLER, "2024-08-30", filed=date(2024, 9, 3))
+    r = screen_rows(con)["ACME"]
+    assert r["form144_pending_usd"] == 0 and "form144_pending" not in r["signals"]
+
+
+def test_a_notice_over_ten_days_old_is_not_pending(con):
+    load(con, dict([notice(N1, date(2024, 8, 23), "120000")]))
+    assert screen_rows(con)["ACME"]["form144_pending_usd"] == 0      # 11 days before as_of
+    assert screen_rows(con, date(2024, 9, 1))["ACME"]["form144_pending_usd"] == 120_000
+
+
+def test_no_form144_data_loaded_is_unknown_not_zero(con):
+    r = screen_rows(con)["ACME"]
+    assert (r["form144_90d_usd"], r["form144_sellers_90d"], r["form144_pending_usd"]) == (None, None, None)
+    assert "form144_pending" not in r["signals"]
+
+
+def test_an_indexed_window_without_notices_is_zero(con):
+    load(con, {})
+    r = screen_rows(con)["ACME"]
+    assert (r["form144_90d_usd"], r["form144_sellers_90d"], r["form144_pending_usd"]) == (0, 0, 0)
+    assert r["form144_planned_90d_usd"] is None and r["form144_last_filed"] is None
+
+
+def test_a_window_reaching_before_the_first_indexed_quarter_is_unknown(con):
+    load(con, {}, quarters=("2024q3",))                              # 2024-06-05 is in 2024q2
+    assert screen_rows(con)["ACME"]["form144_90d_usd"] is None
+    assert screen_rows(con, date(2024, 9, 30))["ACME"]["form144_90d_usd"] == 0
+
+
+def test_a_window_reaching_before_electronic_filing_is_unknown(con):
+    assert queries.FORM144_FROM == date(2023, 5, 1)
+    load(con, {}, quarters=("2023q2", "2023q3"))
+    def known(d):
+        return con.execute(queries.form144_coverage_sql(), {"as_of": d}).fetchone()[0]
+    assert (known(date(2023, 7, 29)), known(date(2023, 7, 30))) == (False, True)   # window from 2023-05-01
+
+
+def test_a_notice_not_fetched_yet_or_after_the_index_read_leaves_it_unknown(con):
+    load(con, dict([notice(N1, date(2024, 8, 20))]), fail={N1})
+    assert screen_rows(con)["ACME"]["form144_90d_usd"] is None
+    assert screen_rows(con, date(2024, 8, 19))["ACME"]["form144_90d_usd"] == 0
+    c2 = connect(":memory:")
+    add_company(c2, CIK, "ACME", cheap_company())
+    from datetime import datetime
+    f144.load_index(c2, "2024q2", form_idx([]), now=datetime(2024, 7, 2))
+    f144.load_index(c2, "2024q3", form_idx([]), now=datetime(2024, 9, 3, 6))
+    assert screen_rows(c2)["ACME"]["form144_90d_usd"] is None        # read the morning of as_of
+    assert screen_rows(c2, date(2024, 9, 2))["ACME"]["form144_90d_usd"] == 0
+
+
+def test_form144_data_never_changes_status_rank_or_shortlist():
+    def build(with_144):
+        c = connect(":memory:")
+        add_company(c, CIK, "ACME", cheap_company())
+        add_buy(c, CIK, "b1")
+        if with_144:
+            load(c, dict([notice(N1, date(2024, 8, 30), "120000")]))
+        return {t: (r["status"], r["rank"], r["failed_filters"], r["issues"], r["flags"],
+                    [x for x in r["signals"] if x != "form144_pending"])
+                for t, r in screen_rows(c).items()}
+    assert build(True) == build(False)
+
+
+# --- vault and CLI ----------------------------------------------------------------------
+
+def test_the_note_says_when_form144_is_not_loaded(con, tmp_path):
+    add_buy(con, CIK, "b1")
+    sync_vault(con, tmp_path / "vault", AS_OF)
+    note = (tmp_path / "vault" / "Companies" / "ACME.md").read_text()
+    assert "No Form 144 notices are loaded for 2024-09-03." in note
+    assert dict(split_note(note)[0])["form144_90d_usd"] is None
+
+
+def test_company_note_dashboard_and_source_note_show_form144(con, tmp_path):
+    add_buy(con, CIK, "b1")
+    load(con, dict([notice(N1, date(2024, 8, 30), "120000"),
+                    notice(N2, date(2024, 7, 10), "50000", seller=SELLER2, plans=("01/15/2024",))]))
+    vault = tmp_path / "vault"
+    sync_vault(con, vault, AS_OF)
+    note = (vault / "Companies" / "ACME.md").read_text()
+    assert dict(split_note(note)[0])["form144_90d_usd"] == 170_000
+    assert ("Form 144 notices of proposed sales filed in the 90 days to 2024-09-03: 2 sellers, $170k "
+            "($50k under 10b5-1 plans). Not on Form 4 yet and outside a plan: $120k.") in note
+    assert "Form 144 filed 2024-08-30" in (vault / "Dashboard.md").read_text()
+    source = (vault / "Sources" / "SEC Form 144 notices.md").read_text()
+    assert "2023-05-01" in source and "ingest 144" in source
+    assert sum(sync_vault(con, vault, AS_OF).written.values()) == 0
+
+
+def test_an_indexed_window_without_notices_says_none(con, tmp_path):
+    add_buy(con, CIK, "b1")
+    load(con, {})
+    sync_vault(con, tmp_path / "vault", AS_OF)
+    note = (tmp_path / "vault" / "Companies" / "ACME.md").read_text()
+    assert "No Form 144 notices were filed in the 90 days to 2024-09-03." in note
+
+
+def test_ingest_144_is_a_manual_job_from_2023q2(con, monkeypatch, capsys):
+    from types import SimpleNamespace
+    from src import cli
+    accn, (form, filed, raw, seller) = notice(N1, date(2024, 8, 20))
+    idx = form_idx([idx_line("144", "ACME Corp", CIK, filed, accn)])
+    urls = []
+
+    class Client:
+        def get(self, url):
+            urls.append(url)
+            return idx.encode("latin-1") if url.endswith("form.idx") else FakeGet({accn: raw})(url)
+    monkeypatch.setattr(cli, "_client", Client)
+    cli.ingest_144(con, SimpleNamespace(since=None, until="2023q3", limit=None))
+    assert [u for u in urls if u.endswith("form.idx")] == [
+        "https://www.sec.gov/Archives/edgar/full-index/2023/QTR2/form.idx",
+        "https://www.sec.gov/Archives/edgar/full-index/2023/QTR3/form.idx"]
+    out = capsys.readouterr().out
+    assert "144 2023q2: index, 1 lines" in out and "144: 1 filings loaded, 0 skipped, 0 failed" in out
+    assert cli.INGEST_JOBS["144"] == [cli.ingest_144]
+    assert cli.ingest_144 not in cli.INGEST_JOBS["all"]
+    assert all("144" not in step for steps in cli.RUN_STEPS.values() for step in steps)
