@@ -248,14 +248,14 @@ def test_company_note_lists_sells_and_a_second_sync_writes_nothing(con, tmp_path
 
 def test_backtest_metrics_sql_is_unchanged_so_its_snapshot_cache_survives():
     # sha256 of metrics_sql(90, policy): the snapshot fingerprint hashes this SQL. Last moved on
-    # purpose by the exact insider buy sum (cluster_buys_sql) and one share-trend row per
-    # period_end (share_trend_sql): every cached snapshot recomputes once.
+    # purpose by the exact insider buy sum (cluster_buys_sql), one share-trend row per period_end
+    # (share_trend_sql) and the TTM bridge tiebreak (HOFT): every cached snapshot recomputes once.
     import hashlib
     from src.screen import metrics_sql
     assert hashlib.sha256(metrics_sql(90, "as_last_known").encode()).hexdigest() == \
-        "858c2292c9692f84d8649daf6e61cc5ca58c028fe7702ac5919a37d9b8488333"
+        "585573cbf20cf7632e9502fb69d11bff45324afc8633f8a8265adc47e3b46e97"
     assert hashlib.sha256(metrics_sql(90, "as_first_reported").encode()).hexdigest() == \
-        "2237051d1df5721f12a6a6204100ec588c3db3d04168208154677ff3f2268af5"
+        "adff778a5c4cff8c436b3d5ef657083823d5bfc31625cea2e247ae6995a50f3c"
 
 
 def test_backtest_snapshot_cache_from_before_a1_is_reused(con, tmp_path):
@@ -266,3 +266,4 @@ def test_backtest_snapshot_cache_from_before_a1_is_reused(con, tmp_path):
     cols = pq.read_schema(tmp_path / "as_last_known" / f"metrics-{AS_OF}.parquet").names
     assert "insider_sell_90d_usd" not in cols                       # the backtest never reads sells
     assert snapshots(con, [AS_OF], "as_last_known", tmp_path) == 0
+
