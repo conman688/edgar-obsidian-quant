@@ -314,15 +314,17 @@ def _open_market_trade(code: str, acq_disp: str, window_days: int | None, plan_f
     """WHERE clause shared by buys and sells over form4_effective t LEFT JOIN prices p: an
     officer's or director's common-stock trade with this code, dated in the window (None:
     any date) and not after its filing, priced within 0.5-2x that day's close when one is
-    stored, with no offering named in the footnotes.
+    stored, with no offering named in the footnotes, and a finite amount below 1e30 (a parsed
+    price of inf on a date with no close crashed the exact sums; review FIX-screen-determinism C1).
 
-    For the buys it renders main's text byte for byte: the backtest's snapshot fingerprint
-    hashes this SQL, and a changed text would discard every cached month (review M12-A1 C1)."""
+    The backtest's snapshot fingerprint hashes this SQL, so a changed text discards every cached
+    month (review M12-A1 C1): test_backtest_metrics_sql_is_unchanged pins it."""
     window = "" if window_days is None else f"\n          AND t.txn_date > $as_of - INTERVAL {int(window_days)} DAY"
     plan = "" if plan_filter is None else f"\n          AND {plan_filter}"
     return f"""NOT t.is_derivative AND NOT t.is_holding
           AND t.txn_code = '{code}' AND t.acq_disp = '{acq_disp}'
-          AND t.price > 0 AND t.shares > 0{window}
+          AND t.price > 0 AND t.shares > 0
+          AND isfinite(t.price) AND isfinite(t.shares) AND t.shares * t.price < 1e30{window}
           AND t.txn_date <= t.filed          -- a later date is a typo (2033 in a 2022 filing){plan}
           AND (t.is_officer OR t.is_director)
           AND NOT regexp_matches(coalesce(t.security_title, ''),
@@ -389,7 +391,8 @@ def _usd_sum(where: str | None = None) -> str:
     """Sum of `usd` to the cent, as DOUBLE. DOUBLE addition depends on the order threads add
     rows in, so a total on a half cent rounded either way run to run; DECIMAL addition is exact.
     Each row is first rounded to 1/10,000 of a dollar. DECIMAL(38, 4) holds 1e34: the largest
-    stored shares x price is 1.6e23 (2026-11-21); a larger or non-finite one fails the query."""
+    stored shares x price is 1.6e23 (2026-11-21). _open_market_trade drops a lot that is not
+    finite or is 1e30 or more (review C1), so no lot reaching a sum can fail the cast."""
     return f"round(sum(usd::DECIMAL(38, 4)){f' FILTER (WHERE {where})' if where else ''}, 2)::DOUBLE"
 
 
