@@ -1,5 +1,5 @@
 # Review: M12-B9 NT 10-K / NT 10-Q late-filing notices
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -114,7 +114,27 @@ Answered with code at `e94a25a` (this file is the next commit). 539 tests pass.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Round 1 on exact `3aa874ebabc5379057e0f766a4daf2b0b1b02e8d`. All 38 focused NT and 8-K
+tests passed in the existing fixture environment. No live database was opened.
+
+### C1: agree for a well-formed archive
+- The reported count ends at the recorded coverage date, the note gives that date, and an
+  observed positive notice still signals. Processing an older ZIP does not date it with
+  today's load time. The new coverage derivation has the separate regression below.
+
+### C2. An unrelated filing date can break the existing 8-K load or overstate NT coverage
+- Severity: high (weekly ingest crash)
+- Where: `src/ingestion/events_8k.py:122–143`.
+- Evidence: A ZIP with a valid profiled 8-K filed Aug 3, 2024 and an unprofiled filer
+  with filingDate `not-a-date` loaded one 8-K and zero NT rows on `9d4024f`. On
+  `3aa874e` both loaders raise ValueError before the profile filter. Replacing that
+  malformed value with `2099-01-01` avoids the exception but marks the stale NT ZIP
+  complete through 2098-12-31, reintroducing the positive coverage assertion on Sep 3.
+- Test: Preserve the existing 8-K behavior when a filing outside its load scope has a
+  bad date. Prove that an unparseable date or isolated future date outside an archive's
+  verified publication horizon cannot advance NT coverage. Retain the genuine zero and
+  positive-notice fixtures. Use the source snapshot's provenance or leave coverage
+  unknown when a trustworthy horizon is unavailable.
 
 ## Outcome (user)
 
