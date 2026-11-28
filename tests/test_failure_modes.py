@@ -100,6 +100,28 @@ def test_reverse_split_not_a_buyback(con):
     assert row["quarantine"] is True                           # missing split gets caught
 
 
+@pytest.mark.parametrize("amended_first", [True, False])
+def test_share_trend_tie_is_one_year_picked_by_policy(con, amended_first):
+    # 82 annual diluted-share periods on the 2026-11-21 database are reported twice with a
+    # period_start a day apart (52/53-week years, restatements; CIK 49754 2023: 15,200,000
+    # from Jan 2, 15,242,000 from Jan 1). Ranked on period_end alone, the twin took rank 2:
+    # "a year ago" was the same year, and which twin was "now" depended on row order.
+    tag = ("us-gaap", "WeightedAverageNumberOfDilutedSharesOutstanding", "shares")
+    years = [fact(f"{y}-01-01", f"{y}-12-31", 1_000_000, f"{y+1}-02-15", f"a{y}") for y in (2021, 2022, 2023)]
+    original = fact("2024-01-01", "2024-12-31", 1_100_000, "2025-02-15", "a2024")
+    amended = fact("2023-12-31", "2024-12-31", 1_200_000, "2025-04-01", "a2024b", form="10-K/A")
+    docs = [doc({tag: years + [original]}), doc({tag: [amended]})]
+    load_docs(con, docs[::-1] if amended_first else docs)
+    for threads in (1, 4):
+        con.execute(f"SET threads = {threads}")
+        for policy, now in [("as_last_known", 1_200_000), ("as_first_reported", 1_100_000)]:
+            rel = share_count_trend(con, date(2025, 6, 1), policy)
+            rows = [dict(zip(rel.columns, r)) for r in rel.fetchall()]
+            assert [(r["sh_now"], r["end_1y"], r["sh_1y"], r["end_3y"]) for r in rows] == \
+                [(now, date(2023, 12, 31), 1_000_000, date(2021, 12, 31))], (policy, threads)
+            assert rows[0]["cagr_1y"] == pytest.approx(now / 1_000_000 - 1, abs=0.002)
+
+
 def form4_xml(owner_cik, name, title, txns, doc_flag=None, footnote=""):
     flag = f"<aff10b5One>{doc_flag}</aff10b5One>" if doc_flag is not None else ""
     body = "".join(f"""
