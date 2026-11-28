@@ -335,8 +335,9 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 - NT 10-K / NT 10-Q notices (M12) are known from their filing date. Their report date is SEC
   metadata that can name the wrong period, so it is stored but never read: the screen does not
   infer whether the late report came. Counts are NULL until a snapshot's notices are loaded, and
-  run only to the day the loaded snapshots are complete through (the day before the newest
-  filing in the archive), shown as `nt_known_through`.
+  run only to the day the loaded snapshots are complete through, shown as `nt_known_through`:
+  the day before the earlier of the archive's 20-company filing horizon and SEC's Last-Modified
+  for those bytes. Without that provenance the count is unknown.
 - FINRA short interest (M12) is known at the later of 9 weekdays after its settlement date
   (FINRA publishes after 7 business days) and the day it was first fetched, because rows are
   revised in place; it is matched to companies by current ticker. FINRA requests use a

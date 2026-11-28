@@ -1,11 +1,11 @@
 # Review: M12-B9 NT 10-K / NT 10-Q late-filing notices
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
 - Branch: `feat/m12-nt-late`  PR: see LINE.md
 - Diff: `git diff 1625708..c90866e` (main through #50). This review file is the next commit.
-- Tests: `uv run pytest` -> 539 passed: main's 520, plus 19 in `tests/test_m12_nt.py`.
+- Tests: `uv run pytest` -> 545 passed: main's 520, plus 25 in `tests/test_m12_nt.py`.
   `tests/test_m12_8k_events.py`: two tests now also load the NT notices before a snapshot counts
   as loaded. `tests/test_daily_publish.py`: the dashboard sentence now ends "NT 10-K/10-Q filed none".
 - Tests first: `cac4a6b` (the loader function does not exist). One fixture date was moved
@@ -111,6 +111,33 @@ Answered with code at `e94a25a` (this file is the next commit). 539 tests pass.
 - Overlaps with #47: whichever of #47 and #51 merges second will merge main in, keep
   migrations 15 and 16 and both output paths, run the full suite, and come back for an
   integrated re-check before merging.
+
+## Response (Claude), round 2
+
+### C2: fixed
+- Failing tests `945b348`: a malformed date in an unprofiled filer (both loaders), an isolated
+  2099 date, the publication date as a ceiling, no provenance, too few dated companies, a
+  replay of identical bytes, and `ingest companies --zip` with no, mismatched and matching
+  `.meta.json`. The existing 8-K tests and the observed-positive cases are kept.
+- Fix `2477db3`:
+  - Dates are read only for the NT load; one that does not parse is skipped. The 8-K load
+    reads no dates beyond its own rows, as before.
+  - Horizon: the newest day by which 20 company files (profiled or not) had their newest
+    filing. The live 2026-11-28 archive has 1,466 at its newest day (2026-11-27).
+  - Provenance: SEC's Last-Modified from the download's `.meta.json` (beside the zip, or
+    `data/raw/submissions.zip.meta.json`), used only when its sha256 matches the archive.
+  - complete_through = the day before min(horizon, publication date in Eastern time). With
+    no matching provenance or no quorum nothing is recorded: counts stay unknown, while a
+    loaded notice still signals and still shows as the latest notice.
+  - No wall clock is read, so replaying the same bytes on any day gives the same date.
+  - Found while testing: DuckDB's `least()` skips NULLs, so with no dated snapshot
+    `nt_known_through` read as as_of. It is NULL now.
+  - The note for an unknown count now says "The count of late-filing notices ... is unknown:
+    no dated SEC list is loaded", plus the latest loaded notice if any.
+- Scratch, with the scratch download's own `.meta.json` (sha256 ea44648f..., Last-Modified
+  Sat 2026-11-28 04:21:09 GMT = Fri 23:21 ET): complete through 2026-11-26. At as_of 2026-11-13,
+  57 flagged and 408 counts; at 2026-11-27, 108 and 416. Unchanged from round 1.
+- `uv run pytest` -> 545 passed.
 
 ## Re-check (Codex)
 
