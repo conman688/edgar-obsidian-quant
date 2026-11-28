@@ -24,11 +24,18 @@ def share_trend_sql(policy: Policy = "as_last_known") -> str:
     Split-adjusts every period to as_of basis via split_factor(cik, period_end).
     |CAGR| > 40%/yr is quarantined: almost always a missed split, a spin-off or an
     M&A share issue, not buybacks.
+
+    One row per period_end: a year reported twice with period_start a day apart (52/53-week
+    years, restatements) goes to the filing the policy picks, then the later period_start.
+    Ranked as two rows, the twin was "a year ago" and row order chose which twin was "now".
     """
+    way = "ASC" if policy != "as_last_known" else "DESC"
     sql = f"""
     WITH s AS (
         SELECT cik, period_end, value * split_factor(cik, period_end) / split_factor(cik, $as_of) AS shares
         FROM ({concepts_sql(policy, ('diluted_shares',))}) WHERE period_kind = 'annual'
+        QUALIFY row_number() OVER (PARTITION BY cik, period_end
+                                   ORDER BY filed {way}, accn {way}, period_start DESC) = 1
     ),
     r AS (
         SELECT cik, period_end, shares,
@@ -307,15 +314,17 @@ def _open_market_trade(code: str, acq_disp: str, window_days: int | None, plan_f
     """WHERE clause shared by buys and sells over form4_effective t LEFT JOIN prices p: an
     officer's or director's common-stock trade with this code, dated in the window (None:
     any date) and not after its filing, priced within 0.5-2x that day's close when one is
-    stored, with no offering named in the footnotes.
+    stored, with no offering named in the footnotes, and a finite amount below 1e30 (a parsed
+    price of inf on a date with no close crashed the exact sums; review FIX-screen-determinism C1).
 
-    For the buys it renders main's text byte for byte: the backtest's snapshot fingerprint
-    hashes this SQL, and a changed text would discard every cached month (review M12-A1 C1)."""
+    The backtest's snapshot fingerprint hashes this SQL, so a changed text discards every cached
+    month (review M12-A1 C1): test_backtest_metrics_sql_is_unchanged pins it."""
     window = "" if window_days is None else f"\n          AND t.txn_date > $as_of - INTERVAL {int(window_days)} DAY"
     plan = "" if plan_filter is None else f"\n          AND {plan_filter}"
     return f"""NOT t.is_derivative AND NOT t.is_holding
           AND t.txn_code = '{code}' AND t.acq_disp = '{acq_disp}'
-          AND t.price > 0 AND t.shares > 0{window}
+          AND t.price > 0 AND t.shares > 0
+          AND isfinite(t.price) AND isfinite(t.shares) AND t.shares * t.price < 1e30{window}
           AND t.txn_date <= t.filed          -- a later date is a typo (2033 in a 2022 filing){plan}
           AND (t.is_officer OR t.is_director)
           AND NOT regexp_matches(coalesce(t.security_title, ''),
@@ -378,6 +387,15 @@ def insider_sells_sql(window_days: int = 90) -> str:
     """
 
 
+def _usd_sum(where: str | None = None) -> str:
+    """Sum of `usd` to the cent, as DOUBLE. DOUBLE addition depends on the order threads add
+    rows in, so a total on a half cent rounded either way run to run; DECIMAL addition is exact.
+    Each row is first rounded to 1/10,000 of a dollar. DECIMAL(38, 4) holds 1e34: the largest
+    stored shares x price is 1.6e23 (2026-11-21). _open_market_trade drops a lot that is not
+    finite or is 1e30 or more (review C1), so no lot reaching a sum can fail the cast."""
+    return f"round(sum(usd::DECIMAL(38, 4)){f' FILTER (WHERE {where})' if where else ''}, 2)::DOUBLE"
+
+
 def insider_flow_sql(window_days: int = 90) -> str:
     """Per issuer, insider selling and net flow in the window as of $as_of (M12-A1,
     informational). Sold, sellers and net flow count discretionary, non-routine sales only;
@@ -391,16 +409,16 @@ def insider_flow_sql(window_days: int = 90) -> str:
     WITH s AS ({insider_sells_sql(w)}),
     b AS ({conviction_buys_sql(w)}),
     bs AS (
-        SELECT issuer_cik, round(sum(usd), 2) AS usd_bought, list(DISTINCT owner_cik) AS buyer_ciks
+        SELECT issuer_cik, {_usd_sum()} AS usd_bought, list(DISTINCT owner_cik) AS buyer_ciks
         FROM b GROUP BY issuer_cik
     ),
     ss AS (
         SELECT issuer_cik,
-               round(sum(usd) FILTER (WHERE {disc}), 2) AS usd_sold,     -- cents: float sums vary with thread order
+               {_usd_sum(disc)} AS usd_sold,
                nullif(count(DISTINCT owner_cik) FILTER (WHERE {disc}), 0) AS n_sellers,
-               round(sum(usd) FILTER (WHERE plan = 'planned'), 2) AS usd_planned,
-               round(sum(usd) FILTER (WHERE plan = 'unknown'), 2) AS usd_unknown,
-               round(sum(usd) FILTER (WHERE plan = 'discretionary' AND routine), 2) AS usd_routine,
+               {_usd_sum("plan = 'planned'")} AS usd_planned,
+               {_usd_sum("plan = 'unknown'")} AS usd_unknown,
+               {_usd_sum("plan = 'discretionary' AND routine")} AS usd_routine,
                list_sort(list(DISTINCT owner_name) FILTER (WHERE {disc})) AS sellers,
                list(DISTINCT owner_cik) FILTER (WHERE {disc}) AS seller_ciks,
                list_sort(list(DISTINCT accn) FILTER (WHERE {disc})) AS accns
@@ -436,7 +454,7 @@ def cluster_buys_sql(window_days: int = 30, include_unknown_10b5_1: bool = False
     SELECT issuer_cik,
            count(DISTINCT owner_cik) AS n_insiders,
            count(DISTINCT owner_cik) FILTER (WHERE regexp_matches(coalesce(officer_title, ''), '(?i)chief|ceo|cfo|president')) AS n_c_suite,
-           round(sum(usd), 2) AS usd_bought,     -- cents: float sums vary with thread order
+           {_usd_sum()} AS usd_bought,
            max(usd) AS max_single_usd,
            list_sort(list(DISTINCT owner_name)) AS buyers,
            bool_or(is_10b5_1 IS NULL) AS has_unknown_plan_status,

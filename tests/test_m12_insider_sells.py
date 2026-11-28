@@ -200,6 +200,30 @@ def test_sells_never_change_status_rank_or_shortlist():
     assert build(True) == build(False)
 
 
+def test_usd_sums_do_not_depend_on_thread_order(con):
+    # Float sums vary with the order threads combine them, and a total on a half cent
+    # rounds either way: the live screen's insider sums jittered by one cent run to run.
+    # 200,016 and 200,041 lots at 12 + (i % 9973) / 10000 sum to exactly 2,499,658.185 and
+    # 2,499,959.605, on the half cent: the exact totals round up.
+    from src.db.queries import cluster_buys_sql, insider_flow_sql
+    add_txn(con, "b1", 501, "2024-08-15", code="P", ad="A", shares=1, price=12.0)
+    add_txn(con, "b2", 502, "2024-08-15", code="P", ad="A", shares=10_000, price=12.0)
+    add_txn(con, "s1", 601, "2024-08-20", code="S", shares=1, price=12.0)
+    for accn, n in (("b1", 200_016), ("s1", 200_041)):
+        con.execute(f"""INSERT INTO form4_transactions
+            SELECT f.* REPLACE (i::INTEGER AS line_no, 12 + (i % 9973) / 10000 AS price)
+            FROM form4_transactions f CROSS JOIN range(1, {n}) r(i) WHERE f.accn = '{accn}'""")
+    seen = set()
+    for threads in (1, 4, 8, 1, 4, 8):
+        con.execute(f"SET threads = {threads}")
+        b = con.sql(cluster_buys_sql(90), params={"as_of": AS_OF})
+        f = con.sql(insider_flow_sql(90), params={"as_of": AS_OF})
+        b, f = dict(zip(b.columns, b.fetchall()[0])), dict(zip(f.columns, f.fetchall()[0]))
+        seen.add((b["usd_bought"], f["usd_sold"], f["net_flow"]))
+    # 2,499,658.185 + 120,000 bought; 2,499,959.605 sold; net from the rounded totals.
+    assert seen == {(2_619_658.19, 2_499_959.61, 119_698.58)}
+
+
 # --- vault --------------------------------------------------------------------------
 
 def test_company_note_lists_sells_and_a_second_sync_writes_nothing(con, tmp_path: Path):
@@ -223,14 +247,16 @@ def test_company_note_lists_sells_and_a_second_sync_writes_nothing(con, tmp_path
 # --- backtest separation (review M12-A1 C1) -----------------------------------------
 
 def test_backtest_metrics_sql_is_unchanged_so_its_snapshot_cache_survives():
-    # sha256 of metrics_sql(90, policy): the snapshot fingerprint hashes this SQL. Last moved
-    # on purpose by the TTM bridge tiebreak (HOFT): every cached snapshot recomputes once.
+    # sha256 of metrics_sql(90, policy): the snapshot fingerprint hashes this SQL. Last moved on
+    # purpose by the exact insider buy sum (cluster_buys_sql), one share-trend row per period_end
+    # (share_trend_sql), the TTM bridge tiebreak (HOFT) and finite lots only (_open_market_trade):
+    # every cached snapshot recomputes once.
     import hashlib
     from src.screen import metrics_sql
     assert hashlib.sha256(metrics_sql(90, "as_last_known").encode()).hexdigest() == \
-        "8116629a0530dcdfa519703afa3a590439af476081ac5f937fab6fca480a48f5"
+        "1c61a106e3e2c070970e986b036c1eda06b36ad30e4c0e5a7b0771a821760901"
     assert hashlib.sha256(metrics_sql(90, "as_first_reported").encode()).hexdigest() == \
-        "a3a48c322b92a34b2d2c11eb9947dbae6ac6c0d5ba1dc5970fcb7aa9cc0d6534"
+        "ba408b7535190e226bbb1263d565d6067c6a0772af41642becb200d0b5723629"
 
 
 def test_backtest_snapshot_cache_from_before_a1_is_reused(con, tmp_path):
@@ -241,3 +267,23 @@ def test_backtest_snapshot_cache_from_before_a1_is_reused(con, tmp_path):
     cols = pq.read_schema(tmp_path / "as_last_known" / f"metrics-{AS_OF}.parquet").names
     assert "insider_sell_90d_usd" not in cols                       # the backtest never reads sells
     assert snapshots(con, [AS_OF], "as_last_known", tmp_path) == 0
+
+
+# --- unrepresentable lots (review FIX-screen-determinism C1) -----------------------------
+
+@pytest.mark.parametrize("bad", [float("inf"), float("nan"), 1e40])
+def test_a_lot_with_a_non_finite_or_huge_amount_is_never_counted(con, bad):
+    """A parsed Form 4 price of inf (or nan, or an amount past DECIMAL(38, 4)) on a date with no
+    stored close passed every filter and crashed the screen at the exact-sum cast."""
+    add_buy(con, CIK, "b1")                                            # 10,000 at 12 on 2024-08-15
+    add_txn(con, "s1", 501, "2024-08-20")                              # valid: 10,000 at 12
+    add_txn(con, "s-bad", 502, "2024-08-20", price=bad)                # no close on 2024-08-20
+    add_txn(con, "b-bad", 503, "2024-08-20", code="P", ad="A", price=bad)
+    add_txn(con, "p-bad", 504, "2024-08-20", price=bad, plan=1)
+    r = row(con)
+    assert r["insider_sell_90d_usd"] == pytest.approx(120_000) and r["n_sellers"] == 1
+    assert r["sellers"] == ["OWNER 501"] and r["form4_sell_accns"] == ["s1"]
+    assert r["insider_sell_planned_90d_usd"] is None
+    assert r["insider_buy_90d_usd"] == pytest.approx(120_000) and r["n_insiders"] == 1
+    assert r["net_insider_flow_90d_usd"] == pytest.approx(0)
+    assert [s["accn"] for s in sells(con, AS_OF)] == ["s1"]
