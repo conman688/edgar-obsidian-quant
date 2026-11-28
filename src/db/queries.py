@@ -378,6 +378,14 @@ def insider_sells_sql(window_days: int = 90) -> str:
     """
 
 
+def _usd_sum(where: str | None = None) -> str:
+    """Sum of `usd` to the cent, as DOUBLE. DOUBLE addition depends on the order threads add
+    rows in, so a total on a half cent rounded either way run to run; DECIMAL addition is exact.
+    Each row is first rounded to 1/10,000 of a dollar. DECIMAL(38, 4) holds 1e34: the largest
+    stored shares x price is 1.6e23 (2026-11-21); a larger or non-finite one fails the query."""
+    return f"round(sum(usd::DECIMAL(38, 4)){f' FILTER (WHERE {where})' if where else ''}, 2)::DOUBLE"
+
+
 def insider_flow_sql(window_days: int = 90) -> str:
     """Per issuer, insider selling and net flow in the window as of $as_of (M12-A1,
     informational). Sold, sellers and net flow count discretionary, non-routine sales only;
@@ -391,16 +399,16 @@ def insider_flow_sql(window_days: int = 90) -> str:
     WITH s AS ({insider_sells_sql(w)}),
     b AS ({conviction_buys_sql(w)}),
     bs AS (
-        SELECT issuer_cik, round(sum(usd), 2) AS usd_bought, list(DISTINCT owner_cik) AS buyer_ciks
+        SELECT issuer_cik, {_usd_sum()} AS usd_bought, list(DISTINCT owner_cik) AS buyer_ciks
         FROM b GROUP BY issuer_cik
     ),
     ss AS (
         SELECT issuer_cik,
-               round(sum(usd) FILTER (WHERE {disc}), 2) AS usd_sold,     -- cents: float sums vary with thread order
+               {_usd_sum(disc)} AS usd_sold,
                nullif(count(DISTINCT owner_cik) FILTER (WHERE {disc}), 0) AS n_sellers,
-               round(sum(usd) FILTER (WHERE plan = 'planned'), 2) AS usd_planned,
-               round(sum(usd) FILTER (WHERE plan = 'unknown'), 2) AS usd_unknown,
-               round(sum(usd) FILTER (WHERE plan = 'discretionary' AND routine), 2) AS usd_routine,
+               {_usd_sum("plan = 'planned'")} AS usd_planned,
+               {_usd_sum("plan = 'unknown'")} AS usd_unknown,
+               {_usd_sum("plan = 'discretionary' AND routine")} AS usd_routine,
                list_sort(list(DISTINCT owner_name) FILTER (WHERE {disc})) AS sellers,
                list(DISTINCT owner_cik) FILTER (WHERE {disc}) AS seller_ciks,
                list_sort(list(DISTINCT accn) FILTER (WHERE {disc})) AS accns
@@ -436,7 +444,7 @@ def cluster_buys_sql(window_days: int = 30, include_unknown_10b5_1: bool = False
     SELECT issuer_cik,
            count(DISTINCT owner_cik) AS n_insiders,
            count(DISTINCT owner_cik) FILTER (WHERE regexp_matches(coalesce(officer_title, ''), '(?i)chief|ceo|cfo|president')) AS n_c_suite,
-           round(sum(usd), 2) AS usd_bought,     -- cents: float sums vary with thread order
+           {_usd_sum()} AS usd_bought,
            max(usd) AS max_single_usd,
            list_sort(list(DISTINCT owner_name)) AS buyers,
            bool_or(is_10b5_1 IS NULL) AS has_unknown_plan_status,

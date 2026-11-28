@@ -247,13 +247,14 @@ def test_company_note_lists_sells_and_a_second_sync_writes_nothing(con, tmp_path
 # --- backtest separation (review M12-A1 C1) -----------------------------------------
 
 def test_backtest_metrics_sql_is_unchanged_so_its_snapshot_cache_survives():
-    # sha256 of main 3b467c4's metrics_sql(90, policy): the snapshot fingerprint hashes this SQL.
+    # sha256 of metrics_sql(90, policy): the snapshot fingerprint hashes this SQL. Last moved on
+    # purpose by the exact insider buy sum (cluster_buys_sql): every cached snapshot recomputes once.
     import hashlib
     from src.screen import metrics_sql
     assert hashlib.sha256(metrics_sql(90, "as_last_known").encode()).hexdigest() == \
-        "4aa88c7da1007500040db222716d1c5f6d210ac35f0484862429e2c4ecc09be1"
+        "718981516e811150857559ebfeac2eacde8c2b288183a4f11c5088e0e8c67461"
     assert hashlib.sha256(metrics_sql(90, "as_first_reported").encode()).hexdigest() == \
-        "02ef4fac2f4d2f070255b731e85a7d25e5b58bbc387e6d02cc6ba9683da276a4"
+        "bfed3c5c6c890e50b5e6dee3d3f2a26c20a0205f828cd6760bd47725d98d2938"
 
 
 def test_backtest_snapshot_cache_from_before_a1_is_reused(con, tmp_path):
