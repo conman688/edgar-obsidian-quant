@@ -456,3 +456,13 @@ def test_an_unrepresentable_value_fails_that_notice_only(con, bad):
     assert screen_rows(con, date(2024, 8, 20))["ACME"]["form144_90d_usd"] == 120_000   # before N2: known
     assert screen_rows(con)["ACME"]["form144_90d_usd"] is None                       # from N2: unknown
 
+
+def test_a_truncated_submission_fails_and_is_retried(con):
+    """Review C1 follow-through: a body cut before </XML> has the right header, so it passed the
+    submission check and was skipped for good as "no Form 144 XML"."""
+    accn, (form, filed, raw, seller) = notice(N1, date(2024, 8, 20))
+    cut = raw[:raw.index(b"</XML>")]
+    s, _ = load(con, {N1: (form, filed, cut, seller)})
+    assert (s.done, s.skipped, s.failed) == (0, 0, 1)
+    assert screen_rows(con)["ACME"]["form144_90d_usd"] is None
+    assert f144.fetch_filings(con, FakeGet({N1: raw})).done == 1
