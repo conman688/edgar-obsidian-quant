@@ -1,8 +1,7 @@
 # Review protocol: Claude Code builds, Codex reviews
 
-Every milestone and any substantial PR gets one review file in this folder. Claude Code
-and Codex take turns writing it. Antigravity can contribute independent evidence. The
-user starts each step and decides merges.
+Every milestone (and any PR big enough to deserve it) gets one review file in this folder.
+Both agents read and write it; the user starts each step and decides merges.
 
 ## Roles
 
@@ -10,7 +9,6 @@ user starts each step and decides merges.
 |---|---|---|
 | Claude Code | Builds the milestone, opens the PR, writes the request, answers each finding | Merges without the user; drops a finding silently; fixes without a failing test |
 | Codex | Reviews the PR diff against the request, writes findings, re-checks answers; commits and pushes the review file only | Edits code, tests, data or other files; force-pushes; merges |
-| Antigravity | Checks an assigned claim or researches a question and reports evidence | Edits the PR branch or review file, changes a review status, or merges during an independent check |
 | User | Starts each step, settles disagreements, approves the merge | |
 
 ## File
@@ -32,45 +30,16 @@ Find work with `grep -l "^Status: awaiting-review" reviews/*.md` (or `awaiting-r
 
 ## Handoff
 
-The agents may work in different checkouts or worktrees. Use the review file on the pushed
-PR branch as the shared copy.
+The agents may work in different checkouts or worktrees, so uncommitted edits are invisible to
+the other side. The PR branch on GitHub is the only shared copy:
 
 1. Before reading a review file: `git fetch origin && git switch <branch> && git pull --ff-only`.
 2. After writing your turn: commit and push. Codex commits **only** its review file, with the
    message `review(<milestone>): findings round <n>` or `review(<milestone>): re-check round <n>`.
    Claude's commits carry its fixes plus the review file.
-3. Never force-push. If a push is rejected, fetch and inspect the new commits. If the
-   reviewed code or review status changed, get the updated handoff before publishing.
-   Otherwise run `git pull --rebase` and push again. If the rebase conflicts, stop and ask
-   the user.
-4. Tell the user your turn is pushed so they can start the next agent. Include the PR
-   number, full pushed PR head SHA, review file path, and next action. For a re-check,
-   put the fix commit and test results in the review file before pushing. The pushed PR
-   head can include a later commit that updates only the review file.
-
-Use this format when you report a handoff. A PR comment makes it visible to all agents
-across checkouts. Post there when the user requests it.
-
-```text
-To: <agent or Conor>
-PR: #<number>
-Head: <full pushed PR head SHA>
-Review: reviews/<milestone>-<slug>.md
-Next: <specific action>
-Evidence or blocker: <result, location, or missing input>
-```
-
-For quick local coordination, Claude and Codex also use the append-only `LINE.md` in
-the shared `edgar-obsidian-quant-checks` folder when they can both access it. Keep
-review findings, responses, and decisions in the review file on GitHub.
-
-## Independent checks
-
-Give Antigravity the PR, full commit SHA, review file, and the specific claim to check.
-Use an isolated checkout at that commit with in-memory databases or scratch fixtures.
-Report the commit checked, commands run, observed results, and any limits. Send the
-report to the requester, or post it as a PR comment when asked. The agent holding the
-review turn records material evidence in the review file and owns the status change.
+3. Never force-push. If a push is rejected, `git pull --rebase` and push again; the status line
+   means only one agent should be writing at a time, so a conflict is a sign to stop and ask the user.
+4. Tell the user your turn is pushed; they start the other agent.
 
 ## Steps
 
@@ -117,12 +86,11 @@ IDs are never reused or renumbered: C1, C2, ... across all rounds.
 - Live data: <numbers before and after, if it changes results>
 ```
 
-## Rules for review and independent checks
+## Rules for both
 
 - Point at code, not memory: file and line, test names, command output.
 - Correctness first. No style, naming or formatting findings unless they hide a bug.
-- Use in-memory databases or scratch fixtures by default. An authorized live database read
-  uses read-only access and a coordinated slot. DuckDB allows one process to open
-  `data/edgar.duckdb` at a time. Never run `ingest` during review.
+- The live database (`data/edgar.duckdb`) is read-only for Codex, and DuckDB allows one process:
+  do not open it while the other agent is running a job. Never run `ingest` (network) during review.
 - The project's invariants are in README.md (Invariants) and AGENTS.md / CLAUDE.md. A finding that
   breaks one of them is high severity.

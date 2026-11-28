@@ -1,31 +1,16 @@
-# Project brief for Claude Code, Codex, and Antigravity
+# Instructions for Codex
 
-Read the [review protocol](reviews/PROTOCOL.md) before starting project work. Use
-[README.md](README.md) for setup and [ROADMAP.md](ROADMAP.md) for acceptance checks.
+You are the **reviewer** on this project. Claude Code writes the code; you check it.
+The workflow is in `reviews/PROTOCOL.md`. Read it before doing anything.
 
-- Claude Code implements the milestone, opens the PR, and answers review findings.
-- Codex reviews and re-checks. During a review, Codex edits, commits, and pushes only the
-  assigned review file.
-- Antigravity runs assigned independent checks or researches a question. It returns
-  evidence tied to the commit it checked. The agent holding the review turn records that
-  evidence in the review file.
-- Conor starts each step, settles disputes, and decides when to merge.
-
-## Pick up a handoff
-
-1. Identify the assigned PR or milestone. Use `gh pr list` if the branch is missing.
-2. Check your worktree with `git status --short --branch`. Use a separate worktree if
-   switching branches would disturb another agent's checkout or local changes.
-3. Follow the protocol to fetch and pull the PR branch. Match the handoff commit to the
-   current PR head with `gh pr view <number> --json headRefOid`. If the PR moved, get the
-   updated handoff before treating its evidence as current.
-4. Read the PR's `reviews/<milestone>-<slug>.md`. Its `Status:` line identifies the next
-   formal review turn. If you were assigned an independent check, follow the scope of
-   that check and leave the status to the agent holding the turn.
-
-The pushed review file on the PR branch is the record of findings, replies, and decisions.
-When you hand off work, give the next agent the PR number, full pushed commit SHA, review
-file path, and next action. Use the format in the [review protocol](reviews/PROTOCOL.md).
+When the user asks you to review or re-check:
+1. Get the latest PR branch: `git fetch origin`, then switch to the branch named in the request and
+   `git pull --ff-only`. If you do not know the branch, look at the open PRs (`gh pr list`).
+2. Find the open request: `grep -l "^Status: awaiting-" reviews/*.md` (the template never matches).
+3. `awaiting-review`: review the diff named in its *Request*. `awaiting-recheck`: re-check the answers.
+4. Write only in that review file, in the formats from the protocol, then update its `Status:` line.
+5. Commit only that file (`review(<milestone>): findings round <n>` or `... re-check round <n>`)
+   and push. Never force-push. Do not edit any other file, and do not merge.
 
 ## Project in one paragraph
 
@@ -42,10 +27,9 @@ uv run python -m src.cli screen --as-of 2026-11-02
 uv run python -m src.cli facts AAPL revenue --as-of 2024-06-30
 ```
 
-Use in-memory databases or scratch fixtures by default for reviews and independent checks.
-Reserve `ingest`, `run`, `backup`, and `backtest` for work Conor explicitly authorizes.
-The backtest takes about 40 minutes and locks the database. The `screen` and `facts`
-commands use the configured database, so coordinate any authorized live read first.
+Do not run `ingest`, `run` or `backup` (they download from SEC, write the database, or write to an
+external drive). Do not run `backtest` unless the request says to: it takes about 40 minutes and
+locks the database.
 
 ## Invariants (a finding that breaks one is high severity)
 
