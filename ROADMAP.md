@@ -538,10 +538,15 @@ Phase B: medium effort (after Phase A)
    - 40 sampled 2025-2026 filings;
    - the SEC Form 12b-25 PDF;
    - prices in a scratch copy of the DB.
-   - **The rule (Form 12b-25).** A filer that cannot file on time files NT 10-K or NT 10-Q.
-     Checking Part II claims relief: the report is then due within 15 calendar days of the due date
-     (10-K) or 5 (10-Q). Part III gives the reason as free text. Part IV(3) asks whether results
-     will change significantly from the prior year (Yes or No).
+   - **The rule (Form 12b-25; SEC C&DI 135.02-135.04).** A company files NT 10-K or NT 10-Q for any
+     periodic report filed after its due date, even when it expects to miss the extension too. A
+     notice filed no later than one business day after the due date, with the Part II
+     representations, makes the report count as timely if the report follows within 15 calendar
+     days of the due date (10-K) or 5 (10-Q). A deadline on a weekend or federal holiday moves to
+     the next business day. So the extension is conditional and runs from the report's due date,
+     not from the notice. The lags below are observed days from the notice: they say nothing about
+     whether an extension was met. Part III gives the reason as free text. Part IV(3) asks whether
+     results will change significantly from the prior year (Yes or No).
    - **No new fetch.** `submissions.zip`, which the weekly already downloads for 8-Ks, lists every
      NT form with its filing and report dates: 48,147 NT 10-K and 80,280 NT 10-Q, from 1994. All but
      3 and 6 rows have a report date. Later 10-K and 10-Q filings in the same file show whether and
@@ -554,13 +559,22 @@ Phase B: medium effort (after Phase A)
        1,151 in 2025 (2021 not counted).
      - For priced companies, 189 NT 10-K and 274 NT 10-Q in 2025.
      - 267 of 4,115 priced companies filed one in the 365 days to 2026-11-20.
-   - **The late report** (filings 2015 to Oct 2025, priced companies):
-     - NT 10-K (1,356): the 10-K came within 15 days for 890 (66%), in 16-60 days for 277 and in
-       61-365 days for 113. It came after more than a year for 5, and never for 71 (5%). Median 14
-       days.
-     - NT 10-Q (2,118): the 10-Q came within 5 days for 992 (47%), in 6-15 days for 632 and in
-       16-365 days for 399. It came after more than a year for 3, and never for 92 (4%). Median 6
-       days.
+   - **The late report** (filings 2015 to Oct 2025, priced companies). Each notice is matched to
+     the first 10-K or 10-KT (10-Q or 10-QT) for the same report date, filed from 3 days before the
+     notice on. Days are counted from the notice (an observed lag, not the extension). Re-counted
+     by Codex on 2026-11-28.
+     - NT 10-K (1,356): 3 reports were filed 1-3 days before the notice. Then 887 came 0-15 days
+       after it, 277 in 16-60 days, 113 in 61-365 days and 5 after more than a year. 71 (5%) have
+       no matching report in this snapshot under the report-date join. Median 14 days.
+     - NT 10-Q (2,118): 13 reports were filed before the notice. Then 979 came 0-5 days after it,
+       632 in 6-15 days, 399 in 16-365 days and 3 after more than a year. 92 (4%) have no matching
+       report. Median 6 days.
+     - The report date in `submissions.zip` can be wrong. 44 of the 1,356 NT 10-Ks and 45 of the
+       2,118 NT 10-Qs give a report date on or after their own filing date. Two Spire Global bodies
+       confirm it (Codex): NT 10-K `0000950170-25-048060` says 2025-04-01 but covers 2024-12-31, and
+       will correct an already filed 10-K with a 10-K/A; NT 10-Q `0000950170-25-108068` says
+       2025-08-13 but covers 2025-06-30. So "no matching report" is an upper bound on reports never
+       filed, and a notice can concern a corrective filing rather than a missing one.
      - Repeat filers: 519 of 869 priced NT 10-Ks of 2020 to Oct 2025 had another NT in the prior
        2 years.
    - **Filing format.** HTML only: 40 of 40 sampled filings, with no XML. The Part IV(3) checkbox
@@ -579,10 +593,13 @@ Phase B: medium effort (after Phase A)
      Both come from the weekly `submissions.zip`, so a weekday screen sees NT filings up to the
      last Saturday, as for 8-Ks.
    - **Build idea** (not started; scope waits on the user): add NT 10-K and NT 10-Q to the
-     `submissions.zip` loader that reads 8-Ks. Show signal `late_filing` for an NT filed in the last
-     90 days whose report is not filed by `as_of`, with the days late, plus a 2-year count of NT
-     filings. Informational first. Part IV(3) and Part III text need per-filing fetches (about 460
-     a year for priced companies); leave them for later.
+     `submissions.zip` loader that reads 8-Ks. Show signal `late_filing` for an NT notice filed in
+     the last 90 days (known from its filing date), plus a 2-year count of NT notices.
+     Informational first. A "report still missing" or days-late flag would rest on the report-date
+     join above, which the metadata errors make unreliable, so it is left out at first. Part IV(3)
+     and Part III text need per-filing fetches (about 460 a year for priced companies); leave
+     them for later.
+   - Status: research recorded in PR #50, review `reviews/M12-9-nt-research.md`.
 10. Financial Statement and Notes data sets (`txt` table: going-concern and default text at scale;
     contents **inferred**).
 11. Faster facts refresh: SEC republishes the bulk zips nightly; the weekly refresh can be days stale.
