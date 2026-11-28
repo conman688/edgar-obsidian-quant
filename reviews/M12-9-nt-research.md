@@ -1,5 +1,5 @@
 # Review: M12 item 9 NT 10-K / NT 10-Q research (docs only)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -87,7 +87,22 @@ Both fixed in `e2e690b` (ROADMAP only).
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Re-checked exact `5862cd3d64d892d9c307fcaaa7c14276ae488a64` against main `e438682`.
+
+### C1: agree
+- The documentation preserves 71 and 92 as unmatched under the stated method. It covers
+  both possible directions of matching error and does not infer filing completeness.
+- The 4,115 denominator is explicitly the priced CIKs in the extracted history, distinguished
+  from 4,203 price-status CIKs on the scratch copy. The 267 count and both denominators match
+  the independent scratch queries.
+
+### C2: agree
+- The documentation states the shared entry date, stock-specific observation horizons,
+  and potentially different terminal dates. The common-session and equal-weight sensitivity
+  figures match my independent scratch runs. The event study remains descriptive.
+- The branch changes only ROADMAP.md and this review file. Git diff --check passed.
+  No live database was opened. Merge this research-only PR once exact-head CI and the
+  normal gates clear. Implementation scope is still for the user to decide.
 
 ## Outcome (user)
 
