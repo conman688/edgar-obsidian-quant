@@ -570,7 +570,8 @@ Phase B: medium effort (after Phase A)
      - NT 10-Q: 4,331 in 2005; 1,068 in 2020, 1,629 in 2022, 1,939 in 2023, 1,674 in 2024,
        1,151 in 2025 (2021 not counted).
      - For priced companies, 189 NT 10-K and 274 NT 10-Q in 2025.
-     - 267 of 4,115 priced companies filed one in the 365 days to 2026-11-20.
+     - 267 of the 4,115 priced CIKs in the extracted filing history filed one in the 365 days to
+       2026-11-20 (the scratch snapshot has 4,203 CIKs with a price status).
    - **The late report** (filings 2015 to Oct 2025, priced companies). Each notice is matched to
      the first 10-K or 10-KT (10-Q or 10-QT) for the same report date, filed from 3 days before the
      notice on. Days are counted from the notice (an observed lag, not the extension). Re-counted
@@ -585,22 +586,31 @@ Phase B: medium effort (after Phase A)
        2,118 NT 10-Qs give a report date on or after their own filing date. Two Spire Global bodies
        confirm it (Codex): NT 10-K `0000950170-25-048060` says 2025-04-01 but covers 2024-12-31, and
        will correct an already filed 10-K with a 10-K/A; NT 10-Q `0000950170-25-108068` says
-       2025-08-13 but covers 2025-06-30. So "no matching report" is an upper bound on reports never
-       filed, and a notice can concern a corrective filing rather than a missing one.
+       2025-08-13 but covers 2025-06-30. So the join can miss a report and can also match a wrong
+       one, and a notice can concern a corrective filing rather than a missing one. The 71 and 92
+       are unmatched under this method only: they are no bound on reports never filed, and a match
+       does not show that the report the notice covers was filed in full.
      - Repeat filers: 519 of 869 priced NT 10-Ks of 2020 to Oct 2025 had another NT in the prior
        2 years.
    - **Filing format.** HTML only: 40 of 40 sampled filings, with no XML. The Part IV(3) checkbox
      can be read, but filers mark it in many ways (☒ ☑ ⌧ x [X] against ☐ ¨ o [ ]), with the mark
      before the label in some filings and after it in others. Part III names a restatement in 6 of
      40, the auditor in 4 and a material weakness in 2.
-   - **Returns after the filing** (priced companies 2011 to Jul 2026; split-adjusted price only;
-     the excess is over the median priced stock on the same dates, from the first close after
-     filing). Not a backtest, and it has the price layer's survivorship gap.
+   - **Returns after the filing** (priced companies 2011 to Jul 2026; split-adjusted price only).
+     Entry is the first close after the filing date. The excess is over the median priced stock
+     from the same start date, each stock over its own next 21 or 63 observed closes, so exit
+     dates can differ when closes are missing. Not a backtest, and it has the price layer's
+     survivorship gap.
      - NT 10-K (1,628 events): median excess -2.1% at 21 trading days and -6.3% at 63; 60% are
        negative. The mean at 63 days is -0.9% (with |excess| < 500%): a few large winners.
      - NT 10-Q (2,377 events): -2.7% and -7.7%, 61% negative; the mean is -4.4%.
      - Both halves agree: NT 10-K -6.0% (2011-2018) and -6.5% (2019-2026); NT 10-Q -7.2% and
        -7.8%.
+     - Sensitivity (Codex, 2026-11-28): with exact price rows at common market-session endpoints
+       (1,626 annual and 2,374 quarterly events), the 63-session median excess is -6.42% (NT 10-K)
+       and -7.80% (NT 10-Q) entering at the first session after filing, and -6.28% and -7.53% at the
+       second. Against an equal-weight mean from the same start, it is -9.94% and -13.20%. The sign
+       holds; the size depends on the benchmark.
    - **Known-at.** The NT filing date. The late report counts as filed from its own filing date.
      Both come from the weekly `submissions.zip`, so a weekday screen sees NT filings up to the
      last Saturday, as for 8-Ks.
