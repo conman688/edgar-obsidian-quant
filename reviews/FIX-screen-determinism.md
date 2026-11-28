@@ -3,7 +3,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `fix/insider-sum-exact`  PR: PR_URL (draft)
+- Branch: `fix/insider-sum-exact`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/48 (draft)
 - Diff: `git diff d716ed2..fix/insider-sum-exact` (base: main `d716ed2`)
 - Commits: `d712304` test (failing first), `75c9cf0` fix; `a976d0f` test (failing first),
   `508da3d` fix; then this file.
