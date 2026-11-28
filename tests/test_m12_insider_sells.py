@@ -267,3 +267,22 @@ def test_backtest_snapshot_cache_from_before_a1_is_reused(con, tmp_path):
     assert "insider_sell_90d_usd" not in cols                       # the backtest never reads sells
     assert snapshots(con, [AS_OF], "as_last_known", tmp_path) == 0
 
+
+# --- unrepresentable lots (review FIX-screen-determinism C1) -----------------------------
+
+@pytest.mark.parametrize("bad", [float("inf"), float("nan"), 1e40])
+def test_a_lot_with_a_non_finite_or_huge_amount_is_never_counted(con, bad):
+    """A parsed Form 4 price of inf (or nan, or an amount past DECIMAL(38, 4)) on a date with no
+    stored close passed every filter and crashed the screen at the exact-sum cast."""
+    add_buy(con, CIK, "b1")                                            # 10,000 at 12 on 2024-08-15
+    add_txn(con, "s1", 501, "2024-08-20")                              # valid: 10,000 at 12
+    add_txn(con, "s-bad", 502, "2024-08-20", price=bad)                # no close on 2024-08-20
+    add_txn(con, "b-bad", 503, "2024-08-20", code="P", ad="A", price=bad)
+    add_txn(con, "p-bad", 504, "2024-08-20", price=bad, plan=1)
+    r = row(con)
+    assert r["insider_sell_90d_usd"] == pytest.approx(120_000) and r["n_sellers"] == 1
+    assert r["sellers"] == ["OWNER 501"] and r["form4_sell_accns"] == ["s1"]
+    assert r["insider_sell_planned_90d_usd"] is None
+    assert r["insider_buy_90d_usd"] == pytest.approx(120_000) and r["n_insiders"] == 1
+    assert r["net_insider_flow_90d_usd"] == pytest.approx(0)
+    assert [s["accn"] for s in sells(con, AS_OF)] == ["s1"]
