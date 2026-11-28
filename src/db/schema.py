@@ -505,6 +505,21 @@ CREATE TABLE IF NOT EXISTS sched13_stakes (
     pct         DOUBLE                  -- percent of class, NULL when the cover page could not be read
 );
 """),
+    (16, """
+-- M12-B9: NT 10-K / NT 10-Q late-filing notices (Form 12b-25) from submissions.zip, loaded beside
+-- the 8-Ks. Known at the filing date. report_date is SEC's metadata and can be wrong.
+CREATE TABLE IF NOT EXISTS filings_nt (
+    accn         VARCHAR   NOT NULL,
+    cik          INTEGER   NOT NULL,
+    form         VARCHAR   NOT NULL,     -- 'NT 10-K' | 'NT 10-K/A' | 'NT 10-Q' | 'NT 10-Q/A'
+    filed        DATE      NOT NULL,
+    accepted     TIMESTAMP,
+    report_date  DATE,
+    items        VARCHAR,                -- always NULL: the 8-K row layout, shared by the loader
+    primary_doc  VARCHAR,
+    PRIMARY KEY (accn, cik)
+);
+"""),
 ]
 
 # Macros and views are code, not data: recreated on every connect so edits take effect.

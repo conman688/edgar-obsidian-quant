@@ -108,6 +108,8 @@ def ingest_companies(con, args) -> None:
     print(f"companies: {n:,} profiles loaded" if n else "companies: this version is already loaded")
     n = events_8k.load_8k_zip(con, path, sha)
     print(f"8-K: {n:,} new filings stored" if n else "8-K: no new filings in this version")
+    n = events_8k.load_nt_zip(con, path, sha)
+    print(f"NT 10-K/10-Q: {n:,} new notices stored" if n else "NT 10-K/10-Q: no new notices in this version")
     _finish(path, delete, args.keep_raw)
 
 

@@ -1,4 +1,6 @@
 """M12-A2: Forms 8-K and 8-K/A from submissions.zip, the snapshot `ingest companies` downloads.
+M12-B9: NT 10-K and NT 10-Q late-filing notices from the same snapshot, in `filings_nt`, under a
+ledger stage of their own (a snapshot whose 8-Ks are loaded still loads its notices).
 
 Each company file lists its newest filings under `filings.recent` and older ones in paged
 files (`filings.files`, CIK##########-submissions-001.json ...) inside the same zip; both are
@@ -23,6 +25,8 @@ from src.db import ledger
 SCHEMA_VERSION = 1
 STAGE = "filings_8k"
 FORMS = ("8-K", "8-K/A")
+NT_STAGE = "filings_nt"
+NT_FORMS = ("NT 10-K", "NT 10-K/A", "NT 10-Q", "NT 10-Q/A")
 BATCH = 200_000
 
 SCHEMA = pa.schema([
@@ -40,6 +44,10 @@ def is_loaded(con: duckdb.DuckDBPyConnection, sha256: str | None) -> bool:
     return bool(sha256) and ledger.is_done(con, key(sha256), STAGE, SCHEMA_VERSION)
 
 
+def nt_is_loaded(con: duckdb.DuckDBPyConnection, sha256: str | None) -> bool:
+    return bool(sha256) and ledger.is_done(con, key(sha256), NT_STAGE, SCHEMA_VERSION)
+
+
 def _date(v) -> date | None:
     return date.fromisoformat(v[:10]) if v else None
 
@@ -48,12 +56,12 @@ def _ts(v) -> datetime | None:
     return datetime.fromisoformat(v.replace("Z", "+00:00")).replace(tzinfo=None) if v else None
 
 
-def rows_from(cik: int, cols: dict) -> list[tuple]:
-    """8-K rows from SEC's column arrays (all arrays are the same length)."""
+def rows_from(cik: int, cols: dict, keep: tuple[str, ...] = FORMS) -> list[tuple]:
+    """Rows of the `keep` forms from SEC's column arrays (all arrays are the same length)."""
     out = []
     forms = cols.get("form") or []
     for i, form in enumerate(forms):
-        if form not in FORMS:
+        if form not in keep:
             continue
         get = lambda k: (cols.get(k) or [None] * len(forms))[i]   # noqa: E731
         out.append((get("accessionNumber"), cik, form, _date(get("filingDate")), _ts(get("acceptanceDateTime")),
@@ -73,7 +81,18 @@ def _profiled(doc: dict) -> bool:
 
 def load_8k_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str) -> int:
     """Insert the snapshot's 8-Ks not stored yet. Returns rows inserted (0 when done before)."""
-    if is_loaded(con, sha256):
+    return _load_zip(con, path, sha256, STAGE, "filings_8k", FORMS)
+
+
+def load_nt_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str) -> int:
+    """Insert the snapshot's NT 10-K / NT 10-Q notices not stored yet (M12-B9)."""
+    return _load_zip(con, path, sha256, NT_STAGE, "filings_nt", NT_FORMS)
+
+
+def _load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, stage: str, table: str,
+              keep: tuple[str, ...]) -> int:
+    assert table in ("filings_8k", "filings_nt"), table
+    if ledger.is_done(con, key(sha256), stage, SCHEMA_VERSION):
         return 0
     inserted = 0
     batch: list[tuple] = []
@@ -82,12 +101,12 @@ def load_8k_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str) -> int:
         nonlocal inserted
         if not batch:
             return
-        table = pa.Table.from_arrays([pa.array(c, type=f.type) for c, f in zip(zip(*batch), SCHEMA)], schema=SCHEMA)
-        con.register("rows_8k", table)
+        rows = pa.Table.from_arrays([pa.array(c, type=f.type) for c, f in zip(zip(*batch), SCHEMA)], schema=SCHEMA)
+        con.register("rows_8k", rows)
         try:
-            before = con.execute("SELECT count(*) FROM filings_8k").fetchall()[0][0]
-            con.execute("INSERT OR IGNORE INTO filings_8k SELECT * FROM rows_8k")
-            inserted += con.execute("SELECT count(*) FROM filings_8k").fetchall()[0][0] - before
+            before = con.execute(f"SELECT count(*) FROM {table}").fetchall()[0][0]
+            con.execute(f"INSERT OR IGNORE INTO {table} SELECT * FROM rows_8k")
+            inserted += con.execute(f"SELECT count(*) FROM {table}").fetchall()[0][0] - before
         finally:
             con.unregister("rows_8k")
         batch.clear()
@@ -104,15 +123,15 @@ def load_8k_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str) -> int:
                     continue
                 cik = int(doc["cik"])
                 filings = doc.get("filings") or {}
-                batch.extend(rows_from(cik, filings.get("recent") or {}))
+                batch.extend(rows_from(cik, filings.get("recent") or {}, keep))
                 for f in filings.get("files") or []:
                     if f.get("name") not in names:
                         raise IncompleteSnapshot(f"{name} declares {f.get('name')}, which is not in {path.name}")
-                    batch.extend(rows_from(cik, json.loads(z.read(f["name"]))))
+                    batch.extend(rows_from(cik, json.loads(z.read(f["name"])), keep))
                 if len(batch) >= BATCH:
                     flush()
         flush()
-        ledger.mark(con, key(sha256), STAGE, SCHEMA_VERSION, "done", sha256, output_ref=f"filings_8k+={inserted}")
+        ledger.mark(con, key(sha256), stage, SCHEMA_VERSION, "done", sha256, output_ref=f"{table}+={inserted}")
         con.commit()
     except BaseException:
         con.rollback()

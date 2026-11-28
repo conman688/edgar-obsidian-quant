@@ -119,6 +119,18 @@ SOURCES["SEC Schedules 13D and 13G"] = {
                 "amendment within two; 13G deadlines shortened from 2024-09-30.",
     "refresh": "Manual (`ingest 13dg`); not scheduled.",
 }
+SOURCES["SEC NT 10-K and NT 10-Q notices"] = {
+    "what": "Form 12b-25 notices that a 10-K or 10-Q will be late (NT 10-K, NT 10-Q). A notice is due for any "
+            "periodic report filed after its due date; with the Part II representations, the report counts as "
+            "timely if it follows within 15 (10-K) or 5 (10-Q) calendar days of the due date (SEC C&DI "
+            "135.02-135.04). Informational only.",
+    "access": "Public, no key: the same submissions.zip snapshot as the company profiles and 8-Ks.",
+    "terms": "SEC filings, public.",
+    "history": "From 1994 (48,147 NT 10-K and 80,280 NT 10-Q for profiled companies in the 2026-11-28 snapshot).",
+    "known_at": "The notice's filing date. Its report date is SEC metadata and can name the wrong period, so the "
+                "screen never infers from it whether the late report came.",
+    "refresh": "Saturdays, with `ingest companies` (part of the weekly run).",
+}
 SELL_LABELS = {"discretionary": "discretionary", "planned": "10b5-1 plan", "unknown": "plan unknown"}
 HISTORY_DAYS = 365                       # insider purchases shown per company and person
 TONE_KEYS = ("negative", "litigious", "uncertainty")
@@ -394,6 +406,7 @@ def sync_vault(con: duckdb.DuckDBPyConnection, vault: Path, as_of: date, filters
             "short_interest_pct": _r(r["short_interest_pct"]), "days_to_cover": _r(r["days_to_cover"], 2),
             "inst_holders": r["inst_holders"], "inst_pct": _r(r["inst_pct"]), "inst_pct_note": r["inst_pct_note"],
             "holders_13d": r["holders_13d"], "holders_13g": r["holders_13g"],
+            "nt_count_2y": r["nt_count_2y"],
             "drawdown_52w": _r(r["drawdown_52w"]),
             "mcap": _r(r["mcap"], 0), "as_of": as_of, "price_date": r["price_date"], "issues": list(r["issues"]), "flags": list(r["flags"]),
             "rf_new_sentences": len(rl["new"]) if rl and rl["status"] == "ok" else None,
@@ -427,16 +440,18 @@ def sync_vault(con: duckdb.DuckDBPyConnection, vault: Path, as_of: date, filters
 def _data_dates(con: duckdb.DuckDBPyConnection, as_of: date) -> dict:
     """The newest dated price, Form 4, XBRL fact and 8-K stored by as_of, across all companies.
     Not coverage: an import can have gaps, and a company's own inputs are in its note."""
-    (px, f4, xf, e8, si, q13, sd), = con.execute("""
+    (px, f4, xf, e8, si, q13, sd, nt), = con.execute("""
         SELECT (SELECT max(price_date) FROM prices WHERE price_date <= $as_of),
                (SELECT max(filed) FROM form4_transactions WHERE filed <= $as_of),
                (SELECT max(filed) FROM xbrl_facts WHERE filed <= $as_of),
                (SELECT max(filed) FROM filings_8k WHERE filed <= $as_of),
                (SELECT max(settlement_date) FROM short_interest WHERE known_at <= $as_of),
                (SELECT max(period) FROM form13f_periods WHERE deadline <= $as_of AND filers > 0),
-               (SELECT max(filed) FROM sched13_stakes WHERE filed <= $as_of)""",
+               (SELECT max(filed) FROM sched13_stakes WHERE filed <= $as_of),
+               (SELECT max(filed) FROM filings_nt WHERE filed <= $as_of)""",
                               {"as_of": as_of}).fetchall()
-    return {"price": px, "form4": f4, "facts": xf, "form8k": e8, "short": si, "form13f": q13, "sched13": sd}
+    return {"price": px, "form4": f4, "facts": xf, "form8k": e8, "short": si, "form13f": q13, "sched13": sd,
+            "nt": nt}
 
 
 def _decisions(con: duckdb.DuckDBPyConnection, journals: list[dict], now: dict, as_of: date) -> list[dict]:

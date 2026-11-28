@@ -70,6 +70,10 @@ Shown for reading only: it never changes status or rank. 13D holders may seek co
 Red-flag items from Forms 8-K and 8-K/A filed by {{ c.as_of }}: 4.02, 4.01, 2.06 and 3.01 over the last year, 5.02 (any director or officer change, including appointments) over the last 90 days. Shown for reading only: they never change status or rank. SEC's item list is refreshed on Saturdays.
 {% if c.last_results_8k %}Last results 8-K (Item 2.02): {{ c.last_results_8k }}.
 {% endif %}
+{% if c.nt_count_2y is none %}Late-filing notices (NT 10-K, NT 10-Q) are not loaded.
+{% elif c.nt_count_2y %}Late-filing notices (NT 10-K, NT 10-Q) filed in the 2 years to {{ c.as_of }}: {{ c.nt_count_2y }}, the latest an {{ c.nt_last_form }} filed {{ c.nt_last_filed }}.
+{% else %}No late-filing notice (NT 10-K, NT 10-Q) in the 2 years to {{ c.as_of }}.
+{% endif %}
 
 {% if events_8k %}| Filed | Form | Items | Filing |
 |---|---|---|---|

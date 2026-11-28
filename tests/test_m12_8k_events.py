@@ -14,7 +14,7 @@ import pytest
 
 from src.db.schema import connect
 from src.ingestion import reference
-from src.ingestion.events_8k import load_8k_zip
+from src.ingestion.events_8k import load_8k_zip, load_nt_zip
 from src.obsidian.sync import sync_vault
 from src.obsidian.writer import split_note
 from tests.test_failure_modes import CIK
@@ -106,6 +106,7 @@ def test_companies_ingest_reruns_until_8ks_are_loaded_for_the_snapshot(con, tmp_
     reference.load_companies_zip(con, path, SHA)
     assert not reference.is_loaded(con, SHA)        # profiles done, 8-Ks not yet: download again
     load_8k_zip(con, path, SHA)
+    load_nt_zip(con, path, SHA)                     # M12-B9: NT notices load from the same snapshot
     assert reference.is_loaded(con, SHA)
 
 
@@ -200,4 +201,5 @@ def test_a_declared_archive_page_missing_from_the_zip_fails_the_load_and_is_retr
     assert con.sql("SELECT count(*) FROM filings_8k").fetchall() == [(0,)]
     assert not reference.is_loaded(con, SHA)                 # the next weekly run downloads again
     assert load_8k_zip(con, path, SHA) == 2
+    load_nt_zip(con, path, SHA)
     assert reference.is_loaded(con, SHA)
