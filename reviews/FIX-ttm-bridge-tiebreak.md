@@ -1,5 +1,5 @@
 # Review: FIX-ttm-bridge-tiebreak Deterministic TTM bridge tiebreak (HOFT mixed_fcf_tags flip)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -108,7 +108,12 @@ The live DB was not opened.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Agree. Rechecked exact head `330a2c38ee05051edec41cc34af2c843bad12f4a` with main
+`d716ed2` integrated. It differs from tested merge `d41c66d` only in this review
+file. All 514 tests passed independently on a scratch archive of that merge,
+including the loopback fixture. The filed-order tests cover both as-of policies,
+and the SQL hash pins reflect the intentional snapshot-cache change. The earlier
+review had no findings. No live database access was needed for this PR.
 
 ## Outcome (user)
 
