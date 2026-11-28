@@ -33,8 +33,15 @@ def con():
     return c
 
 
-def load(con, tmp_path, recent, pages=(), sha=SHA, sic="3571"):
-    path = make_zip(tmp_path / f"submissions-{sha[:4]}.zip", {CIK: (recent, list(pages), sic)})
+def newest(filed):
+    """A filing of a form neither loader keeps: it dates the snapshot (complete the day before)."""
+    return (f"x-{filed}", "10-Q", filed, f"{filed}T21:00:00.000Z", "", "")
+
+
+def load(con, tmp_path, recent, pages=(), sha=SHA, sic="3571", through="2024-09-30"):
+    """`through`: the snapshot's newest filing of any form (None: only `recent` dates it)."""
+    rows = list(recent) + ([newest(through)] if through else [])
+    path = make_zip(tmp_path / f"submissions-{sha[:4]}.zip", {CIK: (rows, list(pages), sic)})
     return load_nt_zip(con, path, sha), path
 
 
@@ -164,3 +171,46 @@ def test_the_note_says_none_or_not_loaded(con, tmp_path):
     sync_vault(con, tmp_path / "v2", AS_OF)
     assert ("No late-filing notice (NT 10-K, NT 10-Q) in the 2 years to 2024-09-03."
             in (tmp_path / "v2" / "Companies" / "ACME.md").read_text())
+
+
+# --- coverage through the snapshot's date (review C1) ------------------------------------
+
+def test_an_old_snapshot_counts_only_through_its_own_date(con, tmp_path):
+    """A snapshot whose newest filing is 2024-08-03 is complete through 2024-08-02. At 2024-09-03
+    a full-window 0 would be false: a notice filed on 2024-08-15 is not in it."""
+    load(con, tmp_path, [ev("a1", "2024-07-01", "8.01")], through="2024-08-03")
+    r = row(con)
+    assert (r["nt_count_2y"], r["nt_known_through"]) == (0, date(2024, 8, 2))
+    load(con, tmp_path, [nt("n1", "2024-08-15")], sha="b" * 64, through="2024-09-04")
+    r = row(con)
+    assert (r["nt_count_2y"], r["nt_known_through"]) == (1, AS_OF) and "late_filing" in r["signals"]
+
+
+def test_a_snapshot_through_as_of_gives_a_known_zero(con, tmp_path):
+    load(con, tmp_path, [ev("a1", "2024-07-01", "8.01")], through="2024-09-04")
+    r = row(con)
+    assert (r["nt_count_2y"], r["nt_known_through"]) == (0, AS_OF)
+
+
+def test_a_loaded_notice_is_a_signal_even_past_the_snapshot_date(con, tmp_path):
+    load(con, tmp_path, [nt("n1", "2024-08-15")], through="2024-08-16")
+    r = row(con)
+    assert "late_filing" in r["signals"] and r["nt_known_through"] == date(2024, 8, 15)
+
+
+def test_the_note_names_the_date_counts_are_complete_through(con, tmp_path):
+    add_buy(con, CIK, "b1")
+    load(con, tmp_path, [ev("a1", "2024-07-01", "8.01")], through="2024-08-03")
+    sync_vault(con, tmp_path / "v", AS_OF)
+    note = (tmp_path / "v" / "Companies" / "ACME.md").read_text()
+    assert "No late-filing notice (NT 10-K, NT 10-Q) in the 2 years to 2024-08-02" in note
+    assert "in the 2 years to 2024-09-03" not in note
+    assert "SEC's list is complete through 2024-08-02" in note
+
+
+def test_a_replayed_old_archive_dates_coverage_by_its_contents_not_the_load_time(con, tmp_path):
+    from types import SimpleNamespace
+    from src import cli
+    path = make_zip(tmp_path / "old.zip", {CIK: ([ev("a1", "2024-07-01", "8.01"), newest("2024-08-03")], [], "3571")})
+    cli.ingest_companies(con, SimpleNamespace(zip=str(path), keep_raw=True))
+    assert row(con)["nt_known_through"] == date(2024, 8, 2)
