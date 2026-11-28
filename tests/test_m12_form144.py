@@ -451,7 +451,8 @@ def test_an_unrepresentable_value_fails_that_notice_only(con, bad):
     s, _ = load(con, docs)
     assert (s.done, s.skipped, s.failed) == (1, 0, 1)
     assert stored(con, N1)["market_value"] == 120_000 and stored(con, N2) is None
-    status, error = con.execute("SELECT status, error FROM form144_filings WHERE accn = ?", [N2]).fetchone()
+    (status, error), = con.execute("SELECT status, error FROM form144_filings WHERE accn = ?", [N2]).fetchall()
     assert status == "failed" and "market value" in error
-    assert screen_rows(con, date(2024, 8, 20))["ACME"]["form144_90d_usd"] == 0       # before N2: known
+    assert screen_rows(con, date(2024, 8, 20))["ACME"]["form144_90d_usd"] == 120_000   # before N2: known
     assert screen_rows(con)["ACME"]["form144_90d_usd"] is None                       # from N2: unknown
+

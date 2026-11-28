@@ -66,6 +66,18 @@ def _sum(values: list[Decimal | None]) -> Decimal | None:
     return sum(known, Decimal(0)) if known else None
 
 
+MAX_VALUE = Decimal("1e16")            # DECIMAL(18, 2) holds up to 9,999,999,999,999,999.99
+
+
+def _market_value(texts: list[str]) -> Decimal | None:
+    """The summed aggregate market value. NaN, Infinity or a sum past DECIMAL(18, 2) raises, so
+    that notice fails and is retried (review C3): inserted, it aborted the whole batch."""
+    v = _sum([_dec(x) for x in texts])
+    if v is not None and not (v.is_finite() and abs(v) < MAX_VALUE):
+        raise ValueError(f"market value {v} is not a storable amount")
+    return v
+
+
 def _parse_xml(doc: str) -> dict:
     raw = doc.encode()
     _refuse_dtd(raw)                    # no entity declaration is ever expanded
@@ -81,7 +93,7 @@ def _parse_xml(doc: str) -> dict:
             "relationships": ", ".join(r for r in _texts(root, "relationshipToIssuer") if r) or None,
             "previous_accn": (_texts(root, "previousAccessionNumber") or [None])[0] or None,
             "units": float(units) if units is not None else None,
-            "market_value": _sum([_dec(v) for v in _texts(root, "aggregateMarketValue")]),
+            "market_value": _market_value(_texts(root, "aggregateMarketValue")),
             "units_outstanding": float(max(outstanding)) if outstanding else None,
             "approx_sale_date": min(sales) if sales else None,
             "plan_adopted": min(plans) if plans else None,
