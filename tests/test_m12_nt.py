@@ -8,7 +8,7 @@ Live facts (ROADMAP item 9, verified 2026-11-28):
 - Rule 12b-25 (C&DI 135.02-135.04): a notice is due for any late report; the 15/5-day extension
   is conditional and runs from the report's due date.
 """
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -38,11 +38,28 @@ def newest(filed):
     return (f"x-{filed}", "10-Q", filed, f"{filed}T21:00:00.000Z", "", "")
 
 
-def load(con, tmp_path, recent, pages=(), sha=SHA, sic="3571", through="2024-09-30"):
-    """`through`: the snapshot's newest filing of any form (None: only `recent` dates it)."""
-    rows = list(recent) + ([newest(through)] if through else [])
-    path = make_zip(tmp_path / f"submissions-{sha[:4]}.zip", {CIK: (rows, list(pages), sic)})
-    return load_nt_zip(con, path, sha), path
+DATING = 20                                   # companies that must have filed by a day (review C2)
+
+
+def dating(filed, n=DATING, first=9_000_000):
+    """n unprofiled company files whose newest filing is `filed`: they date the archive."""
+    return {first + i: ([newest(filed)], [], "") for i in range(n)}
+
+
+def published_on(day):
+    """SEC's Last-Modified for a snapshot built late on `day` (Eastern time)."""
+    return datetime.fromisoformat(f"{day}T23:21:09-05:00")
+
+
+def load(con, tmp_path, recent, pages=(), sha=SHA, sic="3571", through="2024-09-30", extra=None,
+         published="same"):
+    """`through`: the day DATING companies last filed. `published`: the snapshot's provenance
+    (default: late that day; None: unknown). Complete through the day before the earlier."""
+    companies = {CIK: (list(recent), list(pages), sic), **(dating(through) if through else {}), **(extra or {})}
+    path = make_zip(tmp_path / f"submissions-{sha[:4]}.zip", companies)
+    if published == "same":
+        published = published_on(through) if through else None
+    return load_nt_zip(con, path, sha, published), path
 
 
 def row(con, as_of=AS_OF):
@@ -208,9 +225,70 @@ def test_the_note_names_the_date_counts_are_complete_through(con, tmp_path):
     assert "SEC's list is complete through 2024-08-02" in note
 
 
-def test_a_replayed_old_archive_dates_coverage_by_its_contents_not_the_load_time(con, tmp_path):
+def test_a_local_archive_is_dated_only_by_matching_download_metadata(con, tmp_path, monkeypatch):
+    """`ingest companies --zip`: provenance is the download's Last-Modified, used only when its
+    sha256 matches the archive. Without it coverage stays unknown, whatever day the replay runs."""
+    import json
     from types import SimpleNamespace
-    from src import cli
-    path = make_zip(tmp_path / "old.zip", {CIK: ([ev("a1", "2024-07-01", "8.01"), newest("2024-08-03")], [], "3571")})
+    from src import cli, config
+    from src.ingestion.sec import sha256_file
+    monkeypatch.setattr(config, "RAW_DIR", tmp_path / "raw")
+    path = make_zip(tmp_path / "old.zip", {CIK: ([ev("a1", "2024-07-01", "8.01")], [], "3571"), **dating("2024-08-03")})
     cli.ingest_companies(con, SimpleNamespace(zip=str(path), keep_raw=True))
+    assert row(con)["nt_known_through"] is None
+    meta = {"sha256": sha256_file(path), "last_modified": "Sun, 04 Aug 2024 04:21:09 GMT"}
+    (tmp_path / "old.zip.meta.json").write_text(json.dumps({**meta, "sha256": "0" * 64}))   # another file
+    c2 = connect(":memory:")
+    add_company(c2, CIK, "ACME", cheap_company())
+    cli.ingest_companies(c2, SimpleNamespace(zip=str(path), keep_raw=True))
+    assert row(c2)["nt_known_through"] is None
+    (tmp_path / "old.zip.meta.json").write_text(json.dumps(meta))
+    c3 = connect(":memory:")
+    add_company(c3, CIK, "ACME", cheap_company())
+    cli.ingest_companies(c3, SimpleNamespace(zip=str(path), keep_raw=True))
+    assert row(c3)["nt_known_through"] == date(2024, 8, 2)        # Sat 00:21 ET -> Aug 3, less a day
+
+# --- a trustworthy snapshot date (review C2) -------------------------------------------
+
+def test_a_malformed_date_outside_the_load_scope_breaks_neither_loader(con, tmp_path):
+    bad = {8_000_000: ([("b1", "4", "not-a-date", "", "", "")], [], "")}           # an unprofiled filer
+    n, path = load(con, tmp_path, [ev("a1", "2024-08-03", "4.02")], through="2024-08-03", extra=bad)
+    assert n == 0 and load_8k_zip(con, path, SHA) == 1
     assert row(con)["nt_known_through"] == date(2024, 8, 2)
+
+
+def test_an_isolated_future_date_does_not_advance_coverage(con, tmp_path):
+    odd = {8_000_000: ([newest("2099-01-01")], [], "")}
+    load(con, tmp_path, [ev("a1", "2024-07-01", "8.01")], through="2024-08-03", extra=odd,
+         published=published_on("2099-01-02"))                    # provenance alone would allow it
+    r = row(con)
+    assert (r["nt_count_2y"], r["nt_known_through"]) == (0, date(2024, 8, 2))
+
+
+def test_coverage_never_runs_past_the_publication_date(con, tmp_path):
+    load(con, tmp_path, [ev("a1", "2024-07-01", "8.01")], through="2099-01-01", published=published_on("2024-08-10"))
+    assert row(con)["nt_known_through"] == date(2024, 8, 9)
+
+
+def test_without_provenance_coverage_is_unknown(con, tmp_path):
+    load(con, tmp_path, [nt("n1", "2024-08-15")], published=None)
+    r = row(con)
+    assert (r["nt_count_2y"], r["nt_known_through"]) == (None, None) and "late_filing" in r["signals"]
+
+
+def test_replaying_identical_bytes_later_never_extends_coverage(con, tmp_path):
+    """No wall clock: the same archive and provenance give the same date on any day."""
+    _, path = load(con, tmp_path, [ev("a1", "2024-07-01", "8.01")], through="2024-08-03")
+    first = row(con)["nt_known_through"]
+    assert load_nt_zip(con, path, SHA, published_on("2024-08-03")) == 0          # ledger: skipped
+    con.execute("DELETE FROM ledger WHERE stage = 'filings_nt'")
+    load_nt_zip(con, path, SHA, published_on("2024-08-03"))
+    assert row(con)["nt_known_through"] == first == date(2024, 8, 2)
+
+
+def test_too_few_dated_companies_leave_coverage_unknown(con, tmp_path):
+    """No trustworthy date: counts stay unknown, a loaded notice is still a signal."""
+    load(con, tmp_path, [nt("n1", "2024-08-15")], through=None, extra=dating("2024-09-30", n=DATING - 1))
+    r = row(con)
+    assert (r["nt_count_2y"], r["nt_known_through"]) == (None, None)
+    assert "late_filing" in r["signals"]
