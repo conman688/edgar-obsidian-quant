@@ -530,7 +530,59 @@ Phase B: medium effort (after Phase A)
    - Status: built on `feat/m12-13dg` (stacked on B6), review `reviews/M12-B7-13dg.md`.
      Informational only; manual `ingest 13dg`, not scheduled.
 8. Form 144 notices of proposed insider sales, paired with the Phase A sell signal.
-9. NT 10-K / NT 10-Q late-filing flags (**not yet researched**).
+9. NT 10-K / NT 10-Q late-filing flags.
+   Verified 2026-11-28. Sources:
+   - `submissions.zip` of 2026-11-28 (sha256 `ea44648f…`, the snapshot the weekly loaded), read in
+     scratch for the 75,316 profiled companies;
+   - EDGAR `form.idx` for 2022Q1-2026Q4 and sample quarters back to 2005;
+   - 40 sampled 2025-2026 filings;
+   - the SEC Form 12b-25 PDF;
+   - prices in a scratch copy of the DB.
+   - **The rule (Form 12b-25).** A filer that cannot file on time files NT 10-K or NT 10-Q.
+     Checking Part II claims relief: the report is then due within 15 calendar days of the due date
+     (10-K) or 5 (10-Q). Part III gives the reason as free text. Part IV(3) asks whether results
+     will change significantly from the prior year (Yes or No).
+   - **No new fetch.** `submissions.zip`, which the weekly already downloads for 8-Ks, lists every
+     NT form with its filing and report dates: 48,147 NT 10-K and 80,280 NT 10-Q, from 1994. All but
+     3 and 6 rows have a report date. Later 10-K and 10-Q filings in the same file show whether and
+     when the late report came.
+   - **Form types.** `NT 10-K`, `NT 10-Q`, and their `/A`. Also `NT 20-F` and `NT 11-K`, which are
+     out of scope for a 10-K screener.
+   - **Volume** (profiled companies, a year):
+     - NT 10-K: 2,527 in 2005; 712 in 2020, 991 in 2022, 967 in 2023, 968 in 2024, 732 in 2025.
+     - NT 10-Q: 4,331 in 2005; 1,068 in 2020, 1,629 in 2022, 1,939 in 2023, 1,674 in 2024,
+       1,151 in 2025 (2021 not counted).
+     - For priced companies, 189 NT 10-K and 274 NT 10-Q in 2025.
+     - 267 of 4,115 priced companies filed one in the 365 days to 2026-11-20.
+   - **The late report** (filings 2015 to Oct 2025, priced companies):
+     - NT 10-K (1,356): the 10-K came within 15 days for 890 (66%), in 16-60 days for 277 and in
+       61-365 days for 113. It came after more than a year for 5, and never for 71 (5%). Median 14
+       days.
+     - NT 10-Q (2,118): the 10-Q came within 5 days for 992 (47%), in 6-15 days for 632 and in
+       16-365 days for 399. It came after more than a year for 3, and never for 92 (4%). Median 6
+       days.
+     - Repeat filers: 519 of 869 priced NT 10-Ks of 2020 to Oct 2025 had another NT in the prior
+       2 years.
+   - **Filing format.** HTML only: 40 of 40 sampled filings, with no XML. The Part IV(3) checkbox
+     can be read, but filers mark it in many ways (☒ ☑ ⌧ x [X] against ☐ ¨ o [ ]), with the mark
+     before the label in some filings and after it in others. Part III names a restatement in 6 of
+     40, the auditor in 4 and a material weakness in 2.
+   - **Returns after the filing** (priced companies 2011 to Jul 2026; split-adjusted price only;
+     the excess is over the median priced stock on the same dates, from the first close after
+     filing). Not a backtest, and it has the price layer's survivorship gap.
+     - NT 10-K (1,628 events): median excess -2.1% at 21 trading days and -6.3% at 63; 60% are
+       negative. The mean at 63 days is -0.9% (with |excess| < 500%): a few large winners.
+     - NT 10-Q (2,377 events): -2.7% and -7.7%, 61% negative; the mean is -4.4%.
+     - Both halves agree: NT 10-K -6.0% (2011-2018) and -6.5% (2019-2026); NT 10-Q -7.2% and
+       -7.8%.
+   - **Known-at.** The NT filing date. The late report counts as filed from its own filing date.
+     Both come from the weekly `submissions.zip`, so a weekday screen sees NT filings up to the
+     last Saturday, as for 8-Ks.
+   - **Build idea** (not started; scope waits on the user): add NT 10-K and NT 10-Q to the
+     `submissions.zip` loader that reads 8-Ks. Show signal `late_filing` for an NT filed in the last
+     90 days whose report is not filed by `as_of`, with the days late, plus a 2-year count of NT
+     filings. Informational first. Part IV(3) and Part III text need per-filing fetches (about 460
+     a year for priced companies); leave them for later.
 10. Financial Statement and Notes data sets (`txt` table: going-concern and default text at scale;
     contents **inferred**).
 11. Faster facts refresh: SEC republishes the bulk zips nightly; the weekly refresh can be days stale.
