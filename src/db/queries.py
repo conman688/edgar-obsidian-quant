@@ -721,6 +721,7 @@ def form144_sql() -> str:
                  AND NOT EXISTS (SELECT 1 FROM form4_effective($as_of, p_since := $as_of - INTERVAL {pd + 30} DAY) t
                                  WHERE t.issuer_cik = n.issuer_cik AND t.owner_cik = n.seller_cik
                                    AND t.txn_code = 'S' AND NOT t.is_derivative
+                                   AND t.txn_date <= t.filed    -- a later date is a typo (2033 in a 2026 filing)
                                    AND t.txn_date >= coalesce(n.approx_sale_date, n.filed) - INTERVAL 3 DAY))
     SELECT n.issuer_cik AS cik, sum(n.market_value) AS usd, count(DISTINCT n.seller) AS sellers,
            sum(n.market_value) FILTER (WHERE n.plan_adopted IS NOT NULL) AS planned_usd,

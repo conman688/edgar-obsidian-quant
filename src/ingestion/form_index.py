@@ -99,6 +99,13 @@ def pending_filings(con: duckdb.DuckDBPyConnection, src: Source,
     """).fetchall()
 
 
+def _is_submission(raw: bytes, accn: str) -> bool:
+    """Whether a body is the full submission of `accn`: an SEC header naming that accession.
+    Filings to about 2010 wrap it in a "-----BEGIN PRIVACY-ENHANCED MESSAGE-----" envelope."""
+    head = raw[:4000].decode("latin-1")
+    return "<SEC-DOCUMENT>" in head and re.search(rf"ACCESSION NUMBER:\s*{re.escape(accn)}\s", head) is not None
+
+
 def fetch_filings(con: duckdb.DuckDBPyConnection, src: Source, get: Callable[[str], bytes],
                   limit: int | None = None, batch_size: int = 50,
                   progress: Callable[[FetchStats], None] | None = None) -> FetchStats:
@@ -112,7 +119,12 @@ def fetch_filings(con: duckdb.DuckDBPyConnection, src: Source, get: Callable[[st
         for accn, path, form_type in todo[i:i + batch_size]:
             now = datetime.now()
             try:
-                r = src.parse(get(FILING_URL.format(path=path)), accn, form_type)
+                raw = get(FILING_URL.format(path=path))
+                if not _is_submission(raw, accn):
+                    # A 200 body that is not this filing (an upstream HTML error page): a skip
+                    # would be permanent and read as a known 0, so it fails and is retried.
+                    raise ValueError(f"{accn}: the response is not the SEC submission")
+                r = src.parse(raw, accn, form_type)
                 if r is None:
                     ledger_rows.append((accn, "skipped", src.empty, now))
                     stats.skipped += 1
