@@ -24,11 +24,18 @@ def share_trend_sql(policy: Policy = "as_last_known") -> str:
     Split-adjusts every period to as_of basis via split_factor(cik, period_end).
     |CAGR| > 40%/yr is quarantined: almost always a missed split, a spin-off or an
     M&A share issue, not buybacks.
+
+    One row per period_end: a year reported twice with period_start a day apart (52/53-week
+    years, restatements) goes to the filing the policy picks, then the later period_start.
+    Ranked as two rows, the twin was "a year ago" and row order chose which twin was "now".
     """
+    way = "ASC" if policy != "as_last_known" else "DESC"
     sql = f"""
     WITH s AS (
         SELECT cik, period_end, value * split_factor(cik, period_end) / split_factor(cik, $as_of) AS shares
         FROM ({concepts_sql(policy, ('diluted_shares',))}) WHERE period_kind = 'annual'
+        QUALIFY row_number() OVER (PARTITION BY cik, period_end
+                                   ORDER BY filed {way}, accn {way}, period_start DESC) = 1
     ),
     r AS (
         SELECT cik, period_end, shares,

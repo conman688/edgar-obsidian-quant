@@ -248,13 +248,14 @@ def test_company_note_lists_sells_and_a_second_sync_writes_nothing(con, tmp_path
 
 def test_backtest_metrics_sql_is_unchanged_so_its_snapshot_cache_survives():
     # sha256 of metrics_sql(90, policy): the snapshot fingerprint hashes this SQL. Last moved on
-    # purpose by the exact insider buy sum (cluster_buys_sql): every cached snapshot recomputes once.
+    # purpose by the exact insider buy sum (cluster_buys_sql) and one share-trend row per
+    # period_end (share_trend_sql): every cached snapshot recomputes once.
     import hashlib
     from src.screen import metrics_sql
     assert hashlib.sha256(metrics_sql(90, "as_last_known").encode()).hexdigest() == \
-        "718981516e811150857559ebfeac2eacde8c2b288183a4f11c5088e0e8c67461"
+        "858c2292c9692f84d8649daf6e61cc5ca58c028fe7702ac5919a37d9b8488333"
     assert hashlib.sha256(metrics_sql(90, "as_first_reported").encode()).hexdigest() == \
-        "bfed3c5c6c890e50b5e6dee3d3f2a26c20a0205f828cd6760bd47725d98d2938"
+        "2237051d1df5721f12a6a6204100ec588c3db3d04168208154677ff3f2268af5"
 
 
 def test_backtest_snapshot_cache_from_before_a1_is_reused(con, tmp_path):
