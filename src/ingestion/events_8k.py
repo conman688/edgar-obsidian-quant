@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import zipfile
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import duckdb
@@ -95,6 +95,7 @@ def _load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, stage: st
     if ledger.is_done(con, key(sha256), stage, SCHEMA_VERSION):
         return 0
     inserted = 0
+    newest: date | None = None          # the newest filing of any form: dates the snapshot
     batch: list[tuple] = []
 
     def flush() -> None:
@@ -119,6 +120,10 @@ def _load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, stage: st
                 if not (name.startswith("CIK") and name.endswith(".json") and "-submissions-" not in name):
                     continue
                 doc = json.loads(z.read(name))
+                # Every company file dates the archive, profiled or not.
+                dates = [d for d in (((doc.get("filings") or {}).get("recent") or {}).get("filingDate") or []) if d]
+                if dates:
+                    newest = max(newest, _date(max(dates))) if newest else _date(max(dates))
                 if not _profiled(doc):
                     continue
                 cik = int(doc["cik"])
@@ -131,6 +136,11 @@ def _load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, stage: st
                 if len(batch) >= BATCH:
                     flush()
         flush()
+        if table == "filings_nt":
+            if newest is None:
+                raise IncompleteSnapshot(f"{path.name} lists no filings: nothing dates it")
+            con.execute("INSERT OR REPLACE INTO filings_nt_snapshots VALUES (?, ?, now())",
+                        [sha256, newest - timedelta(days=1)])
         ledger.mark(con, key(sha256), stage, SCHEMA_VERSION, "done", sha256, output_ref=f"{table}+={inserted}")
         con.commit()
     except BaseException:

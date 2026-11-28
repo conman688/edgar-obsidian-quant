@@ -536,25 +536,34 @@ NT_NOTICE_FORMS = ("NT 10-K", "NT 10-Q")   # amendments of a notice are not new 
 
 
 def late_filings_sql() -> str:
-    """Per company, NT 10-K / NT 10-Q notices known by as_of (filed <= as_of, the SEC filing date)
-    in the NT_HISTORY_DAYS to as_of: their count, the newest filing date and its form (on a tie,
-    the later form name, so the pick is fixed). Binds $as_of. Informational (M12-B9). The notice's
-    report date is not used: SEC's metadata can name the wrong period (ROADMAP item 9)."""
+    """Per company, NT 10-K / NT 10-Q notices known by as_of (filed <= as_of, the SEC filing date).
+    nt_count_2y counts those in the NT_HISTORY_DAYS to the day the loaded snapshots are complete
+    through (late_filings_coverage_sql), never past it: an old snapshot cannot vouch for later
+    days (review C1). The newest loaded notice and its form are shown whatever its date (on a
+    tie, the later form name, so the pick is fixed). Binds $as_of. Informational (M12-B9). The
+    notice's report date is not used: SEC's metadata can name the wrong period (ROADMAP item 9)."""
     forms = ", ".join(f"'{f}'" for f in NT_NOTICE_FORMS)
     return f"""
-    SELECT cik, count(*) AS nt_count_2y, max(filed) AS nt_last_filed,
-           arg_max(form, CAST(filed AS VARCHAR) || form) AS nt_last_form
-    FROM filings_nt
-    WHERE form IN ({forms}) AND filed <= $as_of AND filed > $as_of - INTERVAL {NT_HISTORY_DAYS} DAY
+    WITH k AS ({late_filings_coverage_sql()})
+    SELECT cik,
+           count(*) FILTER (WHERE filed <= k.nt_known_through
+                              AND filed > k.nt_known_through - INTERVAL {NT_HISTORY_DAYS} DAY) AS nt_count_2y,
+           max(filed) AS nt_last_filed, arg_max(form, CAST(filed AS VARCHAR) || form) AS nt_last_form
+    FROM filings_nt CROSS JOIN k
+    WHERE form IN ({forms}) AND filed <= $as_of
+      AND filed > least(k.nt_known_through, CAST($as_of AS DATE)) - INTERVAL {NT_HISTORY_DAYS} DAY
     GROUP BY cik
     """
 
 
 def late_filings_coverage_sql() -> str:
-    """One row: whether NT notices are loaded at all (a submissions snapshot done for them).
-    Before that every count would read 0. Like the 8-Ks, a weekday screen sees notices up to the
-    last snapshot (Saturdays)."""
-    return "SELECT EXISTS (SELECT 1 FROM ledger WHERE stage = 'filings_nt' AND status = 'done') AS has_nt"
+    """One row: whether NT notices are loaded at all, and the last day they are complete through
+    at as_of: the newest loaded snapshot's complete_through, or as_of if earlier. A weekday screen
+    after the Saturday snapshot is complete only through the day before that snapshot's newest
+    filing (review C1)."""
+    return """SELECT max(complete_through) IS NOT NULL AS has_nt,
+                     least(CAST($as_of AS DATE), max(complete_through)) AS nt_known_through
+              FROM filings_nt_snapshots"""
 
 
 # M12-A3: short interest as a share of shares outstanding that counts as high, and how old the

@@ -186,7 +186,7 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
                         {eight_k},
                         CASE WHEN r.short_interest_pct >= {HIGH_SHORT_INTEREST} THEN 'high_short_interest' END,
                         CASE WHEN st.new_13d THEN 'new_13d' END,
-                        CASE WHEN covnt.has_nt AND nt.nt_last_filed > $as_of - INTERVAL {LATE_FILING_DAYS} DAY
+                        CASE WHEN nt.nt_last_filed > $as_of - INTERVAL {LATE_FILING_DAYS} DAY
                              THEN 'late_filing' END],
                        lambda x: x IS NOT NULL) AS signals,
            ev.accns AS form8k_accns, res.last_results_8k,
@@ -198,10 +198,12 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
            CASE WHEN cov.has_13d THEN st.top_filer_13d END AS top_filer_13d,
            CASE WHEN cov.has_13g THEN coalesce(st.holders_13g, 0) END AS holders_13g,
            CASE WHEN cov.has_13g THEN st.max_pct_13g END AS max_pct_13g,
-           -- NT 10-K / NT 10-Q late-filing notices (M12-B9); NULL where none are loaded.
+           -- NT 10-K / NT 10-Q late-filing notices (M12-B9); NULL where none are loaded. The count
+           -- runs to nt_known_through, the last day the loaded snapshots cover (review C1).
            CASE WHEN covnt.has_nt THEN coalesce(nt.nt_count_2y, 0) END AS nt_count_2y,
            CASE WHEN covnt.has_nt THEN nt.nt_last_filed END AS nt_last_filed,
-           CASE WHEN covnt.has_nt THEN nt.nt_last_form END AS nt_last_form
+           CASE WHEN covnt.has_nt THEN nt.nt_last_form END AS nt_last_form,
+           covnt.nt_known_through
     FROM x r LEFT JOIN fl ON fl.issuer_cik = r.cik
     LEFT JOIN ev ON ev.cik = r.cik
     LEFT JOIN res ON res.cik = r.cik

@@ -519,6 +519,13 @@ CREATE TABLE IF NOT EXISTS filings_nt (
     primary_doc  VARCHAR,
     PRIMARY KEY (accn, cik)
 );
+-- Each snapshot whose notices were loaded, and the last day it is complete through: the day
+-- before its newest filing of any form (read from the archive, so a replayed old zip stays old).
+CREATE TABLE IF NOT EXISTS filings_nt_snapshots (
+    sha256            VARCHAR   PRIMARY KEY,
+    complete_through  DATE      NOT NULL,
+    loaded_at         TIMESTAMP NOT NULL
+);
 """),
 ]
 

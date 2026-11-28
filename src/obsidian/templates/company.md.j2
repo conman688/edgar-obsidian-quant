@@ -71,8 +71,8 @@ Red-flag items from Forms 8-K and 8-K/A filed by {{ c.as_of }}: 4.02, 4.01, 2.06
 {% if c.last_results_8k %}Last results 8-K (Item 2.02): {{ c.last_results_8k }}.
 {% endif %}
 {% if c.nt_count_2y is none %}Late-filing notices (NT 10-K, NT 10-Q) are not loaded.
-{% elif c.nt_count_2y %}Late-filing notices (NT 10-K, NT 10-Q) filed in the 2 years to {{ c.as_of }}: {{ c.nt_count_2y }}, the latest an {{ c.nt_last_form }} filed {{ c.nt_last_filed }}.
-{% else %}No late-filing notice (NT 10-K, NT 10-Q) in the 2 years to {{ c.as_of }}.
+{% elif c.nt_count_2y %}Late-filing notices (NT 10-K, NT 10-Q) filed in the 2 years to {{ c.nt_known_through }}: {{ c.nt_count_2y }}, the latest an {{ c.nt_last_form }} filed {{ c.nt_last_filed }}.{% if c.nt_known_through < c.as_of %} SEC's list is complete through {{ c.nt_known_through }}.{% endif %}
+{% else %}No late-filing notice (NT 10-K, NT 10-Q) in the 2 years to {{ c.nt_known_through }}{% if c.nt_last_filed %}; the latest, an {{ c.nt_last_form }}, was filed {{ c.nt_last_filed }}{% endif %}.{% if c.nt_known_through < c.as_of %} SEC's list is complete through {{ c.nt_known_through }}.{% endif %}
 {% endif %}
 
 {% if events_8k %}| Filed | Form | Items | Filing |
