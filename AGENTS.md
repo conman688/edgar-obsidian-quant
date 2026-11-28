@@ -45,6 +45,8 @@ locks the database.
   only reports filed by it.
 - Schedule 13D/13G stakes (M12) are read only from their filing date, never the event date.
   The XML is parsed with any DTD refused.
+- NT 10-K / NT 10-Q notices (M12) are read only from their filing date; their report date is
+  never used to decide whether the late report came.
 - M12 signals (`signals`, insider-sell columns) are informational: they never change a filter,
   status, rank or the shortlist until a backtest variant positive in both halves is approved.
 - Factor files (M12-A5) are dated snapshots checked against their sha256 manifest. They explain

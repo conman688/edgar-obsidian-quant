@@ -622,6 +622,13 @@ Phase B: medium effort (after Phase A)
      and Part III text need per-filing fetches (about 460 a year for priced companies); leave
      them for later.
    - Status: research recorded in PR #50, review `reviews/M12-9-nt-research.md`.
+   - Built (user, 2026-11-28: "Yes, build it") on `feat/m12-nt-late`, review
+     `reviews/M12-B9-nt-late.md`. Migration 16 (`filings_nt`). `ingest companies` loads the notices
+     from the same `submissions.zip` pass as the 8-Ks, under their own ledger stage. Signal
+     `late_filing` for a notice filed in the last 90 days, and a 2-year count. Informational only.
+     Scratch check (2026-11-28 snapshot, as_of 2026-11-13): 129,892 notices loaded in 53 s, replay
+     0; 57 of 4,203 screened companies flagged, none on the shortlist; status, rank and the other
+     signals identical with and without the notices.
 10. Financial Statement and Notes data sets (`txt` table: going-concern and default text at scale;
     contents **inferred**).
 11. Faster facts refresh: SEC republishes the bulk zips nightly; the weekly refresh can be days stale.
