@@ -157,7 +157,7 @@ def test_an_amendment_names_the_notice_it_replaces(con):
 
 def test_a_notice_without_xml_is_skipped_not_retried(con):
     html = (header(N1, "144", date(2024, 8, 20)) + "<DOCUMENT>\n<TYPE>144\n<SEQUENCE>1\n<FILENAME>f144.htm\n"
-            "<TEXT>\n<HTML><BODY>FORM 144 NOTICE OF PROPOSED SALE</BODY></HTML>\n</TEXT>\n</DOCUMENT>\n").encode()
+            "<TEXT>\n<HTML><BODY>FORM 144 NOTICE OF PROPOSED SALE</BODY></HTML>\n</TEXT>\n</DOCUMENT>\n</SEC-DOCUMENT>\n").encode()
     s, _ = load(con, {N1: ("144", date(2024, 8, 20), html, SELLER)})
     assert (s.done, s.skipped) == (0, 1)
     assert con.execute("SELECT status, error FROM form144_filings").fetchall() == [("skipped", "no Form 144 XML")]

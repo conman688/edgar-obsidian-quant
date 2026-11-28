@@ -283,7 +283,7 @@ def test_the_issuer_comes_from_the_xml_and_the_filer_from_the_header(con):
 
 
 def test_a_submission_without_a_schedule_document_is_skipped(con):
-    raw = header(A1, "SCHEDULE 13G", F1, CIK, FILER).encode() + b"<DOCUMENT>\n<TYPE>EX-99\n<TEXT>\nnothing\n</TEXT>\n</DOCUMENT>\n"
+    raw = header(A1, "SCHEDULE 13G", F1, CIK, FILER).encode() + b"<DOCUMENT>\n<TYPE>EX-99\n<TEXT>\nnothing\n</TEXT>\n</DOCUMENT>\n</SEC-DOCUMENT>\n"
     s, _ = load(con, {A1: ("SCHEDULE 13G", F1, raw)})
     assert (s.done, s.skipped) == (0, 1) and stake(con, A1) is None
     assert s13.fetch_filings(con, FakeGet({})).pending == 0
