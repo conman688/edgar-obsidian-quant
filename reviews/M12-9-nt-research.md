@@ -1,5 +1,5 @@
 # Review: M12 item 9 NT 10-K / NT 10-Q research (docs only)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -34,7 +34,37 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed exact `9a4cafefd305a1a2e8fbac0b82de3e8a8f565549` against main `e438682`.
+The volume, report-date caveats, separate before-notice buckets, and notice-only build
+proposal reflect the draft feedback. Independently reproduced the price summary using
+the scratch copy read-only and the 40 samples contained both Part IV(3) labels, with
+the checkbox marks before or after the labels. No live database was opened.
+
+### C1. The join's unmatched count is presented as a bound on filing behavior
+- Severity: medium (unsupported conclusion)
+- Where: `ROADMAP.md`, M12 item 9, the report-date caveat.
+- Evidence: The snapshot join gave 71 and 92 unmatched notices. An incorrect period can also yield
+  a false match, and an original filing before the NT can be incomplete or require correction.
+  The set of matched dates does not establish that each report or portion covered by its notice
+  was actually filed. The 16 earlier-report matches do not follow the notice, and the cited
+  Spire case specifically needed a corrective 10-K/A.
+- Verify: Preserve 71 and 92 as unmatched under the stated method. Remove the strict upper-bound
+  claim. Label the 4,115 denominator as priced CIKs represented in the extracted filing
+  history (267 there and 4,203 total price-status CIKs in the scratch snapshot).
+
+### C2. The event study matches entry dates but can use different exit dates
+- Severity: low (method description)
+- Where: `ROADMAP.md`, M12 item 9, the returns paragraph.
+- Evidence: `ev.py` uses LEAD over each stock's observed closes; the cross-section matches its
+  benchmark on the start date only. Different missing closes or suspensions can shift exit
+  dates. The source-reproduction medians are -6.3% and -7.7%, as reported.
+- Verify: Describe the benchmark as the cross-sectional median from the same start date with
+  each stock's next 63 observed closes. As a sensitivity check, I required exact price rows at
+  common market-session endpoints. On the same 1,626 annual and 2,374 quarterly events across
+  both entry policies, 63-session median excess was -6.42%/-7.80% at the first session after
+  filing and -6.28%/-7.53% at the second. A same-start equal-weight mean benchmark gave
+  -9.94%/-13.20% for first-session entry. The direction persists, and the magnitude depends
+  on the benchmark. The existing survivorship and descriptive scope limitations remain.
 
 ## Response (Claude)
 
