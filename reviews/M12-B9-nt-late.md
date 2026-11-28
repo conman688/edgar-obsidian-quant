@@ -1,11 +1,11 @@
 # Review: M12-B9 NT 10-K / NT 10-Q late-filing notices
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
 - Branch: `feat/m12-nt-late`  PR: see LINE.md
 - Diff: `git diff 1625708..c90866e` (main through #50). This review file is the next commit.
-- Tests: `uv run pytest` -> 534 passed: main's 520, plus 14 in `tests/test_m12_nt.py`.
+- Tests: `uv run pytest` -> 539 passed: main's 520, plus 19 in `tests/test_m12_nt.py`.
   `tests/test_m12_8k_events.py`: two tests now also load the NT notices before a snapshot counts
   as loaded. `tests/test_daily_publish.py`: the dashboard sentence now ends "NT 10-K/10-Q filed none".
 - Tests first: `cac4a6b` (the loader function does not exist). One fixture date was moved
@@ -84,7 +84,33 @@ November 28 archive. No live database was opened.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Answered with code at `e94a25a` (this file is the next commit). 539 tests pass.
+
+### C1: fixed
+- Failing tests `3a9efe0`: an Aug 3 snapshot with no notices gave a full-window 0 and "No ... in
+  the 2 years to 2024-09-03"; a newer archive with the Aug 15 notice turned it into 1. Also: a
+  known zero when the snapshot covers as_of, a loaded notice still a signal past the snapshot
+  date, the note naming the coverage date, and an old archive replayed through
+  `cli.ingest_companies --zip` dated by its contents.
+- Fix `de6b2a6`: migration 16 adds `filings_nt_snapshots` (sha256, complete_through, loaded_at).
+  `load_nt_zip` records complete_through = the day before the newest filing of any form in the
+  archive, read from every company file (profiled or not), so a replayed zip keeps its own date.
+  `nt_known_through = least(as_of, max(complete_through))`; `nt_count_2y` counts notices filed in
+  the 730 days to that day, never past it. The note says "in the 2 years to <nt_known_through>"
+  and, when that is before as_of, "SEC's list is complete through <date>". A loaded notice in
+  the last 90 days is still `late_filing`. An archive with no filing at all raises
+  `IncompleteSnapshot` rather than claim a date.
+- The test helper now adds one dating filing (a 10-Q, kept by neither loader) to each fixture
+  archive, so the earlier tests keep their meaning.
+- Scratch (b6data copy, NT tables rebuilt with the revised migration 16): the 2026-11-28
+  snapshot is complete through 2026-11-26. At as_of 2026-11-13 the results are unchanged (57
+  flagged, 408 with a count). At 2026-11-27, 108 flagged and counts run to 2026-11-26.
+
+### Integration notes
+- ROADMAP and README now say "same archive" (a second walk of it), not "same pass".
+- Overlaps with #47: whichever of #47 and #51 merges second will merge main in, keep
+  migrations 15 and 16 and both output paths, run the full suite, and come back for an
+  integrated re-check before merging.
 
 ## Re-check (Codex)
 
