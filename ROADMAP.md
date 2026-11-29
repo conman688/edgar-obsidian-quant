@@ -711,6 +711,117 @@ Phase B: medium effort (after Phase A)
      - Fixed-delay sensitivity (first close after filed + 35 or + 45 days, every event; not a test
        of when the data was available; review #53 C2): first `gc` -9.8% / -25.0% and -10.4% /
        -25.7% at 63 / 252 days; repeat -12.3% / -37.8% and -12.3% / -37.5%.
+     - Availability, monthly zips only (2025-10 to 2026-10; labels of the #54 build at 2da0c16,
+       whose classifier is still under review; `edgar-obsidian-quant-checks/m12-fsn/ev3.py`, `ev3.out`).
+       Events are paired by accession: both entries within 7 days of their dates and both returns
+       present (review #53 C4).
+       - First `gc`, entered after the filing vs after the Last-Modified of the zip that first held
+         it: -6.8% vs -1.8% at 21 closes (85 events); -17.6% vs -12.9% at 63 (79).
+       - Repeat: -3.5% vs -4.0% (301); -14.8% vs -13.7% (284). Control: +2.5% vs +1.9% at 63 (2,245).
+       - The two entries have different endpoints, so their difference does not split the drift.
+         Measured directly, the interval from the first close after filing to the first close
+         after the zip (median 15 days) has a median excess of -3.1% for first `gc` (87 events,
+         70% negative), -2.9% for repeat and +0.8% for the control.
+       - So a bulk reader enters after a fall of about 3% and still sees -12.9% over the next 63
+         closes. There are no 252-close returns in this era yet. The older zips' Last-Modified is
+         a 2020-2024 rebuild date, so they cannot test this.
+   - **Build idea** (not started; scope waits on the user): add NT 10-K and NT 10-Q to the
+     `submissions.zip` loader that reads 8-Ks. Show signal `late_filing` for an NT notice filed in
+     the last 90 days (known from its filing date), plus a 2-year count of NT notices.
+     Informational first. A "report still missing" or days-late flag would rest on the report-date
+     join above, which the metadata errors make unreliable, so it is left out at first. Part IV(3)
+     and Part III text need per-filing fetches (about 460 a year for priced companies); leave
+     them for later.
+   - Status: research recorded in PR #50, review `reviews/M12-9-nt-research.md`.
+10. **Financial Statement and Notes data sets: going-concern text at scale.** Research only
+   (2026-11-28); nothing is built. Scripts, per-file stats and labels:
+   `edgar-obsidian-quant-checks/m12-fsn/` (outside the repo).
+   - **Source.** SEC DERA, [Financial Statement and Notes data sets](https://www.sec.gov/data-research/sec-markets-data/financial-statement-notes-data-sets),
+     readme `aqfsn_1.pdf`. One zip per quarter from 2009q1 to 2025q3, then one per month from
+     2025-10. Each holds eight tab-separated tables; `sub` (one row per XBRL submission, with
+     `filed` and `accepted`) and `txt` (one row per non-numeric fact) are the ones needed. Free,
+     no key, sec.gov, so `SecClient` applies. The 2009q1 zip is empty by design.
+   - **Contents, verified** (the R2 report had them as inferred). `txt.value` is the fact's text
+     with markup removed and whitespace collapsed, including whole text blocks. The readme says
+     values are truncated "to a maximum number of bytes" (field size 2048), but the files hold
+     full blocks: values up to 590,563 characters, and across 201,490 kept rows the stored length
+     is within 1.5% of the original `txtlen` for 99% of rows, with no pile-up at 2048 or 8192.
+   - **Size.** 79 zips with data, up to 0.66 GB each (27.8 GB in all). A streaming pass over `sub`
+     and `txt` that keeps only 10-K and 10-Q rows mentioning "going concern" or "substantial
+     doubt" took 32 minutes for all of them (download included, at most 50 s a zip) and leaves
+     634 MB. Old zips are rebuilt: 2012q1 was last modified 2024-09-24, so a file's date is not when its
+     data first became public.
+   - **Lag.** By Last-Modified (the first publication may be earlier), the 2026-01 to 2026-10 zips
+     appeared 3 to 13 days after their month ended; 2025-10, 2025-11 and 2025-12 appeared on
+     2025-12-01, 2026-01-15 and 2026-01-14. So a 10-K filed on the 1st is usually in the bulk
+     file 4 to 6 weeks later, and once (October 2025) 2 months later. The known-at date for a
+     bulk-file reading is therefore the zip's publication, not `sub.filed`; using `filed` would
+     leak that much. A later download's Last-Modified does not prove when SEC first published, so
+     it is an upper bound on the publication date (conservative). The filing's own XBRL instance is
+     public at once (M10 reads it with two requests per 10-K).
+   - **Coverage.** Nearly every priced 10-K or 10-KT has `txt` rows (1,420 of 1,422 in 2012; 2,933
+     of 2,933 in 2026), but going-concern text starts in 2012: 2 hits in 2011 and none before, because smaller
+     companies began detailed XBRL tagging in mid-2011. Usable history: 2012 on.
+   - **Tag or text.** Only 636 of 2,878 priced going-concern 10-Ks (22%) use the standard
+     `us-gaap:SubstantialDoubtAboutGoingConcernTextBlock`; the rest put the sentence in the
+     organization, basis-of-presentation or liquidity note, under dozens of custom tags. A tag
+     check misses most of them, so the reading has to scan the sentence.
+   - **Classifier** (scratch rules, `classify.py`). A 10-K is `gc` when a sentence with "substantial
+     doubt" and "going concern" says the doubt exists ("raise(s) substantial doubt", "there is
+     substantial doubt", "doubt ... exists/remains", "not alleviated"), with no hedge just before
+     the verb (not, whether, if, could, may) and no framing anywhere before it (whether, if,
+     required to, or a quote of the standard: "the entity's", "principal conditions").
+     `alleviated` when a sentence says the doubt was alleviated or no longer exists, outside such
+     framing. Hand checks, one sentence per filing:
+     - Before the last rule: 29 of 30 `gc` right (the miss: a tenant's going concern, National
+       Health Investors) and 8 of 10 `alleviated` (both misses quoted ASU 2014-15, which the last
+       rule now treats as framing; it moved 37 priced 10-Ks out of `gc`).
+     - After it, fresh samples: 30 of 30 `gc` and 10 of 10 `alleviated` right.
+     - Misses seen: SPAC sentences ("should a business combination not occur ... raises
+       substantial doubt") fall to `mention`. Blank-check companies (SIC 6770) are left out below.
+     - Review #53 C3 (Codex): another entity's doubt could decide the issuer's label. InterGroup
+       `0001493152-25-016154` read `alleviated` from sentences about its subsidiary Portsmouth, and
+       a bare "did alleviate" read as `gc`. The #54 build fixes both: a sentence whose
+       "ability ... to continue" belongs to someone other than the issuer (by self-reference,
+       current or former name, initials) is a `mention`; "did not" needs a real negation. Its
+       labels also mark a 10-K with no consolidated text block `unreadable` (243 10-Ks).
+     - Refreshed on the #54 labels: 18,419 `gc`, 248 `alleviated`, 5,689 `mention`, 70,581 `none`,
+       243 `unreadable` across all 95,180 10-Ks. Against the research labels, 31 moved `gc` to
+       `mention` (another entity's doubt: GenOn in NRG's 10-K, ResCap in Ally's, Five Star in
+       Senior Housing's, InterGroup's hotel, and others) and 3 `gc` to `alleviated`. The figures
+       below use the #54 labels where marked; the rest keep the research labels.
+   - **Volume.** 10-K and 10-KT filings of all filers in 2025: 1,163 `gc` of 5,560 (1,162 on the
+     #54 labels). Priced,
+     non-SPAC 10-Ks: 58 `gc` in 2012, 193 in 2020, 410 in 2025 (13.7%) and 412 in 2026 to
+     Oct (14.0%).
+   - **Screen at 2026-11-13** (scratch copy): 436 of the 4,203 screened companies have a `gc`
+     latest 10-K (within 450 days; 435 on the #54 labels, read only from zips public by then); all
+     already fail the screen, as do the 28 `alleviated`. Filters they fail: EV/EBIT 420, insider
+     405, FCF 347, debt 76. 20 fail only one filter: 14 only the insider filter and 6 only EV/EBIT.
+     All 14 insider-only rows also carry issues (review #53 C1): AERT, FIEE and QVCG pass the other
+     filters but have stale shares, stale debt, a share jump or an FCF period mismatch; the other 11
+     have missing inputs. Forcing their insider filter to pass sends all 14 to quarantine, none to
+     the shortlist. 1,084 screened companies have no 10-K in the bulk files within 450 days (20-F
+     and 40-F filers, late or missing filers). So, as M10 found for the vault, the flag would
+     almost never change today's shortlist.
+   - **Returns after the filing** (priced, non-SPAC 10-Ks, 2012 to Oct 2026; split-adjusted
+     price only; same method as item 9: entry at the first close after the filing date, excess
+     over the median priced stock from that date, each stock over its own next 21, 63 or 252
+     observed closes). Not a backtest; the price layer's survivorship gap applies.
+     - First going-concern 10-K (prior 10-K 180-550 days earlier and not `gc`): median excess
+       -5.3% at 21 days, -12.1% at 63 (730 events with 63 closes; 62% negative) and -26.6% at 252
+       (651 with 252 closes). On the #54 labels: -5.4% (733), -12.1% (726) and -27.1% (648).
+     - Repeat (`gc` again; 1,617): -4.7%, -12.2% and -36.8%.
+     - Doubt dropped (prior `gc`, now not; 681): -3.5%, -4.6% and -24.6%; in 2012-2018 alone it
+       is +0.7% and +0.3%, so this one is not stable.
+     - Control (no going-concern text in this or the prior 10-K; 24,347): +0.4%, +1.2%, +4.7%.
+     - Halves: first `gc` -11.9% / -31.3% (filed 2012-2018, 175 events) and -12.4% / -25.6%
+       (2019-2026, 555) at 63 / 252 days. Repeat -9.3% / -28.2% and -13.1% / -39.7%.
+     - Means are far smaller than medians (first `gc` at 252 days: -1.6% with |excess| < 500%): a
+       few large winners, as for NT filings.
+     - Fixed-delay sensitivity (first close after filed + 35 or + 45 days, every event; not a test
+       of when the data was available; review #53 C2): first `gc` -9.8% / -25.0% and -10.4% /
+       -25.7% at 63 / 252 days; repeat -12.3% / -37.8% and -12.3% / -37.5%.
      - Availability, monthly zips only (2025-10 to 2026-10, #54 labels, `edgar-obsidian-quant-checks/m12-fsn/ev2.py`, `ev2.out`):
        entry at the first close after the Last-Modified of the zip that first held the 10-K.
        - First `gc`: -1.6% at 21 days (86) and -11.1% at 63 (80).
@@ -727,8 +838,8 @@ Phase B: medium effort (after Phase A)
        publication), never `filed`; a ledger row per zip with its sha256. Lag 4 to 6 weeks.
      - Per filing: extend M10's instance reader to all text blocks of each new 10-K of a priced
        company (about 3,000 a year, two requests each). Known-at = `filed`. Same classifier.
-     In the monthly era a clear part of the drift remains after the zip is public, so bulk alone is
-     enough to start; the per-filing read would add the part before it. Default text
+     In the monthly era most of the measured drift remains after the zip is public (above), so
+     bulk alone is enough to start; the per-filing read would add the interval before it. Default text
      ("event of default", `DebtDefault*`) was not measured here; it is left out.
    - Status: research recorded in PR #53, review `reviews/M12-10-fsn-research.md`; built from the
      monthly zips in PR #54 (user: "build it with monthly").

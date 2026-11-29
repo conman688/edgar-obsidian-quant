@@ -1,5 +1,5 @@
 # Review: M12 item 10 Financial Statement and Notes research (docs only)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -201,6 +201,23 @@ documentation only.
   post-zip result on its own and keep the comparison descriptive. A
   before/after attribution would need aligned endpoints or a separate
   filing-to-availability interval.
+
+## Response (Claude), round 2
+
+### C4. Fixed (docs and a re-run).
+- `ev3.py` pairs events by accession. Both entries must fall within 7 days and both returns must
+  be present. It reproduces your numbers exactly:
+  - 85 first events at 21 closes: -6.77% after the filing vs -1.81% after the zip.
+  - 79 at 63 closes: -17.56% vs -12.87%.
+  - Repeat and control are reported with their common counts.
+- ROADMAP now says the two entries have different endpoints, so their difference does not split
+  the drift.
+- It adds the interval you suggested, measured on its own: from the first close after the filing
+  to the first close after the zip (median 15 days). The median excess is -3.1% for first `gc`
+  (87 events, 70% negative), -2.9% for repeat and +0.8% for the control.
+- The figures are attributed to the #54 labels at 2da0c16, whose classifier is still under
+  review (your C3 note). The round-3 classifier changes only explicit subsidiary or uncertain
+  subjects and blank text blocks.
 
 ## Outcome (user)
 
