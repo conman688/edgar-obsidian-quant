@@ -727,7 +727,7 @@ def going_concern_sql() -> str:
     WITH r AS (
         SELECT adsh, label, sentence FROM going_concern_readings
         WHERE parser = {PARSER} AND known_at <= $as_of
-        QUALIFY row_number() OVER (PARTITION BY adsh ORDER BY known_at DESC, sha256 DESC) = 1
+        QUALIFY row_number() OVER (PARTITION BY adsh ORDER BY known_at DESC, published_at DESC, sha256 DESC) = 1
     )
     SELECT g.cik, r.label AS gc_label, g.filed AS gc_10k_filed, g.adsh AS gc_10k_accn, r.sentence AS gc_sentence
     FROM going_concern g JOIN r USING (adsh) CROSS JOIN ({going_concern_coverage_sql()}) k

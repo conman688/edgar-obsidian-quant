@@ -102,17 +102,18 @@ def _name_words(name: str) -> list[str]:
     return [w for w in words if w not in _NAME_STOP]
 
 
-def _matches_name(tok: str, raw: str, name: str) -> bool:
-    names = [n for n in name.split("|") if n.strip()]
-    for n in names:
+_DOUBT_THAT = re.compile(r"\bdoubts?\s+(?:that|whether|about whether|as to whether|regarding whether)\s+"
+                        r"(?P<subj>[^.;]{1,60}?)\s+(?:can|will|could|would|may|is able to|are able to)\s+"
+                        r"(?:continue|remain|operate)", re.I)
+
+
+def _name_evidence(tok: str, name: str) -> bool:
+    """The token is the issuer's own (or a former) name, a name word or its initials."""
+    for n in (n for n in name.split("|") if n.strip()):
         words = _name_words(n)
         full = [x.lower() for x in re.findall(r"[A-Za-z]+", n)]
         initials = {"".join(x[0] for x in words), "".join(x[0] for x in full if x not in {"the", "and", "of"})}
         if len(tok) >= 2 and tok in initials:
-            return True
-        # SEC writes names in capitals, so "PCT" (PureCycle Technologies) cannot be rebuilt from them:
-        # a short acronym sharing the name's first letter is taken as the issuer.
-        if re.fullmatch(r"[A-Z]{2,5}s?", raw) and words and raw[0].lower() == words[0][0]:
             return True
         for t in words + full:
             if tok == t or (len(tok) >= 3 and t.startswith(tok)) or (len(t) >= 4 and tok.startswith(t)):
@@ -120,36 +121,52 @@ def _matches_name(tok: str, raw: str, name: str) -> bool:
     return False
 
 
-def _about_issuer(s: str, name: str | None) -> bool:
-    """False only when the sentence clearly names someone else whose ability to continue is in
-    doubt. The subject is the phrase before "ability ... to continue" (or "ability of X to"); it is
-    the issuer if any word in it is a self-reference or matches the issuer's (or a former) name."""
+def _acronym_like(raw: str, name: str) -> bool:
+    """SEC writes names in capitals, so "PCT" (PureCycle Technologies) cannot be rebuilt from them:
+    a short acronym sharing the name's first letter may be the issuer, but it is no proof."""
+    words = _name_words(name.split("|")[0])
+    return bool(re.fullmatch(r"[A-Z]{2,5}s?", raw)) and bool(words) and raw[0].lower() == words[0][0]
+
+
+def _subject(s: str, name: str | None) -> str:
+    """Whose ability to continue the sentence is about (review C3):
+    'issuer' (a self-reference or the issuer's name), 'weak' (only an acronym sharing its first
+    letter), 'other' (someone named who is not the issuer) or 'none' (no subject named)."""
     if not name:
-        return True
+        return "none"
     t = _APOS.sub("", s)
     ms = list(_ABILITY.finditer(t))
-    if not ms:
-        return True
-    m = next((x for x in ms if x["verb"].lower() == "continue"), ms[0])
-    if m["of"]:
-        phrase = m["of"]
+    if ms:
+        m = next((x for x in ms if x["verb"].lower() == "continue"), ms[0])
+        if m["of"]:
+            phrase = m["of"]
+        else:
+            head = t[:m.start()]
+            cuts = list(_CUT.finditer(head))
+            # Without a preposition ("Management evaluated Portsmouths ability"), only the word or
+            # two right before "ability" are the possessor.
+            phrase = head[cuts[-1].end():] if cuts else " ".join(head.split()[-2:])
     else:
-        head = t[:m.start()]
-        cuts = list(_CUT.finditer(head))
-        # Without a preposition ("Management evaluated Portsmouths ability"), only the word or two
-        # right before "ability" are the possessor.
-        phrase = head[cuts[-1].end():] if cuts else " ".join(head.split()[-2:])
+        d = _DOUBT_THAT.search(t)              # "doubt that Subsidiary A can continue"
+        if not d:
+            return "none"
+        phrase = d["subj"]
     raws = [w for w in re.findall(r"[A-Za-z][\w&\-]*", phrase)][-8:]
     toks = [(w.lower(), w) for w in raws if w.lower() not in _SKIP]
     if not toks:
-        return True
+        return "none"
+    weak = False
     for tok, raw in toks:
         cands = {tok, tok + "s", tok[:-1] if tok.endswith("s") else tok}
-        if cands & _SELF:
-            return True
-        if any(_matches_name(c, raw if c == tok else raw.rstrip("s"), name) for c in cands):
-            return True
-    return False
+        if cands & _SELF or any(_name_evidence(c, name) for c in cands):
+            return "issuer"
+        weak = weak or _acronym_like(raw, name)
+    return "weak" if weak else "other"
+
+
+def _about_issuer(s: str, name: str | None) -> bool:
+    """False only when the sentence clearly names someone else whose ability to continue is in doubt."""
+    return _subject(s, name) != "other"
 
 
 def _sentences(v: str) -> list[str]:
@@ -192,13 +209,17 @@ def _sentence_label(s: str, name: str | None = None) -> str | None:
 
 def classify(values: list[str], name: str | None = None) -> tuple[str, str | None]:
     """One filing's text facts -> (label, the deciding sentence). Alleviated wins over gc, gc over
-    mention: a note can say the doubt was raised and then that management's plans alleviated it."""
+    mention: a note can say the doubt was raised and then that management's plans alleviated it.
+    Only an alleviation whose subject is the issuer, or unnamed, can cancel a warning; one about an
+    uncertain or other subject is a mention (review re-check C3)."""
     found: dict[str, str] = {}
     for v in values:
         for s in _sentences(v):
             lab = _sentence_label(s, name)
             if lab == "gc" and _EXPLICIT.search(s) and not _NOT_ALLEV.search(s) and not _FRAME.search(s):
                 lab = "alleviated"
+            if lab == "alleviated" and _subject(s, name) == "weak":
+                lab = "mention"
             if lab and lab not in found:
                 found[lab] = _SPACE.sub(" ", s)[:SENTENCE_MAX]
     for lab in ("alleviated", "gc", "mention"):
@@ -273,7 +294,7 @@ def read_zip(path: Path) -> list[dict]:
             if a not in subs or row[ix["dimn"]] not in ("0", "") or row[ix["coreg"]]:
                 continue
             v = row[ix["value"]] if len(row) > ix["value"] else ""
-            if v and row[ix["tag"]].lower().endswith("textblock"):
+            if v.strip() and row[ix["tag"]].lower().endswith("textblock"):
                 readable.add(a)
             if _SD.search(v):
                 texts.setdefault(a, []).append(v)
@@ -286,9 +307,10 @@ def read_zip(path: Path) -> list[dict]:
 
 def load_zip(con: duckdb.DuckDBPyConnection, path: Path, name: str, sha: str,
              last_modified: datetime | None, today: date | None = None) -> int:
-    """Load one zip. Returns the 10-Ks new to the table. The same bytes again (same sha256 and
-    PARSER) load nothing. New bytes of a loaded zip add a reading per 10-K dated by those bytes;
-    the screen reads, per 10-K, the newest reading public by as_of. One transaction: a failed load
+    """Load one zip. Returns the 10-Ks new to the table. The bytes the ledger already holds (same
+    sha256 and PARSER) load nothing. Other bytes, including earlier bytes published again, add a
+    reading per 10-K for that publication; the screen reads, per 10-K, the newest one public by
+    as_of. One transaction: a failed load
     leaves no partial rows."""
     today = today or date.today()
     if con.execute("SELECT 1 FROM fsn_files WHERE name = ? AND sha256 = ? AND parser = ?",
@@ -299,6 +321,7 @@ def load_zip(con: duckdb.DuckDBPyConnection, path: Path, name: str, sha: str,
     recs = read_zip(path)
     lm_ts = (last_modified.astimezone(timezone.utc).replace(tzinfo=None)
              if last_modified and last_modified.tzinfo else last_modified)
+    published = lm_ts or datetime.now(timezone.utc).replace(tzinfo=None)
     tbl = pa.table({
         "adsh": [r["adsh"] for r in recs], "cik": pa.array([r["cik"] for r in recs], pa.int32()),
         "form": [r["form"] for r in recs], "period": pa.array([r["period"] for r in recs], pa.date32()),
@@ -314,12 +337,15 @@ def load_zip(con: duckdb.DuckDBPyConnection, path: Path, name: str, sha: str,
         # One reading per 10-K and per zip bytes, public from those bytes' date (review C1): a later
         # republication with a different reading never inherits an earlier date. The same bytes
         # read by a new PARSER replace their own reading, keeping its date.
+        # One reading per 10-K per publication of these bytes (review re-check C5): the same bytes
+        # published again after other bytes count again from their new time, and two versions on
+        # one day are ordered by their time, not their hash.
         con.execute("""
             INSERT INTO going_concern_readings
-            SELECT adsh, ?, ?, ?, label, sentence, greatest(filed, ?::DATE) FROM gc_new
-            ON CONFLICT (adsh, sha256) DO UPDATE SET
+            SELECT adsh, ?, ?::TIMESTAMP, ?, ?, label, sentence, greatest(filed, ?::DATE) FROM gc_new
+            ON CONFLICT (adsh, sha256, published_at) DO UPDATE SET
                 label = excluded.label, sentence = excluded.sentence, parser = excluded.parser""",
-                    [sha, name, PARSER, known])
+                    [sha, published, name, PARSER, known])
         con.unregister("gc_new")
         con.execute("""
             INSERT INTO fsn_files VALUES (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)

@@ -528,18 +528,19 @@ CREATE TABLE IF NOT EXISTS going_concern (
     period    DATE,
     filed     DATE    NOT NULL
 );
--- One reading per 10-K per zip bytes: public from those bytes' date (max(filed, SEC Last-Modified)),
+-- One reading per 10-K per publication of zip bytes: public from that publication's date (max(filed, SEC Last-Modified)),
 -- never the filing date alone. At as_of the newest reading public by then counts, so a changed
 -- reading never inherits an earlier publication (review C1).
 CREATE TABLE IF NOT EXISTS going_concern_readings (
     adsh      VARCHAR NOT NULL,
     sha256    VARCHAR NOT NULL,             -- the zip bytes read
+    published_at TIMESTAMP NOT NULL,        -- SEC's Last-Modified for this publication (UTC); load time if none
     fsn_file  VARCHAR NOT NULL,
     parser    INTEGER NOT NULL,
     label     VARCHAR NOT NULL,             -- 'gc' | 'alleviated' | 'mention' | 'none' | 'unreadable'
     sentence  VARCHAR,                      -- the deciding sentence, at most 400 characters
     known_at  DATE    NOT NULL,
-    PRIMARY KEY (adsh, sha256)
+    PRIMARY KEY (adsh, sha256, published_at)
 );
 CREATE INDEX IF NOT EXISTS going_concern_cik ON going_concern (cik, filed);
 """),
