@@ -547,3 +547,26 @@ def test_c3_plans_do_alleviate_is_alleviated():
 ])
 def test_c3_a_named_other_entity_is_not_the_issuer(text):
     assert gc.classify([text], name="WIRECO WORLDGROUP INC.")[0] == "mention"
+
+
+@pytest.mark.parametrize("text,name", [   # round-2 misses: the issuer's own doubt, spelled other ways
+    ("Due to the Company's limited capital and the Company's limited ability to pay its debts, these factors raise "
+     "substantial doubt about the Company's ability to continue as a going concern.", "GREEN EARTH TECHNOLOGIES, INC."),
+    ("These conditions raise substantial doubt about Kingdom Koncrete, Inc.'s ability to continue as a going concern.",
+     "KINGDOM KONCRETE, INC."),
+    ("These matters raise substantial doubt about the Company ' s ability to continue as a going concern.", "ICEWEB INC"),
+    ("All of which raise substantial doubt about VCMG?s ability to continue as a going concern.",
+     "VERACITY MANAGEMENT GLOBAL, INC."),
+    ("Uncertainty as to the outcome of these factors raises substantial doubt about EME's and Midwest Generation's "
+     "ability to continue as going concerns.", "EDISON MISSION ENERGY"),
+    ("All of which raise substantial doubt about Vitas ability to continue as a going concern.",
+     "GOLD DYNAMICS CORP. | VITA MOBILE SYSTEMS INC"),      # SEC's former name, as read_zip passes it
+])
+def test_c3_the_issuers_own_doubt_in_other_spellings(text, name):
+    assert gc.classify([text], name=name)[0] == "gc"
+
+
+def test_c3_a_parents_filing_about_a_subsidiary_is_not_its_doubt():
+    s = "As a result of these factors, there is substantial doubt about GenOn's ability to continue as a going concern."
+    assert gc.classify([s], name="NRG ENERGY, INC.")[0] == "mention"
+    assert gc.classify([s], name="GENON ENERGY, INC.")[0] == "gc"
