@@ -1,5 +1,5 @@
 # Review: M12-B9 NT 10-K / NT 10-Q late-filing notices
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -162,6 +162,57 @@ tests passed in the existing fixture environment. No live database was opened.
   verified publication horizon cannot advance NT coverage. Retain the genuine zero and
   positive-notice fixtures. Use the source snapshot's provenance or leave coverage
   unknown when a trustworthy horizon is unavailable.
+
+
+## Re-check (Codex), round 2
+
+Reviewed exact `9f1567367f890cfc6a5769767b6e32ed3124dae9`, including test commit
+`945b348` and fix `2477db3`. The 59 focused tests in `tests/test_m12_nt.py`,
+`tests/test_m12_8k_events.py` and `tests/test_daily_publish.py` passed. The checks
+used local fixtures and in-memory DuckDB.
+
+### C2: agree
+- The NT dating scan skips an unparseable filing date outside the load scope, and
+  the 8-K load no longer reads that date. I reproduced both exceptions and the
+  2098-12-31 cutoff from a lone 2099 date on the pre-fix code at `945b348`. The
+  fixed tests cover the quorum and publication date bounds, a NULL cutoff without
+  provenance, and the observed positive signal when coverage is unknown. Two new
+  issues affect how the provenance reaches the coverage calculation.
+
+### C3. Invalid Last-Modified metadata can abort the load or give a host-dependent cutoff
+- Severity: high (scheduled load crash)
+- Where: `src/cli.py:113`, `src/cli.py:121–128`, `src/ingestion/events_8k.py:169–172`.
+- Evidence: In an offline `ingest_companies` fixture, a valid ZIP with one NT notice
+  and a matching-SHA sidecar whose Last-Modified is `not-a-date` raises ValueError
+  after profiles and 8-Ks load. The NT table has zero rows and the NT stage stays
+  pending. A sidecar containing a JSON array raises AttributeError. A Last-Modified
+  of `Sun, 04 Aug 2024 02:00:00` with no zone is accepted as a naive datetime.
+  With an August 4 filing quorum, identical bytes and sidecar record coverage
+  through August 2 under UTC and August 3 under America/Denver.
+- Test: Exercise a matching-SHA malformed date, a non-object sidecar and a date
+  without an offset. The notices should load in every case, and the cutoff should
+  remain unknown if neither sidecar contains usable provenance. Valid metadata for
+  the same SHA should still yield the same Eastern cutoff across hosts.
+
+### C4. A ZIP first loaded without provenance cannot gain coverage on replay
+- Severity: medium (count stays unknown even with matching dated evidence)
+- Where: `src/ingestion/events_8k.py:123–124`, `src/ingestion/events_8k.py:168–174`,
+  `src/ingestion/reference.py:66–71`, `src/cli.py:64–67`.
+- Evidence: Load one NT notice and an August 4 filing quorum from a local ZIP with
+  no sidecar. The notices ledger is done and there is no coverage row. Add a
+  matching-SHA sidecar with Last-Modified `Sun, 04 Aug 2024 04:21:09 GMT` and replay
+  the identical ZIP into the same in-memory database. The CLI accepts the metadata,
+  but the loader exits at the ledger check and coverage remains empty. A fresh
+  database given those same bytes and metadata records 2024-08-03. The normal
+  conditional fetch can skip the archive as fully loaded before trying to date it.
+- Test: Extend the local ZIP provenance fixture by adding the valid sidecar and
+  retrying on the same connection. The cutoff should become 2024-08-03, the one
+  notice should remain a single row, and another replay should leave both intact.
+  Cover the weekly conditional path when matching valid metadata is available.
+
+The agreed merge order still has #47 first after its final-parser scratch backfill
+and replay evidence. After #47 merges, #51 needs an integrated re-check with both
+migrations and both publication paths present.
 
 ## Outcome (user)
 
