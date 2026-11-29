@@ -28,7 +28,7 @@ import pyarrow.parquet as pq
 
 from src.db.pit import Policy
 from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, UNTRUSTED_SHARE_ISSUES, cluster_buys_sql,
-                             events_8k_sql, insider_flow_sql, institutional_sql, last_results_8k_sql, share_trend_sql,
+                             events_8k_sql, going_concern_coverage_sql, going_concern_sql, insider_flow_sql, institutional_sql, last_results_8k_sql, share_trend_sql,
                              short_interest_sql, stakes_coverage_sql, stakes_sql, valuation_sql)
 
 
@@ -138,6 +138,8 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
     inst AS ({institutional_sql()}),
     st AS ({stakes_sql()}),
     cov AS ({stakes_coverage_sql()}),
+    gcv AS ({going_concern_sql()}),
+    gck AS ({going_concern_coverage_sql()}),
     x0 AS (
         SELECT r.*,
                -- FINRA counts shares at settlement: put them on the price date's split basis.
@@ -182,7 +184,8 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
                         CASE WHEN r.n_insiders IS NOT NULL AND fl.n_peer_sellers > 0 THEN 'buy_while_peers_sell' END,
                         {eight_k},
                         CASE WHEN r.short_interest_pct >= {HIGH_SHORT_INTEREST} THEN 'high_short_interest' END,
-                        CASE WHEN st.new_13d THEN 'new_13d' END],
+                        CASE WHEN st.new_13d THEN 'new_13d' END,
+                        CASE WHEN gcv.gc_label = 'gc' THEN 'going_concern' END],
                        lambda x: x IS NOT NULL) AS signals,
            ev.accns AS form8k_accns, res.last_results_8k,
            -- Schedule 13D/13G stakes of 5% or more (M12-B7)
@@ -192,11 +195,16 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
            CASE WHEN cov.has_13d THEN st.last_filed_13d END AS last_filed_13d,
            CASE WHEN cov.has_13d THEN st.top_filer_13d END AS top_filer_13d,
            CASE WHEN cov.has_13g THEN coalesce(st.holders_13g, 0) END AS holders_13g,
-           CASE WHEN cov.has_13g THEN st.max_pct_13g END AS max_pct_13g
+           CASE WHEN cov.has_13g THEN st.max_pct_13g END AS max_pct_13g,
+           -- Going-concern doubt in the latest 10-K (M12 item 10): NULL without full coverage of the
+           -- window or without a 10-K in it, so a gap never reads as "no doubt".
+           CASE WHEN gcv.gc_label IS NOT NULL THEN gcv.gc_label = 'gc' END AS going_concern,
+           gcv.gc_label, gcv.gc_10k_filed, gcv.gc_10k_accn, gcv.gc_sentence, gck.fsn_through
     FROM x r LEFT JOIN fl ON fl.issuer_cik = r.cik
     LEFT JOIN ev ON ev.cik = r.cik
     LEFT JOIN res ON res.cik = r.cik
     LEFT JOIN st ON st.cik = r.cik CROSS JOIN cov
+    LEFT JOIN gcv ON gcv.cik = r.cik CROSS JOIN gck
     ORDER BY r.as_of, CASE r.status WHEN 'shortlist' THEN 0 WHEN 'quarantine' THEN 1 ELSE 2 END,
              r.ev_ebit NULLS LAST, r.cik
     """

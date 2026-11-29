@@ -186,7 +186,7 @@ def test_loads_one_row_per_10k_with_label_sentence_and_known_at(con, tmp_path):
     assert rows == [("a1", CIK, "10-K", date(2024, 8, 5), "gc", date(2024, 9, 4), "2024_08_notes"),
                     ("a2", 2, "10-K", date(2024, 8, 6), "mention", date(2024, 9, 4), "2024_08_notes"),
                     ("a3", 3, "10-KT", date(2024, 8, 7), "none", date(2024, 9, 4), "2024_08_notes")]
-    assert con.sql("SELECT sentence FROM going_concern WHERE adsh = 'a1'").fetchone()[0] == (
+    assert con.sql("SELECT sentence FROM going_concern WHERE adsh = 'a1'").fetchall()[0][0] == (
         "These factors raise substantial doubt about the Company's ability to continue as a going concern.")
     assert con.sql("SELECT name, filed_from, filed_through, sha256, known_date, tenk FROM fsn_files").fetchall() == [
         ("2024_08_notes", date(2024, 8, 1), date(2024, 8, 31), "sha1", date(2024, 9, 4), 3)]
@@ -214,13 +214,13 @@ def test_replay_inserts_nothing_and_a_republished_file_keeps_the_first_known_dat
 def test_without_last_modified_the_load_day_dates_the_file(con, tmp_path):
     path = make_zip(tmp_path / "z.zip", [tenk("a1", "2024-08-05", GC_TEXT)])
     gc.load_zip(con, path, "2024_08_notes", "sha1", None, today=date(2026, 11, 28))
-    assert con.sql("SELECT known_at FROM going_concern").fetchone()[0] == date(2026, 11, 28)
+    assert con.sql("SELECT known_at FROM going_concern").fetchall()[0][0] == date(2026, 11, 28)
 
 
 def test_known_at_is_never_before_the_filing(con, tmp_path):
     path = make_zip(tmp_path / "z.zip", [tenk("a1", "2024-08-30", GC_TEXT)])
     gc.load_zip(con, path, "2024_08_notes", "sha1", lm("2024-08-20"))
-    assert con.sql("SELECT known_at FROM going_concern").fetchone()[0] == date(2024, 8, 30)
+    assert con.sql("SELECT known_at FROM going_concern").fetchall()[0][0] == date(2024, 8, 30)
 
 
 # --- ingest: listing, conditional GET, raw file removed ----------------------------------
@@ -359,3 +359,16 @@ def test_the_note_says_unknown_none_or_no_reading(con, tmp_path):
     sync_vault(con, tmp_path / "v2", AS_OF)
     assert ("The 10-K filed 2024-07-15 does not state that substantial doubt exists about the company's ability "
             "to continue as a going concern.") in (tmp_path / "v2" / "Companies" / "ACME.md").read_text()
+
+
+def test_cli_ingest_fsn_is_manual_and_passes_its_options(monkeypatch, tmp_path):
+    from src import cli, config
+    seen = {}
+    monkeypatch.setattr(config, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(cli, "_client", lambda: "client")
+    monkeypatch.setattr(gc, "ingest", lambda con, client, raw, limit=None, keep_raw=False, log=print:
+                        seen.update(client=client, raw=raw, limit=limit, keep_raw=keep_raw) or gc.IngestStats(2, 5, 7))
+    args = cli.build_parser().parse_args(["ingest", "fsn", "--limit", "3", "--keep-raw"])
+    cli.ingest_fsn(None, args)
+    assert seen == {"client": "client", "raw": tmp_path / "raw" / "fsn", "limit": 3, "keep_raw": True}
+    assert cli.ingest_fsn not in cli.INGEST_JOBS["all"]

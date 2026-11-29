@@ -1,0 +1,290 @@
+"""M12 item 10: going-concern doubt in 10-Ks, from SEC's Financial Statement and Notes data sets.
+
+SEC (DERA) publishes one zip per quarter to 2025q3, then one per month. Each holds tab-separated
+tables; two are read here, streamed from the zip:
+- `sub`: one row per XBRL submission, with its form and `filed` date;
+- `txt`: one row per non-numeric fact. `value` holds whole text blocks with markup removed (the
+  readme's 2048-byte limit does not apply; ROADMAP item 10).
+
+One `going_concern` row per original 10-K or 10-KT (not 10-K/A, not 10-Q), with a label read
+from the consolidated entity's facts (no dimensions, no co-registrant):
+- `gc`: a sentence says substantial doubt about continuing as a going concern exists;
+- `alleviated`: a sentence says such doubt was alleviated or no longer exists (this wins);
+- `mention`: going-concern doubt is discussed but not stated (e.g. "evaluates whether");
+- `none`: no such sentence.
+Only 22% of going-concern 10-Ks use the standard tag, so every text fact is read, not the tag.
+
+Known-at (review rule: never the filing date): a zip's rows are public from SEC's Last-Modified
+for those bytes (its UTC date), or the load day when there is none. A rebuilt zip has a later
+Last-Modified than its first publication, which is conservative. A 10-K keeps the earliest date
+any loaded zip gave it, and is never known before it was filed. `fsn_files` is the ledger, with
+the filing dates each zip covers (from its name), so the screen can tell a gap from a "no".
+"""
+from __future__ import annotations
+
+import calendar
+import csv
+import email.utils
+import io
+import re
+import zipfile
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Callable
+
+import duckdb
+import pyarrow as pa
+
+PAGE_URL = "https://www.sec.gov/data-research/sec-markets-data/financial-statement-notes-data-sets"
+BASE = "https://www.sec.gov"
+PARSER = 1
+FORMS = ("10-K", "10-KT")
+RECHECK = 2                     # newest loaded zips asked again each run: SEC can republish them
+SENTENCE_MAX = 400              # characters of the deciding sentence kept
+
+_LINK = re.compile(r'href="(/files/dera/data/financial-statement-notes-data-sets/((\d{4})(?:_(\d{2})|q([1-4]))_notes(?:_\d)?)\.zip)"')
+_NAME = re.compile(r"^(\d{4})(?:_(\d{2})|q([1-4]))_notes(?:_\d)?$")
+
+# --- classifier (rules checked by hand on real 10-Ks; ROADMAP item 10) ----------------------
+
+_SD = re.compile(r"substantial doubts?", re.I)
+_END = re.compile(r"[.;](?:\s|$)")
+_GC = re.compile(r"going[ -]concern", re.I)
+_NOT_ALLEV = re.compile(
+    r"\b(?:cannot|can ?not|could not|unable to) conclude[^.;]{0,120}alleviated"
+    r"|\bnot (?:been |be |yet been )?alleviated"
+    r"|\bnot (?:to be |be |been )?(?:sufficient|adequate|enough) to (?:alleviate|overcome|mitigate)"
+    r"|\b(?:did|do|does|cannot|can ?not|could not|will not) (?:not )?(?:fully )?(?:alleviate|overcome|mitigate)", re.I)
+_ALLEV = re.compile(r"alleviat|\bmitigat|\bovercome|\bno longer\b|\bresolved\b|\bdispel", re.I)
+_VERB = re.compile(
+    r"\b(?:rais(?:e|es|ed|ing)|creat(?:e|es|ed)|indicat(?:e|es|ed)|casts?|gives? rise to|leads? to|results? in)\b"
+    r"[^.;]{0,25}substantial doubt"
+    r"|\bthere (?:is|was|exists|existed|remains|continues to be) (?:a )?substantial doubt"
+    r"|substantial doubt[^.;]{0,160}?\b(?:exists|existed|remains|remained|continues to exist)\b", re.I)
+_HEDGE = re.compile(r"\b(?:not|no|never|whether|could|may|might|would|can|cannot|if|unless)\b", re.I)
+# Framing: an evaluation, a condition, or a quote of ASU 2014-15 (the generic "entity").
+_FRAME = re.compile(r"\b(?:an|the) entity['’]?s\b|\bentitys\b|\bprincipal conditions\b|\bwhether\b|\bif\b|"
+                    r"\bunless\b|\brequired to\b|\bresponsib|\bmust (?:evaluate|assess|determine)", re.I)
+_EXPLICIT = re.compile(
+    r"\bno longer (?:exists?|any substantial doubt|substantial doubt|raises?)"
+    r"|substantial doubt[^.;]{0,120}\bno longer exists?"
+    r"|\b(?:has|have|had) been (?:sufficiently |fully |effectively )?alleviated"
+    r"|\b(?:is|are|was|were) (?:sufficiently |fully |effectively )?alleviated"
+    r"|\balleviated (?:the|such|this|that|any) substantial doubt"
+    r"|\bplans? (?:have |has )?(?:sufficiently |fully |effectively )?alleviated", re.I)
+_SPACE = re.compile(r"\s+")
+
+
+def _sentences(v: str) -> list[str]:
+    """The sentence around each "substantial doubt", found without backtracking: text blocks run
+    to 590k characters, sometimes with no full stop for pages."""
+    out, last = [], -1
+    for m in _SD.finditer(v):
+        if m.start() < last:
+            continue
+        a = max(v.rfind(". ", 0, m.start()), v.rfind("; ", 0, m.start()), m.start() - 600)
+        e = _END.search(v, m.end(), m.end() + 600)
+        b = e.end() if e else min(len(v), m.end() + 600)
+        out.append(v[a + 1:b].strip() if a >= 0 else v[:b].strip())
+        last = b
+    return out
+
+
+def _sentence_label(s: str) -> str | None:
+    if not _GC.search(s):
+        return None
+    m = _VERB.search(s)
+    if m and (_FRAME.search(s[:m.start()]) or re.search(r"\bexists? when\b", s, re.I)):
+        return "mention"
+    if _NOT_ALLEV.search(s):
+        return "gc"
+    if m:
+        head = s[:m.start()]
+        pre = head[max(head.rfind(","), len(head) - 45) + 1:] + " " + s[m.start():m.end()]
+        post = s[m.end():m.end() + 30]
+        if (_HEDGE.search(pre) or re.match(r"\s*(?:is|was|are|were|has|have|had)?\s*not\b", post, re.I)
+                or _ALLEV.search(s)):
+            return "alleviated" if _EXPLICIT.search(s) and not _FRAME.search(s) else "mention"
+        return "gc"
+    if _ALLEV.search(s) and _EXPLICIT.search(s) and not _FRAME.search(s):
+        return "alleviated"
+    return "mention" if _ALLEV.search(s) else None
+
+
+def classify(values: list[str]) -> tuple[str, str | None]:
+    """One filing's text facts -> (label, the deciding sentence). Alleviated wins over gc, gc over
+    mention: a note can say the doubt was raised and then that management's plans alleviated it."""
+    found: dict[str, str] = {}
+    for v in values:
+        for s in _sentences(v):
+            lab = _sentence_label(s)
+            if lab == "gc" and _EXPLICIT.search(s) and not _NOT_ALLEV.search(s) and not _FRAME.search(s):
+                lab = "alleviated"
+            if lab and lab not in found:
+                found[lab] = _SPACE.sub(" ", s)[:SENTENCE_MAX]
+    for lab in ("alleviated", "gc", "mention"):
+        if lab in found:
+            return lab, found[lab]
+    return "none", None
+
+
+# --- files -------------------------------------------------------------------------------
+
+def file_period(name: str) -> tuple[date, date]:
+    """The filing dates a zip covers, from its name: '2026_10_notes' a month, '2024q1_notes' (or
+    '2010q3_notes_0') a quarter."""
+    m = _NAME.match(name)
+    if not m:
+        raise ValueError(f"not a Financial Statement and Notes zip: {name!r}")
+    y = int(m[1])
+    first, last = (int(m[2]), int(m[2])) if m[2] else (3 * int(m[3]) - 2, 3 * int(m[3]))
+    return date(y, first, 1), date(y, last, calendar.monthrange(y, last)[1])
+
+
+def zip_links(html: str) -> list[tuple[str, str]]:
+    """(name, url) of every data-set zip on SEC's page, oldest first."""
+    seen = {m[2]: BASE + m[1] for m in _LINK.finditer(html)}
+    return sorted(seen.items(), key=lambda kv: (file_period(kv[0]), kv[0]))
+
+
+def _known_date(last_modified: datetime | None, today: date) -> date:
+    if last_modified is None:
+        return today
+    lm = last_modified if last_modified.tzinfo else last_modified.replace(tzinfo=timezone.utc)
+    return lm.astimezone(timezone.utc).date()
+
+
+def _ymd(s: str) -> date | None:
+    try:
+        return date(int(s[:4]), int(s[4:6]), int(s[6:8]))
+    except (ValueError, IndexError):
+        return None
+
+
+def _rows(zf: zipfile.ZipFile, member: str):
+    with zf.open(member) as f:
+        r = csv.reader(io.TextIOWrapper(f, "utf-8", errors="replace", newline=""), delimiter="\t",
+                       quoting=csv.QUOTE_NONE)
+        header = next(r, None)
+        if header is None:
+            return
+        ix = {c: i for i, c in enumerate(header)}
+        for row in r:
+            yield ix, row
+
+
+def read_zip(path: Path) -> list[dict]:
+    """One dict per original 10-K / 10-KT in the zip, with its label and sentence."""
+    csv.field_size_limit(1 << 30)
+    with zipfile.ZipFile(path) as zf:
+        subs = {}
+        for ix, row in _rows(zf, "sub.tsv"):
+            if row[ix["form"]] not in FORMS:
+                continue
+            filed = _ymd(row[ix["filed"]])
+            if filed is None:
+                continue
+            subs[row[ix["adsh"]]] = {"adsh": row[ix["adsh"]], "cik": int(row[ix["cik"]]), "form": row[ix["form"]],
+                                     "period": _ymd(row[ix["period"]]), "filed": filed}
+        texts: dict[str, list[str]] = {}
+        for ix, row in _rows(zf, "txt.tsv"):
+            a = row[ix["adsh"]]
+            if a not in subs or row[ix["dimn"]] not in ("0", "") or row[ix["coreg"]]:
+                continue
+            v = row[ix["value"]] if len(row) > ix["value"] else ""
+            if _SD.search(v):
+                texts.setdefault(a, []).append(v)
+    for a, s in subs.items():
+        s["label"], s["sentence"] = classify(texts.get(a, []))
+    return list(subs.values())
+
+
+def load_zip(con: duckdb.DuckDBPyConnection, path: Path, name: str, sha: str,
+             last_modified: datetime | None, today: date | None = None) -> int:
+    """Load one zip. Returns the 10-Ks new to the table. The same bytes again (same sha256 and
+    PARSER) load nothing; new bytes of a loaded zip add new 10-Ks, and keep each known 10-K's
+    earliest known date. One transaction: a failed load leaves no partial rows."""
+    today = today or date.today()
+    if con.execute("SELECT 1 FROM fsn_files WHERE name = ? AND sha256 = ? AND parser = ?",
+                   [name, sha, PARSER]).fetchall():
+        return 0
+    lo, hi = file_period(name)
+    known = _known_date(last_modified, today)
+    recs = read_zip(path)
+    lm_ts = (last_modified.astimezone(timezone.utc).replace(tzinfo=None)
+             if last_modified and last_modified.tzinfo else last_modified)
+    tbl = pa.table({
+        "adsh": [r["adsh"] for r in recs], "cik": pa.array([r["cik"] for r in recs], pa.int32()),
+        "form": [r["form"] for r in recs], "period": pa.array([r["period"] for r in recs], pa.date32()),
+        "filed": pa.array([r["filed"] for r in recs], pa.date32()), "label": [r["label"] for r in recs],
+        "sentence": pa.array([r["sentence"] for r in recs], pa.string())})
+    con.begin()
+    try:
+        con.register("gc_new", tbl)
+        before = con.execute("SELECT count(*) FROM going_concern").fetchall()[0][0]
+        con.execute("""
+            INSERT INTO going_concern
+            SELECT adsh, cik, form, period, filed, label, sentence, ?, greatest(filed, ?::DATE), ? FROM gc_new
+            ON CONFLICT (adsh) DO UPDATE SET
+                label = excluded.label, sentence = excluded.sentence, parser = excluded.parser,
+                fsn_file = CASE WHEN excluded.known_at < going_concern.known_at THEN excluded.fsn_file
+                                ELSE going_concern.fsn_file END,
+                known_at = least(going_concern.known_at, excluded.known_at)""", [name, known, PARSER])
+        n = con.execute("SELECT count(*) FROM going_concern").fetchall()[0][0] - before
+        con.unregister("gc_new")
+        con.execute("""
+            INSERT INTO fsn_files VALUES (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+            ON CONFLICT (name) DO UPDATE SET sha256 = excluded.sha256, last_modified = excluded.last_modified,
+                known_date = least(fsn_files.known_date, excluded.known_date), parser = excluded.parser,
+                tenk = excluded.tenk, loaded_at = excluded.loaded_at""",
+                    [name, lo, hi, sha, lm_ts, known, PARSER, len(recs)])
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+    return n
+
+
+@dataclass
+class IngestStats:
+    loaded: int = 0             # zips loaded (new bytes or a new PARSER)
+    skipped: int = 0            # zips already loaded with these bytes
+    tenk: int = 0               # 10-Ks new to the table
+
+
+def ingest(con: duckdb.DuckDBPyConnection, client, raw_dir: Path, limit: int | None = None,
+           keep_raw: bool = False, log: Callable[..., None] = print) -> IngestStats:
+    """List SEC's zips; load each not yet loaded with this PARSER, oldest first, and ask again for
+    the RECHECK newest loaded ones (SEC republishes recent files). Raw zips are deleted after
+    loading unless keep_raw. Manual: not part of `ingest all` or any schedule."""
+    links = zip_links(client.get(PAGE_URL).decode("utf-8", "replace"))
+    done = {n for (n,) in con.execute("SELECT name FROM fsn_files WHERE parser = ?", [PARSER]).fetchall()}
+    recheck = {n for n, _ in [l for l in links if l[0] in done][-RECHECK:]}
+    s = IngestStats()
+    for name, url in links:
+        if name in done and name not in recheck:
+            s.skipped += 1
+            continue
+        if limit is not None and s.loaded >= limit:
+            break
+        dest = raw_dir / f"{name}.zip"
+        meta = client.download(url, dest, force=name not in done)
+        if not meta.get("changed", True):
+            s.skipped += 1
+            continue
+        lm = email.utils.parsedate_to_datetime(meta["last_modified"]) if meta.get("last_modified") else None
+        same = con.execute("SELECT 1 FROM fsn_files WHERE name = ? AND sha256 = ? AND parser = ?",
+                           [name, meta["sha256"], PARSER]).fetchall() != []
+        try:
+            n = load_zip(con, Path(meta["path"]), name, meta["sha256"], lm)
+        finally:
+            if not keep_raw:
+                Path(meta["path"]).unlink(missing_ok=True)
+        if same:
+            s.skipped += 1
+            continue
+        s.loaded += 1
+        s.tenk += n
+        log(f"fsn {name}: {n:,} new 10-Ks")
+    return s

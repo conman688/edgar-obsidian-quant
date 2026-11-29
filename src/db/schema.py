@@ -504,6 +504,37 @@ CREATE TABLE IF NOT EXISTS sched13_stakes (
     shares      DOUBLE,                 -- NULL when the cover page could not be read
     pct         DOUBLE                  -- percent of class, NULL when the cover page could not be read
 );
+"""),    # 15 (#47 Form 144) and 16 (#51 NT notices) are taken on their branches; versions are a set.
+    (17, """
+-- M12 item 10: going-concern doubt in 10-Ks from SEC's Financial Statement and Notes zips.
+-- One row per zip loaded: the filing dates it covers (from its name) and the day its rows are
+-- public (SEC's Last-Modified for the first bytes loaded, UTC date; else the load day).
+CREATE TABLE IF NOT EXISTS fsn_files (
+    name           VARCHAR   PRIMARY KEY,   -- '2026_10_notes', '2025q1_notes'
+    filed_from     DATE      NOT NULL,
+    filed_through  DATE      NOT NULL,
+    sha256         VARCHAR   NOT NULL,      -- the bytes loaded last
+    last_modified  TIMESTAMP,               -- SEC's Last-Modified for those bytes, UTC
+    known_date     DATE      NOT NULL,      -- earliest date any loaded bytes of this zip were public
+    parser         INTEGER   NOT NULL,
+    tenk           INTEGER   NOT NULL,      -- original 10-K / 10-KT submissions in the bytes loaded last
+    loaded_at      TIMESTAMP NOT NULL
+);
+-- One row per original 10-K / 10-KT. known_at = max(filed, the zip's known date), the earliest
+-- over all zips that held it: never the filing date alone (the zip comes weeks later).
+CREATE TABLE IF NOT EXISTS going_concern (
+    adsh      VARCHAR PRIMARY KEY,
+    cik       INTEGER NOT NULL,
+    form      VARCHAR NOT NULL,             -- '10-K' | '10-KT'
+    period    DATE,
+    filed     DATE    NOT NULL,
+    label     VARCHAR NOT NULL,             -- 'gc' | 'alleviated' | 'mention' | 'none'
+    sentence  VARCHAR,                      -- the deciding sentence, at most 400 characters
+    fsn_file  VARCHAR NOT NULL,             -- the zip that gave known_at
+    known_at  DATE    NOT NULL,
+    parser    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS going_concern_cik ON going_concern (cik, filed);
 """),
 ]
 

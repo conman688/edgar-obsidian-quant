@@ -692,3 +692,40 @@ def stakes_sql() -> str:
            bool_or(form = '13D' AND new_) AS new_13d
     FROM on_ GROUP BY issuer_cik
     """
+
+
+# M12 item 10: going-concern doubt in 10-Ks, from SEC's Financial Statement and Notes zips.
+GOING_CONCERN_DAYS = 450                # a 10-K older than this is no reading (a missed year)
+
+
+def going_concern_coverage_sql() -> str:
+    """One row: fsn_through, the last filing day SEC's loaded zips cover at $as_of (zips whose rows
+    were public by then), capped at as_of. NULL, so every reading is unknown, unless loaded zips
+    cover each month of the GOING_CONCERN_DAYS to it: a missing zip must not read as "no 10-K"."""
+    return f"""
+    WITH f AS (SELECT filed_from, filed_through FROM fsn_files WHERE known_date <= $as_of),
+         h AS (SELECT least(max(filed_through), CAST($as_of AS DATE)) AS horizon FROM f),
+         m AS (SELECT CAST(unnest(generate_series(
+                          date_trunc('month', CAST($as_of AS DATE) - INTERVAL {GOING_CONCERN_DAYS} DAY),
+                          date_trunc('month', h.horizon), INTERVAL 1 MONTH)) AS DATE) AS month
+               FROM h WHERE h.horizon IS NOT NULL)
+    SELECT CASE WHEN h.horizon >= CAST($as_of AS DATE) - INTERVAL {GOING_CONCERN_DAYS} DAY
+                 AND NOT EXISTS (SELECT 1 FROM m WHERE NOT EXISTS (
+                         SELECT 1 FROM f WHERE f.filed_from <= m.month AND f.filed_through >= m.month))
+                THEN h.horizon END AS fsn_through
+    FROM h
+    """
+
+
+def going_concern_sql() -> str:
+    """Per company, the latest original 10-K / 10-KT filed in the GOING_CONCERN_DAYS to $as_of whose
+    row was public by as_of (known_at: the zip's publication, never the filing date), with its
+    label and deciding sentence. Only where coverage is complete (going_concern_coverage_sql).
+    Informational (M12 item 10)."""
+    return f"""
+    SELECT g.cik, g.label AS gc_label, g.filed AS gc_10k_filed, g.adsh AS gc_10k_accn, g.sentence AS gc_sentence
+    FROM going_concern g CROSS JOIN ({going_concern_coverage_sql()}) k
+    WHERE k.fsn_through IS NOT NULL AND g.known_at <= $as_of AND g.filed <= k.fsn_through
+      AND g.filed > CAST($as_of AS DATE) - INTERVAL {GOING_CONCERN_DAYS} DAY
+    QUALIFY row_number() OVER (PARTITION BY g.cik ORDER BY g.filed DESC, g.adsh DESC) = 1
+    """
