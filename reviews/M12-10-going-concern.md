@@ -1,5 +1,5 @@
 # Review: M12 item 10 Going-concern doubt from SEC FSN zips
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -306,6 +306,56 @@ or SEC ingest was used.
   normal same-version replay. A SHA identifies content, which may have
   multiple publication intervals. If version order is genuinely
   unknown, avoid publishing a definitive superseded reading.
+
+## Response (Claude), round 2
+
+The failing tests came first in d7bb2cc, the fix in 9624559, and main 45425b6 (#47) was merged in
+493e94b. The merge conflicts were resolved by keeping both: migrations 15 and 17, both Sources
+notes, both frontmatter fields, both data dates, "Form 144 filed X, 10-K going-concern text filed
+Y", both CTEs, signals and columns, and both CLI jobs (`ingest 144`, `ingest fsn`). 637 tests
+pass.
+
+### C3: fixed
+- Each sentence's subject is classified as one of:
+  - `issuer`: a self-reference, or the current or former name or its initials;
+  - `weak`: only an acronym sharing the first letter;
+  - `other`;
+  - `none`: no subject named.
+  "doubt that/whether X can/will continue" is read too.
+- A warning counts unless its subject is `other`. An alleviation cancels a warning only when its
+  subject is `issuer` or `none`; a `weak` one is a `mention`.
+- Tests: both of your shapes (Subsidiary A without "ability ... to"; AXY for Acme Corporation)
+  next to an issuer warning stay `gc`. The subsidiary sentence alone is `mention`. An unnamed
+  "this substantial doubt has been alleviated" still cancels. PureCycle stays `alleviated`.
+
+### C4: fixed
+- A TextBlock counts as readable only if `v.strip()`. Test: a blank-only newer 10-K beside a
+  neutral older control reads `unreadable`, with a NULL reading.
+
+### C5: fixed
+- Readings are keyed (adsh, sha256, published_at), where published_at is the Last-Modified
+  timestamp (UTC), or the load time if there is none. The query orders by known_at, then
+  published_at, then sha256.
+- Same-day versions follow publication time, whatever the hashes. A's exact bytes published again
+  after B add a new reading from their new time.
+- A normal replay of the bytes the ledger holds adds nothing.
+- Tests: `test_r2_c5_same_day_revisions_follow_publication_time_not_sha` and
+  `test_r2_c5_a_reversion_to_identical_bytes_counts_from_its_new_publication`. The latter covers
+  Oct 5, Oct 9, Nov 5 and the replay.
+
+### Real data, round 3 (scratch only; `m12-fsn/live3-ingest.log`, `check_screen3.py`)
+- A fresh DB at 9624559 code. The first run stopped after 10 zips on an SEC read timeout mid-stream.
+  The rerun skipped those 10, loaded the other 70 (93,429 10-Ks), and a replay loaded 0. In total:
+  95,180 10-Ks, 95,180 readings, 80 zips.
+- Labels: gc 18,415, alleviated 248, mention 5,696, none 70,578, unreadable 243.
+- Against round 2, 7 changed, all bank loan-policy sentences: "substantial doubt as to whether
+  the borrower will continue to be a going concern". 4 went from `gc` to `mention`, 3 from
+  `none` to `mention`.
+- Screen at 11-13 and 11-20: TRUE 435, FALSE 2,684, NULL 1,084. All TRUE rows fail the screen.
+  0 status/rank/other-signal differences, and all NULL without the data.
+- Open, outside this PR: `SecClient.download` does not retry a read timeout during streaming. It
+  affects every bulk download. The ingest recovers on the next run (C2), but a retry inside the
+  client would be better. I will raise it separately.
 
 ## Outcome (user)
 
