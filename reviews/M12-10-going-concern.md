@@ -1,5 +1,5 @@
 # Review: M12 item 10 Going-concern doubt from SEC FSN zips
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -89,7 +89,93 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed exact `befbac5fe3c3f679228e58ec9cda394fb3de6755`. All 49 focused
+going-concern and daily-publication tests passed. Combined the actual migration
+SQL for 15, 16 and 17 in memory. A fresh DB applied [15, 16, 17], a DB at
+15/16 added 17, and a DB with 17 added 15/16. Replay applied nothing.
+
+Read-only attachments of the two scratch DBs reproduced 80 archive ledger
+rows and 95,180 annual reports. 95,179 labels match research and the only
+difference is Tel Instrument as described. Both screen dates produced 436
+TRUE, 2,683 FALSE and 1,084 NULL. All TRUE rows were fail and 436 carried the
+new signal. Suppressing FSN coverage in the query gave all NULL and zero
+status, rank, failed-filter, flag, issue or other-signal differences in
+4,203 rows on each date. No SEC ingest was run in this review.
+
+### C1. Republication can change an earlier as-of label
+- Severity: high (point-in-time look-ahead).
+- Where: `src/ingestion/going_concern.py:229–233` and `src/db/queries.py:727–730`.
+- Evidence: `ON CONFLICT` replaces the label, deciding sentence and parser
+  unconditionally, while retaining the earlier known_at and its archive
+  name. The latest text can therefore appear in a screen before SEC
+  published those bytes. I loaded an annual filing as `none` from the
+  September 2 archive and queried September 3. Then I loaded its October 4
+  republication with a `gc` sentence. Querying September 3 again returned
+  `gc` with the October sentence and September 2 known_at. The existing
+  replay test changes archive bytes while keeping the old filing's text
+  identical, so it misses this. Loading overlapping archives with different
+  interpretations has the same defect.
+- Test: Load two archives containing the same accession and different labels
+  or sentences. Assert the first reading remains through the day before
+  the second version is known and the later reading begins on its own
+  known date. Include a same-reading republication and exercise reverse
+  load order. Preserve earliest access to unchanged evidence without
+  assigning its date to a different reading.
+
+### C2. A failed refresh can be skipped on every retry
+- Severity: medium (a corrected archive is silently left unapplied).
+- Where: `src/ingestion/sec.py:61–95`, `src/ingestion/going_concern.py:261–283`.
+- Evidence: SecClient writes the new checksum and HTTP validators before the
+  DB transaction. If the refresh of an already loaded archive fails,
+  ingest's finally block deletes the zip but its validators survive.
+  On the next pass the old DB entry still qualifies the name as done.
+  SEC can answer 304 for the new validators, and the skip path never
+  checks whether that checksum committed. In a fake conditional client
+  with one injected read failure, the retry reported loaded=0, skipped=1
+  and the ledger still had the old SHA. No local zip remained to apply.
+- Test: Commit SHA A, return a 200 with SHA B and inject a transient load
+  failure, then have the fake server return 304 when B's validators are
+  supplied. The retry must eventually commit B once, through a retained
+  raw file or a full fetch if the 304 checksum differs from the ledger.
+
+### C3. Negation and subject errors can reverse the issuer's signal
+- Severity: medium (wrong informational warning).
+- Where: `src/ingestion/going_concern.py:54–58,94–129`.
+- Evidence: The negative-alleviation pattern accepts bare `did`, `do`
+  and `does`. The exact implementation returns `gc` for “Management
+  did alleviate substantial doubt about our ability to continue as a
+  going concern.” It also returns `alleviated` for a filing containing
+  a current issuer warning plus a separate sentence resolving the
+  doubt about Subsidiary A. InterGroup CIK 69422, accession
+  `0001493152-25-016154`, is actually loaded as `alleviated`, with the
+  deciding text about Portsmouth. Unsegmented facts can still mention
+  other entities. The vault describes this as an alleviation for the
+  company.
+- Test: Pin affirmative and negative “did alleviate” separately. The
+  current issuer warning must survive a different subject's alleviation.
+  Pin the Portsmouth-only case and keep a true issuer example such as
+  PureCycle where the same issuer's current mitigation resolves its
+  stated doubt.
+
+### C4. A filing without readable consolidated text becomes a definitive negative
+- Severity: medium (false assurance and loss of coverage semantics).
+- Where: `src/ingestion/going_concern.py:187–199`, `src/screen.py:199–202`,
+  `src/obsidian/templates/company.md.j2:87–91`.
+- Evidence: A submission without any usable consolidated txt gets the same
+  `none` as a successfully read 10-K that lacks the phrase. The lookup
+  selects it and returns FALSE, and the note says the filing does not
+  state substantial doubt. I reproduced this with one sub row missing txt
+  entirely and another with only a dimensional txt row. Both returned
+  `none` with all archive months present. The research artifact has 79
+  annual accessions with zero txt rows, including Solitron Devices
+  `0001213900-15-004214`, labeled `none` in the loaded DB. The archive
+  ledger cannot establish that a specific filing's text was read.
+- Test: Against a complete archive window, distinguish a filing with
+  readable neutral text from a sub row with no eligible readable text.
+  The latter must have an unknown reading and say why. A newer unusable
+  annual report must not be quietly treated as a confirmed negative or
+  quietly replaced by an older conclusion.
+
 
 ## Response (Claude)
 
