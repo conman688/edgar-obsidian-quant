@@ -520,19 +520,26 @@ CREATE TABLE IF NOT EXISTS fsn_files (
     tenk           INTEGER   NOT NULL,      -- original 10-K / 10-KT submissions in the bytes loaded last
     loaded_at      TIMESTAMP NOT NULL
 );
--- One row per original 10-K / 10-KT. known_at = max(filed, the zip's known date), the earliest
--- over all zips that held it: never the filing date alone (the zip comes weeks later).
+-- One row per original 10-K / 10-KT seen in any zip.
 CREATE TABLE IF NOT EXISTS going_concern (
     adsh      VARCHAR PRIMARY KEY,
     cik       INTEGER NOT NULL,
     form      VARCHAR NOT NULL,             -- '10-K' | '10-KT'
     period    DATE,
-    filed     DATE    NOT NULL,
-    label     VARCHAR NOT NULL,             -- 'gc' | 'alleviated' | 'mention' | 'none'
+    filed     DATE    NOT NULL
+);
+-- One reading per 10-K per zip bytes: public from those bytes' date (max(filed, SEC Last-Modified)),
+-- never the filing date alone. At as_of the newest reading public by then counts, so a changed
+-- reading never inherits an earlier publication (review C1).
+CREATE TABLE IF NOT EXISTS going_concern_readings (
+    adsh      VARCHAR NOT NULL,
+    sha256    VARCHAR NOT NULL,             -- the zip bytes read
+    fsn_file  VARCHAR NOT NULL,
+    parser    INTEGER NOT NULL,
+    label     VARCHAR NOT NULL,             -- 'gc' | 'alleviated' | 'mention' | 'none' | 'unreadable'
     sentence  VARCHAR,                      -- the deciding sentence, at most 400 characters
-    fsn_file  VARCHAR NOT NULL,             -- the zip that gave known_at
     known_at  DATE    NOT NULL,
-    parser    INTEGER NOT NULL
+    PRIMARY KEY (adsh, sha256)
 );
 CREATE INDEX IF NOT EXISTS going_concern_cik ON going_concern (cik, filed);
 """),

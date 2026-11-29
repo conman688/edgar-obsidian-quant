@@ -718,14 +718,20 @@ def going_concern_coverage_sql() -> str:
 
 
 def going_concern_sql() -> str:
-    """Per company, the latest original 10-K / 10-KT filed in the GOING_CONCERN_DAYS to $as_of whose
-    row was public by as_of (known_at: the zip's publication, never the filing date), with its
-    label and deciding sentence. Only where coverage is complete (going_concern_coverage_sql).
-    Informational (M12 item 10)."""
+    """Per company, the latest original 10-K / 10-KT filed in the GOING_CONCERN_DAYS to $as_of
+    that has a reading public by as_of, and that reading: the newest one public by then (one per
+    zip bytes, current PARSER; review C1). Only where coverage is complete
+    (going_concern_coverage_sql). Informational (M12 item 10)."""
+    from src.ingestion.going_concern import PARSER
     return f"""
-    SELECT g.cik, g.label AS gc_label, g.filed AS gc_10k_filed, g.adsh AS gc_10k_accn, g.sentence AS gc_sentence
-    FROM going_concern g CROSS JOIN ({going_concern_coverage_sql()}) k
-    WHERE k.fsn_through IS NOT NULL AND g.known_at <= $as_of AND g.filed <= k.fsn_through
+    WITH r AS (
+        SELECT adsh, label, sentence FROM going_concern_readings
+        WHERE parser = {PARSER} AND known_at <= $as_of
+        QUALIFY row_number() OVER (PARTITION BY adsh ORDER BY known_at DESC, sha256 DESC) = 1
+    )
+    SELECT g.cik, r.label AS gc_label, g.filed AS gc_10k_filed, g.adsh AS gc_10k_accn, r.sentence AS gc_sentence
+    FROM going_concern g JOIN r USING (adsh) CROSS JOIN ({going_concern_coverage_sql()}) k
+    WHERE k.fsn_through IS NOT NULL AND g.filed <= k.fsn_through
       AND g.filed > CAST($as_of AS DATE) - INTERVAL {GOING_CONCERN_DAYS} DAY
     QUALIFY row_number() OVER (PARTITION BY g.cik ORDER BY g.filed DESC, g.adsh DESC) = 1
     """

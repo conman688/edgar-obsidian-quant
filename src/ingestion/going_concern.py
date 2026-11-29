@@ -11,13 +11,15 @@ from the consolidated entity's facts (no dimensions, no co-registrant):
 - `gc`: a sentence says substantial doubt about continuing as a going concern exists;
 - `alleviated`: a sentence says such doubt was alleviated or no longer exists (this wins);
 - `mention`: going-concern doubt is discussed but not stated (e.g. "evaluates whether");
-- `none`: no such sentence.
+- `none`: no such sentence, in a filing with readable consolidated text blocks;
+- `unreadable`: no consolidated text block at all, so nothing can be said (review C4).
 Only 22% of going-concern 10-Ks use the standard tag, so every text fact is read, not the tag.
 
 Known-at (review rule: never the filing date): a zip's rows are public from SEC's Last-Modified
 for those bytes (its UTC date), or the load day when there is none. A rebuilt zip has a later
-Last-Modified than its first publication, which is conservative. A 10-K keeps the earliest date
-any loaded zip gave it, and is never known before it was filed. `fsn_files` is the ledger, with
+Last-Modified than its first publication, which is conservative. Each zip's bytes give each 10-K
+its own reading (`going_concern_readings`), never known before the filing; at as_of the newest
+reading public by then counts, so a changed reading starts only from its own bytes (review C1). `fsn_files` is the ledger, with
 the filing dates each zip covers (from its name), so the screen can tell a gap from a "no".
 """
 from __future__ import annotations
@@ -55,7 +57,8 @@ _NOT_ALLEV = re.compile(
     r"\b(?:cannot|can ?not|could not|unable to) conclude[^.;]{0,120}alleviated"
     r"|\bnot (?:been |be |yet been )?alleviated"
     r"|\bnot (?:to be |be |been )?(?:sufficient|adequate|enough) to (?:alleviate|overcome|mitigate)"
-    r"|\b(?:did|do|does|cannot|can ?not|could not|will not) (?:not )?(?:fully )?(?:alleviate|overcome|mitigate)", re.I)
+    r"|\b(?:(?:did|do|does|will|would|could|can) not|cannot|can['’]?t|could ?n['’]?t|did ?n['’]?t|does ?n['’]?t"
+    r"|do ?n['’]?t|won['’]?t) (?:fully |sufficiently )?(?:alleviate|overcome|mitigate)", re.I)
 _ALLEV = re.compile(r"alleviat|\bmitigat|\bovercome|\bno longer\b|\bresolved\b|\bdispel", re.I)
 _VERB = re.compile(
     r"\b(?:rais(?:e|es|ed|ing)|creat(?:e|es|ed)|indicat(?:e|es|ed)|casts?|gives? rise to|leads? to|results? in)\b"
@@ -72,8 +75,52 @@ _EXPLICIT = re.compile(
     r"|\b(?:has|have|had) been (?:sufficiently |fully |effectively )?alleviated"
     r"|\b(?:is|are|was|were) (?:sufficiently |fully |effectively )?alleviated"
     r"|\balleviated (?:the|such|this|that|any) substantial doubt"
-    r"|\bplans? (?:have |has )?(?:sufficiently |fully |effectively )?alleviated", re.I)
+    r"|\bplans? (?:have |has )?(?:sufficiently |fully |effectively )?alleviated"
+    r"|\bdid (?:fully |sufficiently |effectively )?alleviate\b", re.I)
 _SPACE = re.compile(r"\s+")
+# Whose ability to continue (review C3): "the Company's", "our", "PCTs", or another entity's
+# ("Portsmouths", a tenant). FSN text drops apostrophes, so "Companys" is a possessive too.
+_ABILITY_OF = re.compile(r"\bability of (?:the |our |its )?([A-Za-z][\w&\-]*) to\b", re.I)
+_ABILITY = re.compile(r"\b([A-Za-z][\w&\-]*)['’]?s?\s+ability\b", re.I)
+_SELF = {"company", "companys", "companies", "our", "its", "their", "we", "us", "group", "groups", "partnership",
+         "partnerships", "trust", "trusts", "registrant", "registrants", "corporation", "corporations", "fund",
+         "funds", "bank", "banks", "firm", "firms", "entity", "entitys", "business", "issuer", "issuers", "combined",
+         "consolidated", "the", "his", "her", "management", "managements", "this", "such", "continuing"}
+_NAME_STOP = {"inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited", "llc", "plc", "the",
+              "holdings", "holding", "group", "and", "of", "sa", "nv", "lp", "l", "p", "new", "de"}
+
+
+def _name_words(name: str) -> list[str]:
+    words = []
+    for w in re.findall(r"[A-Za-z]+", name or ""):
+        parts = re.findall(r"[A-Z][a-z]+|[A-Z]+(?![a-z])|[a-z]+", w) if not w.isupper() else [w]
+        words += [x.lower() for x in parts]
+    return [w for w in words if w not in _NAME_STOP]
+
+
+def _about_issuer(s: str, name: str | None) -> bool:
+    """False only when the sentence clearly names another entity's ability to continue."""
+    m = _ABILITY_OF.search(s) or _ABILITY.search(s)
+    if not m or not name:
+        return True
+    w = m[1].lower()
+    cands = {w, w[:-1] if w.endswith("s") else w}
+    if cands & _SELF:
+        return True
+    words = _name_words(name)
+    # SEC writes names in capitals, so "PCT" (PureCycle Technologies) cannot be rebuilt from
+    # them: a short acronym sharing the name's first letter is taken as the issuer.
+    if re.fullmatch(r"[A-Z]{2,5}s?", m[1]) and words and m[1][0].lower() == words[0][0]:
+        return True
+    full = [x.lower() for x in re.findall(r"[A-Za-z]+", name)]
+    initials = {"".join(x[0] for x in words), "".join(x[0] for x in full if x not in {"the", "and", "of"})}
+    for c in cands:
+        if len(c) >= 2 and c in initials:
+            return True
+        for t in words + full:
+            if c == t or (len(c) >= 3 and t.startswith(c)) or (len(t) >= 4 and c.startswith(t)):
+                return True
+    return False
 
 
 def _sentences(v: str) -> list[str]:
@@ -91,9 +138,11 @@ def _sentences(v: str) -> list[str]:
     return out
 
 
-def _sentence_label(s: str) -> str | None:
+def _sentence_label(s: str, name: str | None = None) -> str | None:
     if not _GC.search(s):
         return None
+    if not _about_issuer(s, name):
+        return "mention"
     m = _VERB.search(s)
     if m and (_FRAME.search(s[:m.start()]) or re.search(r"\bexists? when\b", s, re.I)):
         return "mention"
@@ -112,13 +161,13 @@ def _sentence_label(s: str) -> str | None:
     return "mention" if _ALLEV.search(s) else None
 
 
-def classify(values: list[str]) -> tuple[str, str | None]:
+def classify(values: list[str], name: str | None = None) -> tuple[str, str | None]:
     """One filing's text facts -> (label, the deciding sentence). Alleviated wins over gc, gc over
     mention: a note can say the doubt was raised and then that management's plans alleviated it."""
     found: dict[str, str] = {}
     for v in values:
         for s in _sentences(v):
-            lab = _sentence_label(s)
+            lab = _sentence_label(s, name)
             if lab == "gc" and _EXPLICIT.search(s) and not _NOT_ALLEV.search(s) and not _FRAME.search(s):
                 lab = "alleviated"
             if lab and lab not in found:
@@ -186,25 +235,31 @@ def read_zip(path: Path) -> list[dict]:
             if filed is None:
                 continue
             subs[row[ix["adsh"]]] = {"adsh": row[ix["adsh"]], "cik": int(row[ix["cik"]]), "form": row[ix["form"]],
-                                     "period": _ymd(row[ix["period"]]), "filed": filed}
+                                     "period": _ymd(row[ix["period"]]), "filed": filed, "name": row[ix["name"]]}
         texts: dict[str, list[str]] = {}
+        readable: set[str] = set()          # a consolidated text block was read (review C4)
         for ix, row in _rows(zf, "txt.tsv"):
             a = row[ix["adsh"]]
             if a not in subs or row[ix["dimn"]] not in ("0", "") or row[ix["coreg"]]:
                 continue
             v = row[ix["value"]] if len(row) > ix["value"] else ""
+            if v and row[ix["tag"]].lower().endswith("textblock"):
+                readable.add(a)
             if _SD.search(v):
                 texts.setdefault(a, []).append(v)
     for a, s in subs.items():
-        s["label"], s["sentence"] = classify(texts.get(a, []))
+        s["label"], s["sentence"] = classify(texts.get(a, []), s["name"])
+        if s["label"] == "none" and a not in readable:
+            s["label"] = "unreadable"
     return list(subs.values())
 
 
 def load_zip(con: duckdb.DuckDBPyConnection, path: Path, name: str, sha: str,
              last_modified: datetime | None, today: date | None = None) -> int:
     """Load one zip. Returns the 10-Ks new to the table. The same bytes again (same sha256 and
-    PARSER) load nothing; new bytes of a loaded zip add new 10-Ks, and keep each known 10-K's
-    earliest known date. One transaction: a failed load leaves no partial rows."""
+    PARSER) load nothing. New bytes of a loaded zip add a reading per 10-K dated by those bytes;
+    the screen reads, per 10-K, the newest reading public by as_of. One transaction: a failed load
+    leaves no partial rows."""
     today = today or date.today()
     if con.execute("SELECT 1 FROM fsn_files WHERE name = ? AND sha256 = ? AND parser = ?",
                    [name, sha, PARSER]).fetchall():
@@ -223,15 +278,18 @@ def load_zip(con: duckdb.DuckDBPyConnection, path: Path, name: str, sha: str,
     try:
         con.register("gc_new", tbl)
         before = con.execute("SELECT count(*) FROM going_concern").fetchall()[0][0]
-        con.execute("""
-            INSERT INTO going_concern
-            SELECT adsh, cik, form, period, filed, label, sentence, ?, greatest(filed, ?::DATE), ? FROM gc_new
-            ON CONFLICT (adsh) DO UPDATE SET
-                label = excluded.label, sentence = excluded.sentence, parser = excluded.parser,
-                fsn_file = CASE WHEN excluded.known_at < going_concern.known_at THEN excluded.fsn_file
-                                ELSE going_concern.fsn_file END,
-                known_at = least(going_concern.known_at, excluded.known_at)""", [name, known, PARSER])
+        con.execute("""INSERT INTO going_concern SELECT adsh, cik, form, period, filed FROM gc_new
+                       ON CONFLICT (adsh) DO NOTHING""")
         n = con.execute("SELECT count(*) FROM going_concern").fetchall()[0][0] - before
+        # One reading per 10-K and per zip bytes, public from those bytes' date (review C1): a later
+        # republication with a different reading never inherits an earlier date. The same bytes
+        # read by a new PARSER replace their own reading, keeping its date.
+        con.execute("""
+            INSERT INTO going_concern_readings
+            SELECT adsh, ?, ?, ?, label, sentence, greatest(filed, ?::DATE) FROM gc_new
+            ON CONFLICT (adsh, sha256) DO UPDATE SET
+                label = excluded.label, sentence = excluded.sentence, parser = excluded.parser""",
+                    [sha, name, PARSER, known])
         con.unregister("gc_new")
         con.execute("""
             INSERT INTO fsn_files VALUES (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
@@ -271,16 +329,25 @@ def ingest(con: duckdb.DuckDBPyConnection, client, raw_dir: Path, limit: int | N
         dest = raw_dir / f"{name}.zip"
         meta = client.download(url, dest, force=name not in done)
         if not meta.get("changed", True):
-            s.skipped += 1
-            continue
+            have = con.execute("SELECT sha256 FROM fsn_files WHERE name = ?", [name]).fetchall()
+            if have and have[0][0] == meta.get("sha256"):
+                s.skipped += 1
+                continue
+            # A 304 for bytes never committed (a run died after the download; review C2).
+            meta = client.download(url, dest, force=True)
         lm = email.utils.parsedate_to_datetime(meta["last_modified"]) if meta.get("last_modified") else None
         same = con.execute("SELECT 1 FROM fsn_files WHERE name = ? AND sha256 = ? AND parser = ?",
                            [name, meta["sha256"], PARSER]).fetchall() != []
         try:
             n = load_zip(con, Path(meta["path"]), name, meta["sha256"], lm)
-        finally:
-            if not keep_raw:
-                Path(meta["path"]).unlink(missing_ok=True)
+        except BaseException:
+            # The validators describe bytes that never loaded: drop them, so the retry fetches
+            # in full instead of trusting a 304 (review C2).
+            dest.with_name(dest.name + ".meta.json").unlink(missing_ok=True)
+            Path(meta["path"]).unlink(missing_ok=True)
+            raise
+        if not keep_raw:
+            Path(meta["path"]).unlink(missing_ok=True)
         if same:
             s.skipped += 1
             continue

@@ -198,7 +198,7 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
            CASE WHEN cov.has_13g THEN st.max_pct_13g END AS max_pct_13g,
            -- Going-concern doubt in the latest 10-K (M12 item 10): NULL without full coverage of the
            -- window or without a 10-K in it, so a gap never reads as "no doubt".
-           CASE WHEN gcv.gc_label IS NOT NULL THEN gcv.gc_label = 'gc' END AS going_concern,
+           CASE WHEN gcv.gc_label IS NOT NULL AND gcv.gc_label <> 'unreadable' THEN gcv.gc_label = 'gc' END AS going_concern,
            gcv.gc_label, gcv.gc_10k_filed, gcv.gc_10k_accn, gcv.gc_sentence, gck.fsn_through
     FROM x r LEFT JOIN fl ON fl.issuer_cik = r.cik
     LEFT JOIN ev ON ev.cik = r.cik
