@@ -98,6 +98,10 @@ def load(con, docs: dict, fail=frozenset(), quarters=("2024q2", "2024q3")):
 def con():
     c = connect(":memory:")
     add_company(c, CIK, "ACME", cheap_company())             # 1,000,000 shares, close 12
+    # Closes inside the 30 days before the June and July fixture notices (review C4 compares
+    # each notice's value with units x close); add_company has 2024-01-02, 08-15 and 08-30.
+    c.executemany("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, 'ACME', ?, 12.0, 't')",
+                  [(CIK, date(2024, 6, 3)), (CIK, date(2024, 7, 8))])
     return c
 
 
@@ -186,8 +190,8 @@ def test_only_notices_naming_a_priced_company_are_fetched(con):
 def notices():
     return dict([notice(N1, date(2024, 8, 20), "120000"),                                # in window
                  notice(N2, date(2024, 7, 10), "50000", seller=SELLER2, plans=("01/15/2024",)),
-                 notice(N3, date(2024, 6, 5), "999"),                                    # 90 days before: out
-                 notice(N4, date(2024, 9, 4), "777")])                                   # after as_of
+                 notice(N3, date(2024, 6, 5), "999", units=100),                         # 90 days before: out
+                 notice(N4, date(2024, 9, 4), "777", units=100)])                        # after as_of
 
 
 def test_notices_filed_in_the_90_days_to_as_of_are_summed(con):
@@ -307,7 +311,9 @@ def test_company_note_dashboard_and_source_note_show_form144(con, tmp_path):
     note = (vault / "Companies" / "ACME.md").read_text()
     assert dict(split_note(note)[0])["form144_90d_usd"] == 170_000
     assert ("Form 144 notices of proposed sales filed in the 90 days to 2024-09-03: 2 sellers, $170k "
-            "($50k under 10b5-1 plans). Not on Form 4 yet and outside a plan: $120k.") in note
+            "($50k under 10b5-1 plans). Not on Form 4 yet and outside a plan: 1 notice, $120k.") in note
+    assert dict(split_note(note)[0])["form144_unchecked_90d"] == 0
+    assert "Left out of the amounts" not in note
     assert "Form 144 filed 2024-08-30" in (vault / "Dashboard.md").read_text()
     source = (vault / "Sources" / "SEC Form 144 notices.md").read_text()
     assert "2023-05-01" in source and "ingest 144" in source
@@ -478,3 +484,70 @@ def test_the_largest_storable_value_rounds_to_cents_and_loads(con):
     s, _ = load(con, docs)
     assert (s.done, s.failed) == (2, 0)
     assert str(stored(con, N2)["market_value"]) == "9999999999999999.99"
+
+
+# --- review C4 (Codex, round 3): a value far from units x close --------------------------
+# Real data: TENB 0001974078-26-000416 states $4.1B for 12,000 units (close $40.76). Of 100,760
+# notices with units and a prior close, 89 state more than 10x units x close and hold 17.5% of
+# all notice dollars. The stored SEC amount is kept; the screen leaves it out of every sum and
+# counts it, and the notice still counts as activity (sellers, pending).
+
+BIG = "4100000000"                               # 12,000 units at $341,667 against a $12 close
+
+
+def test_a_value_far_from_units_times_close_is_left_out_of_every_sum(con):
+    load(con, dict([notice(N1, date(2024, 8, 30), "120000"),                            # normal peer
+                    notice(N2, date(2024, 8, 30), BIG, seller=SELLER2, units=12_000),   # pending
+                    notice(N3, date(2024, 8, 21), BIG, seller=503, units=12_000, plans=("01/15/2024",)),
+                    notice(N4, date(2024, 8, 29), "1", seller=504)]))                  # 0.00001x
+    assert str(stored(con, N2)["market_value"]) == "4100000000.00"                     # SEC amount kept
+    r = screen_rows(con)["ACME"]
+    assert r["form144_90d_usd"] == 120_000
+    assert r["form144_planned_90d_usd"] is None
+    assert r["form144_pending_usd"] == 120_000
+    assert (r["form144_unchecked_90d"], r["form144_unchecked_usd"]) == (3, 2 * 4_100_000_000 + 1)
+    assert r["form144_sellers_90d"] == 4 and r["form144_pending_notices"] == 3   # N1, N2, N4
+    assert "form144_pending" in r["signals"]
+
+
+def test_a_suspect_pending_notice_alone_still_signals_without_an_amount(con):
+    load(con, dict([notice(N2, date(2024, 8, 30), BIG, seller=SELLER2, units=12_000)]))
+    r = screen_rows(con)["ACME"]
+    assert (r["form144_90d_usd"], r["form144_pending_usd"], r["form144_pending_notices"]) == (0, 0, 1)
+    assert r["form144_unchecked_90d"] == 1
+    assert "form144_pending" in r["signals"]
+
+
+def test_a_value_without_a_close_in_the_30_days_to_filing_is_unchecked(con):
+    """No comparable price: the newest close before 2024-08-14 is 2024-07-08, 37 days earlier;
+    the 2024-08-15 close comes after the filing, so it is never used."""
+    load(con, dict([notice(N1, date(2024, 8, 14), "120000", plans=("01/15/2024",))]))
+    r = screen_rows(con)["ACME"]
+    assert (r["form144_90d_usd"], r["form144_planned_90d_usd"], r["form144_unchecked_90d"]) == (0, None, 1)
+
+
+def test_a_value_within_ten_times_units_at_close_counts(con):
+    load(con, dict([notice(N1, date(2024, 8, 30), "1199999", seller=SELLER),            # 9.99999x
+                    notice(N2, date(2024, 8, 30), "12001", seller=SELLER2)]))           # 0.100008x
+    r = screen_rows(con)["ACME"]
+    assert (r["form144_90d_usd"], r["form144_unchecked_90d"]) == (1_199_999 + 12_001, 0)
+
+
+def test_no_form144_data_leaves_the_check_columns_unknown(con):
+    r = screen_rows(con)["ACME"]
+    assert (r["form144_unchecked_90d"], r["form144_unchecked_usd"], r["form144_pending_notices"]) == (None, None, None)
+
+
+def test_the_note_names_left_out_notices_and_frontmatter_has_no_total(con, tmp_path):
+    add_buy(con, CIK, "b1")
+    load(con, dict([notice(N1, date(2024, 8, 30), "120000"),
+                    notice(N2, date(2024, 8, 30), BIG, seller=SELLER2, units=12_000)]))
+    sync_vault(con, tmp_path / "vault", AS_OF)
+    note = (tmp_path / "vault" / "Companies" / "ACME.md").read_text()
+    fm = dict(split_note(note)[0])
+    assert (fm["form144_90d_usd"], fm["form144_unchecked_90d"]) == (None, 1)
+    assert ("Form 144 notices of proposed sales filed in the 90 days to 2024-09-03: 2 sellers, $120k. "
+            "Not on Form 4 yet and outside a plan: 2 notices, $120k.") in note
+    assert ("Left out of the amounts, so they are incomplete: 1 notice stating $4.10B in all, more than "
+            "10 times (or under a tenth of) its units at the last close in the 30 days to its filing, "
+            "or with no such close.") in note
