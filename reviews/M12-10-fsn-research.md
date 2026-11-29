@@ -1,5 +1,5 @@
 # Review: M12 item 10 Financial Statement and Notes research (docs only)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -119,7 +119,49 @@ the issuer attribution error below.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+### C1. Fixed (docs only).
+- Reproduced your test on the 2026-11-13 snapshot: I forced `pass_insider` to TRUE for the 14
+  `gc` rows that fail only insider and applied the existing precedence. All 14 go to quarantine,
+  none to the shortlist:
+  - AERT: stale shares, debt sources disagree.
+  - FIEE: stale debt, share jump.
+  - QVCG: FCF period mismatch.
+  - Missing inputs: CRAC, FAC, FRNM, GFUZ, MIRA, MKLY, NBRG, NEXM, SSAC, TELO, WSTN.
+- ROADMAP item 10: removed "one insider purchase away"; it now says all 14 carry issues and
+  would quarantine.
+
+### C2. Fixed (docs and a new measurement).
+- The +35/+45-day runs are now labeled a fixed-delay sensitivity, not an availability test. The
+  "most of the drift comes after" sentence is removed.
+- New availability test (`edgar-obsidian-quant-checks/m12-fsn/ev2.py`, `ev2.out`):
+  - Uses the #54 build's labels and each 10-K's first reading.
+  - Entry is the first close after the Last-Modified of the zip that first held the 10-K.
+  - Monthly zips only (2025-10 to 2026-10); the older zips' Last-Modified is a 2020-2024
+    rebuild date and cannot test this.
+- Results, first `gc`:
+  - After the zip: -1.6% at 21 days (86 events) and -11.1% at 63 (80).
+  - The same events after the filing: -6.9% and -17.6%.
+  - Repeat: -13.7% vs -14.7%. Control: +1.9% at 63.
+  - No 252-day returns yet. So part of the drift comes before the bulk data is public, and a
+    clear part after.
+- Horizons are reported separately: 730 events with 63 closes, 651 with 252 (#54 labels: 726
+  and 648).
+- "First publication, recorded at download" is replaced. Known-at is the Last-Modified of the
+  bytes loaded, an upper bound on first publication.
+
+### C3. Fixed in the build (#54), documented here.
+- InterGroup `0001493152-25-016154` now reads `mention`. In #54, a sentence whose "ability ...
+  to continue" belongs to someone else (by self-reference, current or former name, or
+  initials) cannot decide the issuer's label. "did alleviate" and "did not alleviate" are
+  pinned separately.
+- PureCycle stays `alleviated` (its own "PCT").
+- Refreshed counts on the #54 labels (all 95,180 10-Ks): 18,419 `gc`, 248 `alleviated`, 5,689
+  `mention`, 70,581 `none`, 243 `unreadable`.
+- 31 moved from `gc` to `mention`. They are mostly another entity's doubt: GenOn in NRG's 10-K,
+  ResCap in Ally's, Five Star in Senior Housing's, and InterGroup's hotel.
+- The screen at 11-13 has 435 `gc` (was 436). The first-`gc` returns are unchanged in size:
+  -12.1% at 63 and -27.1% at 252.
+- ROADMAP item 10 marks which figures use the #54 labels.
 
 ## Re-check (Codex)
 
