@@ -570,3 +570,56 @@ def test_c3_a_parents_filing_about_a_subsidiary_is_not_its_doubt():
     s = "As a result of these factors, there is substantial doubt about GenOn's ability to continue as a going concern."
     assert gc.classify([s], name="NRG ENERGY, INC.")[0] == "mention"
     assert gc.classify([s], name="GENON ENERGY, INC.")[0] == "gc"
+
+
+# --- review round 2 (Codex re-check) ------------------------------------------------
+
+@pytest.mark.parametrize("other", [
+    "Substantial doubt that Subsidiary A can continue as a going concern has been alleviated.",
+    "Substantial doubt about AXY's ability to continue as a going concern has been alleviated.",
+])
+def test_r2_c3_an_uncertain_or_other_subject_cannot_cancel_the_issuers_warning(other):
+    assert gc.classify([IG_WARN, other], name="ACME CORPORATION") == ("gc", IG_WARN)
+
+
+def test_r2_c3_a_named_subsidiary_without_ability_to_is_not_the_issuer():
+    s = "Substantial doubt that Subsidiary A can continue as a going concern has been alleviated."
+    assert gc.classify([s], name="ACME CORPORATION")[0] == "mention"
+
+
+def test_r2_c3_an_unnamed_alleviation_still_cancels():
+    s = ("After considering managements plans, management believes this substantial doubt has been alleviated and "
+         "it has sufficient liquidity to continue as a going concern for the next twelve months.")
+    assert gc.classify([IG_WARN, s], name="ACME CORPORATION")[0] == "alleviated"
+
+
+def test_r2_c4_a_blank_only_text_block_is_unreadable(con, tmp_path):
+    load_window(con, tmp_path, [neutral("a0", "2023-09-01"), tenk("a1", "2024-07-15", "   ")])
+    r = row(con)
+    assert (r["going_concern"], r["gc_label"], r["gc_10k_accn"]) == (None, "unreadable", "a1")
+
+
+def test_r2_c5_same_day_revisions_follow_publication_time_not_sha(con, tmp_path):
+    load_window(con, tmp_path, [neutral("a0", "2023-09-01")])
+    # Two versions of the August zip on Oct 4; the SHAs sort opposite to their times.
+    gc.load_zip(con, make_zip(tmp_path / "va.zip", [neutral("a1", "2024-08-20")]), "2024_08_notes", "zzzz",
+                lm("2024-10-04", 9))
+    gc.load_zip(con, make_zip(tmp_path / "vb.zip", [tenk("a1", "2024-08-20", GC_TEXT)]), "2024_08_notes", "aaaa",
+                lm("2024-10-04", 17))
+    assert row(con, date(2024, 10, 5))["going_concern"] is True
+
+
+def test_r2_c5_a_reversion_to_identical_bytes_counts_from_its_new_publication(con, tmp_path):
+    load_window(con, tmp_path, [neutral("a0", "2023-09-01")])
+    za = make_zip(tmp_path / "va.zip", [neutral("a1", "2024-08-20")])
+    gc.load_zip(con, za, "2024_08_notes", "sha-a", lm("2024-10-04"))
+    gc.load_zip(con, make_zip(tmp_path / "vb.zip", [tenk("a1", "2024-08-20", GC_TEXT)]), "2024_08_notes", "sha-b",
+                lm("2024-10-08"))
+    gc.load_zip(con, za, "2024_08_notes", "sha-a", lm("2024-11-04"))       # A's exact bytes again
+    assert row(con, date(2024, 10, 5))["going_concern"] is False
+    assert row(con, date(2024, 10, 9))["going_concern"] is True
+    assert row(con, date(2024, 11, 5))["going_concern"] is False
+    # A normal replay of the same publication adds nothing.
+    n = con.sql("SELECT count(*) FROM going_concern_readings").fetchall()[0][0]
+    assert gc.load_zip(con, za, "2024_08_notes", "sha-a", lm("2024-11-04")) == 0
+    assert con.sql("SELECT count(*) FROM going_concern_readings").fetchall()[0][0] == n
