@@ -30,6 +30,7 @@ TXT_COLS = ("adsh tag version ddate qtrs iprx lang dcml durp datp dimh dimn core
 
 GC_TEXT = ("NOTE 2 GOING CONCERN The Company has incurred recurring losses. These factors raise substantial "
            "doubt about the Company's ability to continue as a going concern. Management plans to raise capital.")
+NEUTRAL = "Revenue is recognized when control of the goods transfers to the customer."
 BOILER = ("Going Concern Management evaluates whether conditions and events raise substantial doubt about the "
           "Company's ability to continue as a going concern within one year after the date the financial "
           "statements are issued.")
@@ -175,28 +176,36 @@ def test_zip_links_from_the_sec_page():
 
 # --- load --------------------------------------------------------------------------
 
+READ = """SELECT g.adsh, g.cik, g.form, g.filed, r.label, r.known_at, r.fsn_file
+            FROM going_concern g JOIN going_concern_readings r USING (adsh) ORDER BY g.adsh, r.known_at"""
+
+
 def test_loads_one_row_per_10k_with_label_sentence_and_known_at(con, tmp_path):
     path = make_zip(tmp_path / "z.zip", [
         tenk("a1", "2024-08-05", GC_TEXT), tenk("a2", "2024-08-06", BOILER, cik=2),
-        tenk("a3", "2024-08-07", None, form="10-KT", cik=3),
+        tenk("a3", "2024-08-07", NEUTRAL, form="10-KT", cik=3, tag="RevenueRecognitionPolicyTextBlock"),
         tenk("q1", "2024-08-08", GC_TEXT, form="10-Q", cik=4),       # not an annual report
         tenk("k1", "2024-08-09", GC_TEXT, form="10-K/A", cik=5)])    # amendments are not read
     assert gc.load_zip(con, path, "2024_08_notes", "sha1", lm("2024-09-04")) == 3
-    rows = con.sql("SELECT adsh, cik, form, filed, label, known_at, fsn_file FROM going_concern ORDER BY adsh").fetchall()
+    rows = con.sql(READ).fetchall()
     assert rows == [("a1", CIK, "10-K", date(2024, 8, 5), "gc", date(2024, 9, 4), "2024_08_notes"),
                     ("a2", 2, "10-K", date(2024, 8, 6), "mention", date(2024, 9, 4), "2024_08_notes"),
                     ("a3", 3, "10-KT", date(2024, 8, 7), "none", date(2024, 9, 4), "2024_08_notes")]
-    assert con.sql("SELECT sentence FROM going_concern WHERE adsh = 'a1'").fetchall()[0][0] == (
+    assert con.sql("SELECT sentence FROM going_concern_readings WHERE adsh = 'a1'").fetchall()[0][0] == (
         "These factors raise substantial doubt about the Company's ability to continue as a going concern.")
     assert con.sql("SELECT name, filed_from, filed_through, sha256, known_date, tenk FROM fsn_files").fetchall() == [
         ("2024_08_notes", date(2024, 8, 1), date(2024, 8, 31), "sha1", date(2024, 9, 4), 3)]
 
 
 def test_only_the_consolidated_entity_without_dimensions_counts(con, tmp_path):
+    # Review C4: no readable consolidated text block is no reading, not a "no doubt".
     path = make_zip(tmp_path / "z.zip", [tenk("a1", "2024-08-05", GC_TEXT, dimn="1"),
-                                         tenk("a2", "2024-08-05", GC_TEXT, cik=2, coreg="SubsidiaryMember")])
+                                         tenk("a2", "2024-08-05", GC_TEXT, cik=2, coreg="SubsidiaryMember"),
+                                         tenk("a3", "2024-08-05", None, cik=3),
+                                         tenk("a4", "2024-08-05", NEUTRAL, cik=4, tag="RevenueRecognitionPolicyTextBlock")])
     gc.load_zip(con, path, "2024_08_notes", "sha1", lm("2024-09-04"))
-    assert con.sql("SELECT label FROM going_concern ORDER BY adsh").fetchall() == [("none",), ("none",)]
+    assert con.sql("SELECT adsh, label FROM going_concern_readings ORDER BY adsh").fetchall() == [
+        ("a1", "unreadable"), ("a2", "unreadable"), ("a3", "unreadable"), ("a4", "none")]
 
 
 def test_replay_inserts_nothing_and_a_republished_file_keeps_the_first_known_date(con, tmp_path):
@@ -206,7 +215,7 @@ def test_replay_inserts_nothing_and_a_republished_file_keeps_the_first_known_dat
     # SEC rebuilds the zip later: same 10-K, new bytes. It was public from the first date.
     path2 = make_zip(tmp_path / "z2.zip", [tenk("a1", "2024-08-05", GC_TEXT), tenk("a2", "2024-08-20", None, cik=2)])
     assert gc.load_zip(con, path2, "2024_08_notes", "sha2", lm("2025-03-01")) == 1
-    assert con.sql("SELECT adsh, known_at FROM going_concern ORDER BY adsh").fetchall() == [
+    assert con.sql("SELECT adsh, min(known_at) FROM going_concern_readings GROUP BY 1 ORDER BY 1").fetchall() == [
         ("a1", date(2024, 9, 4)), ("a2", date(2025, 3, 1))]
     assert con.sql("SELECT sha256, known_date FROM fsn_files").fetchall() == [("sha2", date(2024, 9, 4))]
 
@@ -214,13 +223,13 @@ def test_replay_inserts_nothing_and_a_republished_file_keeps_the_first_known_dat
 def test_without_last_modified_the_load_day_dates_the_file(con, tmp_path):
     path = make_zip(tmp_path / "z.zip", [tenk("a1", "2024-08-05", GC_TEXT)])
     gc.load_zip(con, path, "2024_08_notes", "sha1", None, today=date(2026, 11, 28))
-    assert con.sql("SELECT known_at FROM going_concern").fetchall()[0][0] == date(2026, 11, 28)
+    assert con.sql("SELECT known_at FROM going_concern_readings").fetchall()[0][0] == date(2026, 11, 28)
 
 
 def test_known_at_is_never_before_the_filing(con, tmp_path):
     path = make_zip(tmp_path / "z.zip", [tenk("a1", "2024-08-30", GC_TEXT)])
     gc.load_zip(con, path, "2024_08_notes", "sha1", lm("2024-08-20"))
-    assert con.sql("SELECT known_at FROM going_concern").fetchall()[0][0] == date(2024, 8, 30)
+    assert con.sql("SELECT known_at FROM going_concern_readings").fetchall()[0][0] == date(2024, 8, 30)
 
 
 # --- ingest: listing, conditional GET, raw file removed ----------------------------------
@@ -372,3 +381,138 @@ def test_cli_ingest_fsn_is_manual_and_passes_its_options(monkeypatch, tmp_path):
     cli.ingest_fsn(None, args)
     assert seen == {"client": "client", "raw": tmp_path / "raw" / "fsn", "limit": 3, "keep_raw": True}
     assert cli.ingest_fsn not in cli.INGEST_JOBS["all"]
+
+
+# --- review round 1 (Codex, reviews/M12-10-going-concern.md) ---------------------------
+
+def neutral(adsh, filed, cik=CIK):
+    return tenk(adsh, filed, NEUTRAL, cik=cik, tag="RevenueRecognitionPolicyTextBlock")
+
+
+def republish(con, tmp_path, subs, sha, day, name="2024_08_notes"):
+    return gc.load_zip(con, make_zip(tmp_path / f"{sha}.zip", subs), name, sha, lm(day))
+
+
+def test_c1_a_changed_reading_counts_only_from_its_own_publication(con, tmp_path):
+    load_window(con, tmp_path, [neutral("a1", "2024-08-20")])            # August zip public 2024-09-02
+    republish(con, tmp_path, [tenk("a1", "2024-08-20", GC_TEXT)], "sha-b", "2024-10-04")
+    assert (row(con)["going_concern"], row(con)["gc_label"]) == (False, "none")
+    assert row(con, date(2024, 10, 3))["going_concern"] is False
+    assert row(con, date(2024, 10, 4))["going_concern"] is True
+    republish(con, tmp_path, [neutral("a1", "2024-08-20")], "sha-c", "2024-11-05")   # reverted
+    assert row(con, date(2024, 10, 20))["going_concern"] is True
+    assert row(con, date(2024, 11, 5))["going_concern"] is False
+
+
+def test_c1_reverse_load_order_gives_the_same_readings(con, tmp_path):
+    republish(con, tmp_path, [tenk("a1", "2024-08-20", GC_TEXT)], "sha-b", "2024-10-04")
+    load_window(con, tmp_path, [neutral("a1", "2024-08-20")])
+    assert row(con)["going_concern"] is False
+    assert row(con, date(2024, 10, 4))["going_concern"] is True
+
+
+def test_c1_a_same_reading_republished_keeps_its_first_date(con, tmp_path):
+    load_window(con, tmp_path, [tenk("a1", "2024-08-20", GC_TEXT)])
+    republish(con, tmp_path, [tenk("a1", "2024-08-20", GC_TEXT)], "sha-b", "2024-10-04")
+    assert row(con)["going_concern"] is True
+
+
+class ConditionalClient(FakeClient):
+    """Keeps validators beside the zip, as SecClient does: a non-forced request for the bytes
+    the validators describe answers 304."""
+    def download(self, url, dest, force=False):
+        import hashlib, json
+        name = url.rsplit("/", 1)[1][:-4]
+        data, last_modified = self.files[name]
+        sha = hashlib.sha256(data).hexdigest()
+        meta = dest.with_name(dest.name + ".meta.json")
+        if not force and meta.exists() and json.loads(meta.read_text())["sha256"] == sha:
+            self.calls.append(("304", name))
+            return {"changed": False, "path": None, "sha256": sha, "last_modified": last_modified}
+        self.calls.append(("download", name))
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        meta.write_text(json.dumps({"sha256": sha}))
+        return {"changed": True, "path": str(dest), "sha256": sha, "last_modified": last_modified, "bytes": len(data)}
+
+
+def test_c2_a_failed_refresh_is_applied_on_retry_despite_a_304(con, tmp_path, monkeypatch):
+    import hashlib
+    raw = tmp_path / "raw"
+    a = zbytes(tmp_path, "a", [tenk("a1", "2024-08-05", None)])
+    b = zbytes(tmp_path, "b", [tenk("a1", "2024-08-05", None), tenk("a2", "2024-08-06", GC_TEXT, cik=2)])
+    client = ConditionalClient(tmp_path, {"2024_08_notes": (a, "Wed, 04 Sep 2024 15:10:02 GMT")})
+    gc.ingest(con, client, raw, log=lambda *x: None)
+    client.files["2024_08_notes"] = (b, "Fri, 04 Oct 2024 15:10:02 GMT")
+    real = gc.load_zip
+    monkeypatch.setattr(gc, "load_zip", lambda *a, **k: (_ for _ in ()).throw(OSError("disk")))
+    with pytest.raises(OSError):
+        gc.ingest(con, client, raw, log=lambda *x: None)
+    monkeypatch.setattr(gc, "load_zip", real)
+    gc.ingest(con, client, raw, log=lambda *x: None)
+    assert con.sql("SELECT sha256 FROM fsn_files").fetchall() == [(hashlib.sha256(b).hexdigest(),)]
+    assert con.sql("SELECT count(*) FROM going_concern").fetchall() == [(2,)]
+
+
+def test_c2_a_304_whose_bytes_never_committed_fetches_them_again(con, tmp_path):
+    import hashlib, json
+    raw = tmp_path / "raw"
+    a = zbytes(tmp_path, "a", [tenk("a1", "2024-08-05", None)])
+    b = zbytes(tmp_path, "b", [tenk("a1", "2024-08-05", None), tenk("a2", "2024-08-06", GC_TEXT, cik=2)])
+    client = ConditionalClient(tmp_path, {"2024_08_notes": (a, "Wed, 04 Sep 2024 15:10:02 GMT")})
+    gc.ingest(con, client, raw, log=lambda *x: None)
+    # A run died between download and commit: B's validators were left, its rows never loaded.
+    client.files["2024_08_notes"] = (b, "Fri, 04 Oct 2024 15:10:02 GMT")
+    (raw / "2024_08_notes.zip.meta.json").write_text(json.dumps({"sha256": hashlib.sha256(b).hexdigest()}))
+    gc.ingest(con, client, raw, log=lambda *x: None)
+    assert con.sql("SELECT sha256 FROM fsn_files").fetchall() == [(hashlib.sha256(b).hexdigest(),)]
+    assert ("download", "2024_08_notes") in client.calls
+
+
+IG_WARN = "These conditions raise substantial doubt about the Company's ability to continue as a going concern."
+IG_SUB = [  # InterGroup 0001493152-25-016154: the doubt is about its subsidiary Portsmouth
+    "These subsidiary-level factors raised substantial doubt about Portsmouths ability to continue as a going "
+    "concern at that time.",
+    "Management evaluated Portsmouths ability to continue as a going concern for the twelve months following "
+    "issuance and concluded that the conditions and events that initially raised substantial doubt have been "
+    "alleviated and that substantial doubt does not exist for Portsmouth as of issuance under ASC 205-40."]
+PCT = [  # PureCycle 0000950170-25-028422: the issuer's own doubt, alleviated by its plans
+    "The conditions described above raise substantial doubt regarding PCTs ability to continue as a going concern "
+    "for a period of at least one year from the date of issuance of the consolidated financial statements.",
+    "After considering managements plans to mitigate these conditions, including operational progress and "
+    "re-marketing of the Bonds, PCT believes this substantial doubt has been alleviated and it has sufficient "
+    "liquidity to continue as a going concern for the next twelve months."]
+
+
+def test_c3_did_alleviate_and_did_not_alleviate():
+    yes = "Management did alleviate substantial doubt about our ability to continue as a going concern."
+    no = "Management did not alleviate substantial doubt about our ability to continue as a going concern."
+    assert gc.classify([yes])[0] == "alleviated"
+    assert gc.classify([no])[0] == "gc"
+
+
+def test_c3_another_entitys_doubt_is_not_the_issuers():
+    assert gc.classify(IG_SUB, name="INTERGROUP CORP")[0] in ("mention", "none")
+    assert gc.classify([IG_WARN] + IG_SUB, name="INTERGROUP CORP") == ("gc", IG_WARN)
+
+
+def test_c3_the_issuer_under_its_own_short_name_still_counts():
+    assert gc.classify(PCT, name="PURECYCLE TECHNOLOGIES, INC.")[0] == "alleviated"
+    assert gc.classify(PCT[:1], name="PURECYCLE TECHNOLOGIES, INC.")[0] == "gc"
+
+
+def test_c4_an_unreadable_latest_10k_is_no_reading(con, tmp_path):
+    load_window(con, tmp_path, [tenk("a0", "2023-09-01", GC_TEXT), tenk("a1", "2024-07-15", None)])
+    r = row(con)
+    assert (r["going_concern"], r["gc_label"], r["gc_10k_accn"]) == (None, "unreadable", "a1")
+    assert "going_concern" not in r["signals"]
+
+
+def test_c4_the_note_says_why_there_is_no_reading(con, tmp_path):
+    add_buy(con, CIK, "b1")
+    load_window(con, tmp_path, [tenk("a1", "2024-07-15", None)])
+    sync_vault(con, tmp_path / "v", AS_OF)
+    note = (tmp_path / "v" / "Companies" / "ACME.md").read_text()
+    assert ("The 10-K filed 2024-07-15 has no readable text for the consolidated company in SEC's Financial "
+            "Statement and Notes data, so there is no going-concern reading.") in note
+    assert dict(split_note(note)[0])["going_concern"] is None
