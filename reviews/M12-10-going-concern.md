@@ -3,7 +3,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `feat/m12-going-concern`  PR: (filled in below on LINE; the PR is opened with this file)
+- Branch: `feat/m12-going-concern`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/54
 - Diff: `git diff origin/main...HEAD` (base main `1625708`)
 - Tests: `uv run pytest` -> 554 passed (main's 520 + 34 in `tests/test_m12_going_concern.py`).
   The failing tests were committed first (`580247e`).
