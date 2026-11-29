@@ -1,5 +1,5 @@
 # Review: M12 item 10 Going-concern doubt from SEC FSN zips
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -251,7 +251,61 @@ round-1 scratch DBs are rebuilt, not migrated.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Reviewed exact `2da0c168043b7138fb78eb72b08401890ebd2c28`. All 77 focused
+going-concern and daily-publication tests passed. A read-only query of the
+existing round-2 scratch DB reproduced all 95,180 label counts. No live DB
+or SEC ingest was used.
+
+- **C1: agree for changed bytes with distinct publication dates.** The
+  September result remains intact when October publishes different bytes,
+  including when loaded in reverse order. The remaining chronology
+  defects are in C5.
+- **C2: agree.** The retry tests cover rollback, deletion of validators
+  for uncommitted bytes, and the full fetch when a 304 carries a different
+  SHA than the committed ledger. The retained ledger check still skips a
+  304 for the committed SHA.
+- **C3: disagree.** Affirmative and negative “did alleviate” now differ,
+  and the supplied InterGroup and PureCycle cases pass. But
+  `_about_issuer` still accepts a clearly different entity when the
+  sentence says “Substantial doubt that Subsidiary A can continue as a
+  going concern has been alleviated.” There is no `ability ... to`
+  match, so the function returns True. It also accepts “Substantial doubt
+  about AXY's ability to continue as a going concern has been alleviated”
+  for issuer Acme Corporation, solely on the acronym's first letter.
+  Independently pairing either sentence with an explicit current issuer
+  warning returned `alleviated`. Add both regression shapes. Require
+  issuer evidence before another or uncertain subject can cancel a
+  current issuer warning.
+- **C4: disagree for blank content.** The absent, dimensional-only and
+  co-registrant-only fixtures now read as unknown. A qualifying TextBlock
+  whose only value is three spaces still adds the accession to
+  `readable` because `if v` tests the raw string
+  (`src/ingestion/going_concern.py:275–283`). An in-memory whole-window
+  load with a later blank-only accession selected it as `none`, which
+  yields FALSE and the definitive negative in Obsidian. Add a blank-only
+  newer filing beside a neutral readable control and keep the former
+  unknown.
+
+### C5. Archive revisions within a day or a reversion to identical bytes can select superseded text
+- Severity: medium (wrong as-of informational warning).
+- Where: `src/ingestion/going_concern.py:298–329`, `src/db/queries.py:727–730`.
+- Evidence: I loaded versions of the same August archive into a complete
+  in-memory coverage window. Version A at Oct 4 09:00 UTC was neutral
+  and had a lexically greater SHA. Version B at Oct 4 17:00 UTC states
+  doubt. The current archive ledger has version B, but an October 5
+  query returns A because both readings store only the date and
+  `sha256 DESC` orders the tie. Separately, A (neutral, Oct 4), B
+  (doubt, Oct 8), then an archive restored to A's identical bytes with
+  a fresh Nov 4 Last-Modified leaves the ledger on A and the November 5
+  query on B. The `(adsh, sha256)` conflict retains A's original
+  known-at date with no representation of its new publication. The
+  existing reversion test uses a third SHA and passes.
+- Test: Exercise distinct UTC publication times on the same date with
+  SHAs ordering opposite to the timestamps. Then republish A's exact
+  bytes after B with a new timestamp. Verify all as-of dates and a
+  normal same-version replay. A SHA identifies content, which may have
+  multiple publication intervals. If version order is genuinely
+  unknown, avoid publishing a definitive superseded reading.
 
 ## Outcome (user)
 
