@@ -76,16 +76,20 @@ _EXPLICIT = re.compile(
     r"|\b(?:is|are|was|were) (?:sufficiently |fully |effectively )?alleviated"
     r"|\balleviated (?:the|such|this|that|any) substantial doubt"
     r"|\bplans? (?:have |has )?(?:sufficiently |fully |effectively )?alleviated"
-    r"|\bdid (?:fully |sufficiently |effectively )?alleviate\b", re.I)
+    r"|\b(?:did|do|does) (?:fully |sufficiently |effectively )?alleviate\b", re.I)
 _SPACE = re.compile(r"\s+")
 # Whose ability to continue (review C3): "the Company's", "our", "PCTs", or another entity's
-# ("Portsmouths", a tenant). FSN text drops apostrophes, so "Companys" is a possessive too.
-_ABILITY_OF = re.compile(r"\bability of (?:the |our |its )?([A-Za-z][\w&\-]*) to\b", re.I)
-_ABILITY = re.compile(r"\b([A-Za-z][\w&\-]*)['’]?s?\s+ability\b", re.I)
+# ("Portsmouths", a tenant, a subsidiary). FSN text spells the possessive many ways: "Companys",
+# "Company s", "Company ' s", "Company`s", "Company\'s", "Company&#8217;s", "VCMG?s".
+_APOS = re.compile(r"&amp;#\d+;|&#\d+;|\\'|[`'’]|\?(?=s\b)")
+_ABILITY = re.compile(r"\bability\s+(?:of\s+(?P<of>[^.;]{1,60}?)\s+)?to\s+(?P<verb>\w+)", re.I)
+_CUT = re.compile(r"\b(?:about|regarding|as to|concerning|on|over|of|whether|that|for|in|upon|to)\b", re.I)
+_SKIP = {"the", "a", "an", "and", "or", "s", "limited", "long", "term", "future", "continued", "ongoing", "own",
+         "current", "inc", "corp", "ltd", "llc", "co"}
 _SELF = {"company", "companys", "companies", "our", "its", "their", "we", "us", "group", "groups", "partnership",
-         "partnerships", "trust", "trusts", "registrant", "registrants", "corporation", "corporations", "fund",
-         "funds", "bank", "banks", "firm", "firms", "entity", "entitys", "business", "issuer", "issuers", "combined",
-         "consolidated", "the", "his", "her", "management", "managements", "this", "such", "continuing"}
+         "partnerships", "trust", "trusts", "registrant", "registrants", "corporation", "corporations", "fund", "funds",
+         "bank", "banks", "firm", "firms", "entity", "entitys", "entities", "business", "issuer", "issuers", "combined",
+         "consolidated", "organization", "organizations"}
 _NAME_STOP = {"inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited", "llc", "plc", "the",
               "holdings", "holding", "group", "and", "of", "sa", "nv", "lp", "l", "p", "new", "de"}
 
@@ -98,28 +102,53 @@ def _name_words(name: str) -> list[str]:
     return [w for w in words if w not in _NAME_STOP]
 
 
-def _about_issuer(s: str, name: str | None) -> bool:
-    """False only when the sentence clearly names another entity's ability to continue."""
-    m = _ABILITY_OF.search(s) or _ABILITY.search(s)
-    if not m or not name:
-        return True
-    w = m[1].lower()
-    cands = {w, w[:-1] if w.endswith("s") else w}
-    if cands & _SELF:
-        return True
-    words = _name_words(name)
-    # SEC writes names in capitals, so "PCT" (PureCycle Technologies) cannot be rebuilt from
-    # them: a short acronym sharing the name's first letter is taken as the issuer.
-    if re.fullmatch(r"[A-Z]{2,5}s?", m[1]) and words and m[1][0].lower() == words[0][0]:
-        return True
-    full = [x.lower() for x in re.findall(r"[A-Za-z]+", name)]
-    initials = {"".join(x[0] for x in words), "".join(x[0] for x in full if x not in {"the", "and", "of"})}
-    for c in cands:
-        if len(c) >= 2 and c in initials:
+def _matches_name(tok: str, raw: str, name: str) -> bool:
+    names = [n for n in name.split("|") if n.strip()]
+    for n in names:
+        words = _name_words(n)
+        full = [x.lower() for x in re.findall(r"[A-Za-z]+", n)]
+        initials = {"".join(x[0] for x in words), "".join(x[0] for x in full if x not in {"the", "and", "of"})}
+        if len(tok) >= 2 and tok in initials:
+            return True
+        # SEC writes names in capitals, so "PCT" (PureCycle Technologies) cannot be rebuilt from them:
+        # a short acronym sharing the name's first letter is taken as the issuer.
+        if re.fullmatch(r"[A-Z]{2,5}s?", raw) and words and raw[0].lower() == words[0][0]:
             return True
         for t in words + full:
-            if c == t or (len(c) >= 3 and t.startswith(c)) or (len(t) >= 4 and c.startswith(t)):
+            if tok == t or (len(tok) >= 3 and t.startswith(tok)) or (len(t) >= 4 and tok.startswith(t)):
                 return True
+    return False
+
+
+def _about_issuer(s: str, name: str | None) -> bool:
+    """False only when the sentence clearly names someone else whose ability to continue is in
+    doubt. The subject is the phrase before "ability ... to continue" (or "ability of X to"); it is
+    the issuer if any word in it is a self-reference or matches the issuer's (or a former) name."""
+    if not name:
+        return True
+    t = _APOS.sub("", s)
+    ms = list(_ABILITY.finditer(t))
+    if not ms:
+        return True
+    m = next((x for x in ms if x["verb"].lower() == "continue"), ms[0])
+    if m["of"]:
+        phrase = m["of"]
+    else:
+        head = t[:m.start()]
+        cuts = list(_CUT.finditer(head))
+        # Without a preposition ("Management evaluated Portsmouths ability"), only the word or two
+        # right before "ability" are the possessor.
+        phrase = head[cuts[-1].end():] if cuts else " ".join(head.split()[-2:])
+    raws = [w for w in re.findall(r"[A-Za-z][\w&\-]*", phrase)][-8:]
+    toks = [(w.lower(), w) for w in raws if w.lower() not in _SKIP]
+    if not toks:
+        return True
+    for tok, raw in toks:
+        cands = {tok, tok + "s", tok[:-1] if tok.endswith("s") else tok}
+        if cands & _SELF:
+            return True
+        if any(_matches_name(c, raw if c == tok else raw.rstrip("s"), name) for c in cands):
+            return True
     return False
 
 
@@ -235,7 +264,8 @@ def read_zip(path: Path) -> list[dict]:
             if filed is None:
                 continue
             subs[row[ix["adsh"]]] = {"adsh": row[ix["adsh"]], "cik": int(row[ix["cik"]]), "form": row[ix["form"]],
-                                     "period": _ymd(row[ix["period"]]), "filed": filed, "name": row[ix["name"]]}
+                                     "period": _ymd(row[ix["period"]]), "filed": filed,
+                                     "name": " | ".join(x for x in (row[ix["name"]], row[ix["former"]] if "former" in ix else "") if x)}
         texts: dict[str, list[str]] = {}
         readable: set[str] = set()          # a consolidated text block was read (review C4)
         for ix, row in _rows(zf, "txt.tsv"):
