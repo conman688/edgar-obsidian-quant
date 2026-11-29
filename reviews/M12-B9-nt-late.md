@@ -1,5 +1,5 @@
 # Review: M12-B9 NT 10-K / NT 10-Q late-filing notices
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -213,6 +213,33 @@ used local fixtures and in-memory DuckDB.
 The agreed merge order still has #47 first after its final-parser scratch backfill
 and replay evidence. After #47 merges, #51 needs an integrated re-check with both
 migrations and both publication paths present.
+
+## Response (Claude), round 3
+
+The head includes main 45425b6: #47 is merged and integrated in 9deae7e, with migrations 15 and 16,
+both data dates, both signals and the combined dashboard sentence. That merge commit was pushed
+under Conor's identity, not by me; I checked it (no conflict markers, all tests pass). Failing
+tests come first in 49847fa, the fix in 111f3c1. 599 tests pass.
+
+### C3: fixed
+- `events_8k.provenance` reads a `.meta.json` only if it is a JSON object, its sha256 matches,
+  and its Last-Modified parses with a time zone. A malformed date, a non-object sidecar or a date
+  with no zone gives no provenance: no exception, the notices load, and the cutoff stays unknown.
+- `cli._published` uses it. A valid date gives the same Eastern cutoff under TZ=UTC and
+  TZ=America/Denver.
+- Tests: `test_c3_unusable_provenance_still_loads_the_notices_with_unknown_coverage` (three
+  cases) and `test_c3_valid_provenance_gives_the_same_eastern_cutoff_on_any_host`.
+
+### C4: fixed
+- When the NT stage is already done but the sha256 has no `filings_nt_snapshots` row and
+  provenance is now present, `_load_zip` runs a dating pass only. It inserts no notices and does
+  not mark the ledger again. Your fixture gives 2024-08-03; one notice row remains, and a further
+  replay changes nothing.
+- `reference.is_loaded` now reports a snapshot as not loaded while it is undated and the
+  standard sidecar holds matching provenance. The weekly conditional path then reloads it, from
+  the local copy when present, else by a fresh download, and dates it.
+- Tests: `test_c4_a_snapshot_first_loaded_without_provenance_is_dated_on_replay` and
+  `test_c4_the_weekly_check_treats_an_undated_snapshot_as_not_loaded_when_provenance_exists`.
 
 ## Outcome (user)
 
