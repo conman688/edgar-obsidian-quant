@@ -45,6 +45,9 @@ locks the database.
   only reports filed by it.
 - Schedule 13D/13G stakes (M12) are read only from their filing date, never the event date.
   The XML is parsed with any DTD refused.
+- Going-concern readings (M12) are read only from the Financial Statement and Notes zip's
+  publication (Last-Modified), never the 10-K's filing date, and only with every month of the
+  450-day window loaded.
 - M12 signals (`signals`, insider-sell columns) are informational: they never change a filter,
   status, rank or the shortlist until a backtest variant positive in both halves is approved.
 - Factor files (M12-A5) are dated snapshots checked against their sha256 manifest. They explain

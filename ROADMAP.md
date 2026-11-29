@@ -624,6 +624,8 @@ Phase B: medium effort (after Phase A)
    - Status: research recorded in PR #50, review `reviews/M12-9-nt-research.md`.
 10. Financial Statement and Notes data sets (`txt` table: going-concern and default text at scale;
     contents **inferred**).
+    Status (2026-11-28): built from the bulk zips (user: "build it with monthly") on
+    `feat/m12-going-concern`, review `reviews/M12-10-going-concern.md`; research in PR #53.
 11. Faster facts refresh: SEC republishes the bulk zips nightly; the weekly refresh can be days stale.
 
 Phase C: optional, low value for this screener

@@ -138,6 +138,11 @@ reporting one. `ingest 13f` loads it by hand; it is not scheduled. A "5% holders
 counts the filers whose latest Schedule 13D or 13G, filed by the sync date, reports 5% or more,
 with the largest 13D holder (signal `new_13d` for an initial 13D in the last 90 days). `ingest 13dg`
 loads it by hand (XML schedules from 2024-12-18, legacy 13D text from 2001); it is not scheduled.
+A "Going concern" section reads the latest 10-K or 10-KT filed in the 450 days to the sync date
+(signal `going_concern` when a sentence says substantial doubt exists about the company's ability
+to continue as a going concern, quoted in the note), from SEC's Financial Statement and Notes
+zips. `ingest fsn` loads them by hand (about 28 GB the first time, then one zip a month); it is
+not scheduled.
 `Sources/` holds one note per added
 data source with its terms and known-at rule. The dashboard's "Macro" line gives the 10y-2y
 Treasury spread, NFCI, VIX, VIX9D/VIX and VVIX as known on the sync date, with regime labels
@@ -346,6 +351,12 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
   counted (filers often stop filing without an exit). Group members repeat the same shares, so a
   filing counts its largest reporting person, never the sum.
   Counts are NULL (unknown) outside the indexed quarters, and 13G counts before 2024-12-18.
+- Going-concern readings (M12) are known from the day SEC published the Financial Statement and
+  Notes zip that holds the 10-K (its Last-Modified for those bytes), never the filing date: a
+  monthly zip comes weeks later. A republished zip keeps each 10-K's earliest date. Readings are
+  NULL (unknown) unless loaded zips cover every month of the 450 days to `as_of`, so a missing zip
+  never reads as "no doubt". Only original 10-K and 10-KT, the consolidated entity's facts, and
+  fixed sentence rules (tags alone miss 78% of such 10-Ks); 10-K/A and 20-F/40-F are not read.
 - FRED macro series (M12) are known at their ALFRED vintage date (`realtime_start`), so a revised
   value is read as it was published on or before `as_of`. The FRED key (`FRED_API_KEY`) goes only
   to api.stlouisfed.org, with redirects refused. Cboe closes (M12) are known at the later of the
