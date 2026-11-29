@@ -295,3 +295,82 @@ def test_too_few_dated_companies_leave_coverage_unknown(con, tmp_path):
     r = row(con)
     assert (r["nt_count_2y"], r["nt_known_through"]) == (None, None)
     assert "late_filing" in r["signals"]
+
+
+# --- review round 3 (Codex re-check round 2: C3, C4) --------------------------------------
+
+def _local(con, path, keep_raw=True):
+    from types import SimpleNamespace
+    from src import cli
+    cli.ingest_companies(con, SimpleNamespace(zip=str(path), keep_raw=keep_raw))
+
+
+def _sidecar(path, last_modified, sha=None, raw=None):
+    import json
+    from src.ingestion.sec import sha256_file
+    body = raw if raw is not None else {"sha256": sha or sha256_file(path), "last_modified": last_modified}
+    (path.parent / (path.name + ".meta.json")).write_text(json.dumps(body))
+
+
+@pytest.mark.parametrize("meta", [
+    {"last_modified": "not-a-date"},                      # unparseable
+    {"raw": ["not", "an", "object"]},                     # not a JSON object
+    {"last_modified": "Sun, 04 Aug 2024 02:00:00"},       # no zone: host-dependent, so unusable
+])
+def test_c3_unusable_provenance_still_loads_the_notices_with_unknown_coverage(con, tmp_path, monkeypatch, meta):
+    from src import config
+    monkeypatch.setattr(config, "RAW_DIR", tmp_path / "raw")
+    path = make_zip(tmp_path / "s.zip", {CIK: ([nt("n1", "2024-08-01")], [], "3571"), **dating("2024-08-04")})
+    _sidecar(path, meta.get("last_modified"), raw=meta.get("raw"))
+    _local(con, path)
+    assert con.sql("SELECT accn FROM filings_nt").fetchall() == [("n1",)]
+    assert row(con)["nt_known_through"] is None
+
+
+def test_c3_valid_provenance_gives_the_same_eastern_cutoff_on_any_host(tmp_path, monkeypatch):
+    import os, time
+    from src import config
+    monkeypatch.setattr(config, "RAW_DIR", tmp_path / "raw")
+    path = make_zip(tmp_path / "s.zip", {CIK: ([nt("n1", "2024-08-01")], [], "3571"), **dating("2024-08-04")})
+    _sidecar(path, "Sun, 04 Aug 2024 04:21:09 GMT")
+    got = []
+    for tz in ("UTC", "America/Denver"):
+        monkeypatch.setenv("TZ", tz)
+        time.tzset()
+        c = connect(":memory:")
+        add_company(c, CIK, "ACME", cheap_company())
+        _local(c, path)
+        got.append(row(c)["nt_known_through"])
+    monkeypatch.delenv("TZ")
+    time.tzset()
+    assert got == [date(2024, 8, 3), date(2024, 8, 3)]
+
+
+def test_c4_a_snapshot_first_loaded_without_provenance_is_dated_on_replay(con, tmp_path, monkeypatch):
+    from src import config
+    monkeypatch.setattr(config, "RAW_DIR", tmp_path / "raw")
+    path = make_zip(tmp_path / "s.zip", {CIK: ([nt("n1", "2024-08-01")], [], "3571"), **dating("2024-08-04")})
+    _local(con, path)
+    assert row(con)["nt_known_through"] is None
+    _sidecar(path, "Sun, 04 Aug 2024 04:21:09 GMT")
+    _local(con, path)
+    assert row(con)["nt_known_through"] == date(2024, 8, 3)
+    _local(con, path)
+    assert con.sql("SELECT count(*) FROM filings_nt").fetchall() == [(1,)]
+    assert con.sql("SELECT complete_through FROM filings_nt_snapshots").fetchall() == [(date(2024, 8, 3),)]
+
+
+def test_c4_the_weekly_check_treats_an_undated_snapshot_as_not_loaded_when_provenance_exists(con, tmp_path, monkeypatch):
+    import json
+    from src import config
+    from src.ingestion import reference
+    from src.ingestion.sec import sha256_file
+    monkeypatch.setattr(config, "RAW_DIR", tmp_path / "raw")
+    path = make_zip(tmp_path / "s.zip", {CIK: ([nt("n1", "2024-08-01")], [], "3571"), **dating("2024-08-04")})
+    _local(con, path)
+    sha = sha256_file(path)
+    assert reference.is_loaded(con, sha)                      # no provenance anywhere: nothing to gain
+    (tmp_path / "raw").mkdir()
+    (tmp_path / "raw" / "submissions.zip.meta.json").write_text(
+        json.dumps({"sha256": sha, "last_modified": "Sun, 04 Aug 2024 04:21:09 GMT"}))
+    assert not reference.is_loaded(con, sha)                  # dated evidence exists: load again to date it
