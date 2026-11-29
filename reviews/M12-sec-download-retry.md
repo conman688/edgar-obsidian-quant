@@ -3,8 +3,8 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `fix/sec-download-retry`  PR: PR_URL
-- Diff: `git diff 45425b6..HEAD_SHA`
+- Branch: `fix/sec-download-retry`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/55
+- Diff: `git diff 45425b6..851e721`
 - Tests: `uv run pytest` -> 573 passed
 
 ### What changed
