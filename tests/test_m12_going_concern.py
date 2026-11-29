@@ -1,0 +1,361 @@
+"""M12 item 10: going-concern doubt from SEC's Financial Statement and Notes data sets (user,
+2026-11-28: "build it with monthly"). Informational only.
+
+Live facts (ROADMAP item 10, measured 2026-11-28):
+- One zip per quarter to 2025q3, then one per month. `sub` has one row per XBRL submission
+  (`filed`); `txt` one row per non-numeric fact, with whole text blocks (not 2048 bytes).
+- A zip appears 3 to 13 days after its month (once 2 months): a 10-K is known from the zip's
+  publication, never from `filed`. SEC's Last-Modified dates the bytes; old zips are rebuilt, so
+  their Last-Modified is later than the first publication (conservative).
+- Only 22% of going-concern 10-Ks use the standard tag: the sentence is read, not the tag.
+"""
+import io
+import zipfile
+from datetime import date, datetime, timezone
+
+import pytest
+
+from src.db.schema import connect
+from src.ingestion import going_concern as gc
+from src.obsidian.sync import sync_vault
+from src.obsidian.writer import split_note
+from tests.test_failure_modes import CIK
+from tests.test_m4_screen import AS_OF, add_buy, add_company, cheap_company, screen_rows
+
+SUB_COLS = ("adsh cik name sic countryba stprba cityba zipba bas1 bas2 baph countryma stprma cityma zipma mas1 "
+            "mas2 countryinc stprinc ein former changed afs wksi fye form period fy fp filed accepted prevrpt "
+            "detail instance nciks aciks pubfloatusd floatdate floataxis floatmems").split()
+TXT_COLS = ("adsh tag version ddate qtrs iprx lang dcml durp datp dimh dimn coreg escaped srclen txtlen "
+            "footnote footlen context value").split()
+
+GC_TEXT = ("NOTE 2 GOING CONCERN The Company has incurred recurring losses. These factors raise substantial "
+           "doubt about the Company's ability to continue as a going concern. Management plans to raise capital.")
+BOILER = ("Going Concern Management evaluates whether conditions and events raise substantial doubt about the "
+          "Company's ability to continue as a going concern within one year after the date the financial "
+          "statements are issued.")
+
+
+def tenk(adsh, filed, text=None, form="10-K", cik=CIK, tag="SubstantialDoubtAboutGoingConcernTextBlock",
+         dimn="0", coreg=""):
+    """One submission and, if text is given, one txt fact of it."""
+    return {"adsh": adsh, "cik": cik, "form": form, "filed": filed, "text": text, "tag": tag,
+            "dimn": dimn, "coreg": coreg}
+
+
+def make_zip(path, subs):
+    sub = ["\t".join(SUB_COLS)]
+    txt = ["\t".join(TXT_COLS)]
+    for s in subs:
+        row = dict.fromkeys(SUB_COLS, "")
+        row.update(adsh=s["adsh"], cik=str(s["cik"]), name="ACME CORP", sic="3571", form=s["form"],
+                   period=s["filed"].replace("-", "")[:6] + "01", filed=s["filed"].replace("-", ""),
+                   accepted=f"{s['filed']} 16:05:00.0")
+        sub.append("\t".join(row[c] for c in SUB_COLS))
+        if s["text"] is not None:
+            t = dict.fromkeys(TXT_COLS, "")
+            t.update(adsh=s["adsh"], tag=s["tag"], version="us-gaap/2024", ddate="20240630", qtrs="4",
+                     iprx="0", lang="en-US", dcml="32767", durp="0.0", datp="0.0", dimh="0x00000000",
+                     dimn=s["dimn"], coreg=s["coreg"], escaped="1", srclen=str(len(s["text"])),
+                     txtlen=str(len(s["text"])), footlen="0", context="c-1", value=s["text"])
+            txt.append("\t".join(t[c] for c in TXT_COLS))
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("sub.tsv", "\n".join(sub) + "\n")
+        z.writestr("txt.tsv", "\n".join(txt) + "\n")
+        z.writestr("num.tsv", "adsh\ttag\n")
+    return path
+
+
+# Zips covering the 450 days to AS_OF (2024-09-03): quarters 2023q2 to 2024q2, then July and
+# August 2024 as monthly files. Each is published (Last-Modified) a week after it closes.
+WINDOW = [("2023q2_notes", "2023-07-07"), ("2023q3_notes", "2023-10-06"), ("2023q4_notes", "2024-01-08"),
+          ("2024q1_notes", "2024-04-05"), ("2024q2_notes", "2024-07-08"), ("2024_07_notes", "2024-08-07"),
+          ("2024_08_notes", "2024-09-02")]
+
+
+def lm(day, hour=15):
+    return datetime.fromisoformat(f"{day}T{hour:02d}:10:02").replace(tzinfo=timezone.utc)
+
+
+def load_window(con, tmp_path, subs, skip=(), published=None):
+    """Load every WINDOW zip (minus `skip`), each with the submissions filed in its period."""
+    n = 0
+    for name, day in WINDOW:
+        if name in skip:
+            continue
+        lo, hi = gc.file_period(name)
+        mine = [s for s in subs if lo <= date.fromisoformat(s["filed"]) <= hi]
+        path = make_zip(tmp_path / f"{name}.zip", mine)
+        n += gc.load_zip(con, path, name, f"sha-{name}", lm((published or {}).get(name, day)))
+    return n
+
+
+@pytest.fixture
+def con():
+    c = connect(":memory:")
+    add_company(c, CIK, "ACME", cheap_company())
+    return c
+
+
+def row(con, as_of=AS_OF):
+    return screen_rows(con, as_of)["ACME"]
+
+
+# --- classifier (real sentences from 10-Ks, ROADMAP item 10 hand checks) ----------------
+
+@pytest.mark.parametrize("text", [
+    "These factors raise substantial doubt about the Company's ability to continue as a going concern.",
+    "Accordingly, there is substantial doubt about the Company's ability to continue as a going concern.",
+    "As a result, substantial doubt about the Company's ability to continue as a going concern exists.",
+    "Management has concluded that substantial doubt about the Companys ability to continue as a going concern "
+    "exists and has not been alleviated.",
+    "These plans were therefore determined not to be sufficient to overcome the presumption of substantial doubt "
+    "about the Companys ability to continue as a going concern within twelve months.",
+    "These conditions, among others, give rise to substantial doubt about our ability to continue as a going concern.",
+])
+def test_doubt_stated_is_gc(text):
+    label, sentence = gc.classify([BOILER, text])
+    assert label == "gc" and sentence == text
+
+
+@pytest.mark.parametrize("text", [
+    BOILER,
+    "If conditions or events raise substantial doubt about an entity's ability to continue as a going concern, "
+    "but the substantial doubt is alleviated as a result of management's plans, the entity shall disclose it.",
+    "Principal conditions or events that raised substantial doubt about the entity's ability to continue as a "
+    "going concern (before consideration of management's plans).",
+    "Based on these factors, management concluded that the conditions described above do not raise substantial "
+    "doubt about the Companys ability to continue as a going concern.",
+    "A failure to raise capital could raise substantial doubt about our ability to continue as a going concern.",
+    "Collectively, these factors raised substantial doubt regarding the Companys ability to recover the carrying "
+    "value of the investment.",
+])
+def test_framing_hedges_and_other_doubts_are_not_gc(text):
+    assert gc.classify([text])[0] in ("mention", "none")
+
+
+def test_alleviated_beats_an_earlier_doubt_sentence():
+    label, sentence = gc.classify([
+        "These conditions raised substantial doubt about the Company's ability to continue as a going concern.",
+        "Accordingly, management believes the substantial doubt about the Company's ability to continue as a going "
+        "concern has been alleviated."])
+    assert label == "alleviated" and sentence.endswith("has been alleviated.")
+
+
+def test_no_going_concern_text_is_none():
+    assert gc.classify(["Revenue is recognized when control transfers."]) == ("none", None)
+    assert gc.classify([]) == ("none", None)
+
+
+def test_a_huge_block_without_full_stops_is_read_in_linear_time():
+    import time
+    blob = "x " * 1_000_000 + "these factors raise substantial doubt about its ability to continue as a going concern"
+    t = time.perf_counter()
+    assert gc.classify([blob])[0] == "gc"
+    assert time.perf_counter() - t < 2
+
+
+# --- files and their dates ---------------------------------------------------------
+
+def test_file_period_from_the_name():
+    assert gc.file_period("2026_10_notes") == (date(2026, 10, 1), date(2026, 10, 31))
+    assert gc.file_period("2024q1_notes") == (date(2024, 1, 1), date(2024, 3, 31))
+    assert gc.file_period("2010q3_notes_0") == (date(2010, 7, 1), date(2010, 9, 30))
+    with pytest.raises(ValueError):
+        gc.file_period("readme")
+
+
+def test_zip_links_from_the_sec_page():
+    html = ('<a href="/files/dera/data/financial-statement-notes-data-sets/2026_10_notes.zip">2026 10</a>'
+            '<a href="/files/dera/data/financial-statement-notes-data-sets/2010q1_notes_1.zip">2010 Q1</a>'
+            '<a href="/files/aqfsn_1.pdf">readme</a>')
+    assert gc.zip_links(html) == [
+        ("2010q1_notes_1", "https://www.sec.gov/files/dera/data/financial-statement-notes-data-sets/2010q1_notes_1.zip"),
+        ("2026_10_notes", "https://www.sec.gov/files/dera/data/financial-statement-notes-data-sets/2026_10_notes.zip")]
+
+
+# --- load --------------------------------------------------------------------------
+
+def test_loads_one_row_per_10k_with_label_sentence_and_known_at(con, tmp_path):
+    path = make_zip(tmp_path / "z.zip", [
+        tenk("a1", "2024-08-05", GC_TEXT), tenk("a2", "2024-08-06", BOILER, cik=2),
+        tenk("a3", "2024-08-07", None, form="10-KT", cik=3),
+        tenk("q1", "2024-08-08", GC_TEXT, form="10-Q", cik=4),       # not an annual report
+        tenk("k1", "2024-08-09", GC_TEXT, form="10-K/A", cik=5)])    # amendments are not read
+    assert gc.load_zip(con, path, "2024_08_notes", "sha1", lm("2024-09-04")) == 3
+    rows = con.sql("SELECT adsh, cik, form, filed, label, known_at, fsn_file FROM going_concern ORDER BY adsh").fetchall()
+    assert rows == [("a1", CIK, "10-K", date(2024, 8, 5), "gc", date(2024, 9, 4), "2024_08_notes"),
+                    ("a2", 2, "10-K", date(2024, 8, 6), "mention", date(2024, 9, 4), "2024_08_notes"),
+                    ("a3", 3, "10-KT", date(2024, 8, 7), "none", date(2024, 9, 4), "2024_08_notes")]
+    assert con.sql("SELECT sentence FROM going_concern WHERE adsh = 'a1'").fetchone()[0] == (
+        "These factors raise substantial doubt about the Company's ability to continue as a going concern.")
+    assert con.sql("SELECT name, filed_from, filed_through, sha256, known_date, tenk FROM fsn_files").fetchall() == [
+        ("2024_08_notes", date(2024, 8, 1), date(2024, 8, 31), "sha1", date(2024, 9, 4), 3)]
+
+
+def test_only_the_consolidated_entity_without_dimensions_counts(con, tmp_path):
+    path = make_zip(tmp_path / "z.zip", [tenk("a1", "2024-08-05", GC_TEXT, dimn="1"),
+                                         tenk("a2", "2024-08-05", GC_TEXT, cik=2, coreg="SubsidiaryMember")])
+    gc.load_zip(con, path, "2024_08_notes", "sha1", lm("2024-09-04"))
+    assert con.sql("SELECT label FROM going_concern ORDER BY adsh").fetchall() == [("none",), ("none",)]
+
+
+def test_replay_inserts_nothing_and_a_republished_file_keeps_the_first_known_date(con, tmp_path):
+    path = make_zip(tmp_path / "z.zip", [tenk("a1", "2024-08-05", GC_TEXT)])
+    assert gc.load_zip(con, path, "2024_08_notes", "sha1", lm("2024-09-04")) == 1
+    assert gc.load_zip(con, path, "2024_08_notes", "sha1", lm("2024-09-04")) == 0
+    # SEC rebuilds the zip later: same 10-K, new bytes. It was public from the first date.
+    path2 = make_zip(tmp_path / "z2.zip", [tenk("a1", "2024-08-05", GC_TEXT), tenk("a2", "2024-08-20", None, cik=2)])
+    assert gc.load_zip(con, path2, "2024_08_notes", "sha2", lm("2025-03-01")) == 1
+    assert con.sql("SELECT adsh, known_at FROM going_concern ORDER BY adsh").fetchall() == [
+        ("a1", date(2024, 9, 4)), ("a2", date(2025, 3, 1))]
+    assert con.sql("SELECT sha256, known_date FROM fsn_files").fetchall() == [("sha2", date(2024, 9, 4))]
+
+
+def test_without_last_modified_the_load_day_dates_the_file(con, tmp_path):
+    path = make_zip(tmp_path / "z.zip", [tenk("a1", "2024-08-05", GC_TEXT)])
+    gc.load_zip(con, path, "2024_08_notes", "sha1", None, today=date(2026, 11, 28))
+    assert con.sql("SELECT known_at FROM going_concern").fetchone()[0] == date(2026, 11, 28)
+
+
+def test_known_at_is_never_before_the_filing(con, tmp_path):
+    path = make_zip(tmp_path / "z.zip", [tenk("a1", "2024-08-30", GC_TEXT)])
+    gc.load_zip(con, path, "2024_08_notes", "sha1", lm("2024-08-20"))
+    assert con.sql("SELECT known_at FROM going_concern").fetchone()[0] == date(2024, 8, 30)
+
+
+# --- ingest: listing, conditional GET, raw file removed ----------------------------------
+
+class FakeClient:
+    def __init__(self, tmp_path, files):
+        self.files, self.calls = files, []          # name -> (zip bytes, Last-Modified string)
+        self.page = "".join(f'<a href="/files/dera/data/financial-statement-notes-data-sets/{n}.zip">x</a>'
+                            for n in files).encode()
+
+    def get(self, url):
+        self.calls.append(("get", url))
+        return self.page
+
+    def download(self, url, dest, force=False):
+        import hashlib
+        name = url.rsplit("/", 1)[1][:-4]
+        self.calls.append(("download", name))
+        data, last_modified = self.files[name]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        return {"changed": True, "path": str(dest), "sha256": hashlib.sha256(data).hexdigest(),
+                "last_modified": last_modified, "bytes": len(data)}
+
+
+def zbytes(tmp_path, name, subs):
+    return make_zip(tmp_path / f"src-{name}.zip", subs).read_bytes()
+
+
+def test_ingest_loads_new_files_rechecks_only_the_newest_two_and_deletes_raw(con, tmp_path):
+    files = {n: (zbytes(tmp_path, n, []), "Wed, 04 Sep 2024 15:10:02 GMT")
+             for n in ("2024q1_notes", "2024q2_notes", "2024_07_notes", "2024_08_notes")}
+    client = FakeClient(tmp_path, files)
+    s = gc.ingest(con, client, tmp_path / "raw", log=lambda *a: None)
+    assert (s.loaded, s.skipped) == (4, 0)
+    assert not list((tmp_path / "raw").glob("*.zip"))
+    client.calls.clear()
+    s = gc.ingest(con, client, tmp_path / "raw", log=lambda *a: None)
+    assert (s.loaded, s.skipped) == (0, 4)
+    assert [c for c in client.calls if c[0] == "download"] == [("download", "2024_07_notes"), ("download", "2024_08_notes")]
+
+
+def test_ingest_limit(con, tmp_path):
+    files = {n: (zbytes(tmp_path, n, []), None) for n in ("2024q1_notes", "2024q2_notes", "2024_07_notes")}
+    s = gc.ingest(con, FakeClient(tmp_path, files), tmp_path / "raw", limit=1, log=lambda *a: None)
+    assert s.loaded == 1
+    assert con.sql("SELECT name FROM fsn_files").fetchall() == [("2024q1_notes",)]
+
+
+# --- screen ------------------------------------------------------------------------
+
+def test_nothing_loaded_is_unknown(con):
+    r = row(con)
+    assert (r["going_concern"], r["gc_label"], r["fsn_through"]) == (None, None, None)
+    assert "going_concern" not in r["signals"]
+
+
+def test_a_going_concern_10k_is_a_signal_with_its_sentence(con, tmp_path):
+    load_window(con, tmp_path, [tenk("old", "2023-09-01", None), tenk("a1", "2024-03-01", GC_TEXT)])
+    r = row(con)
+    assert r["going_concern"] is True and "going_concern" in r["signals"]
+    assert (r["gc_label"], r["gc_10k_filed"], r["gc_10k_accn"], r["fsn_through"]) == (
+        "gc", date(2024, 3, 1), "a1", date(2024, 8, 31))
+    assert r["gc_sentence"].startswith("These factors raise substantial doubt")
+
+
+def test_the_latest_10k_decides(con, tmp_path):
+    load_window(con, tmp_path, [tenk("a0", "2023-08-01", GC_TEXT), tenk("a1", "2024-07-15", BOILER)])
+    r = row(con)
+    assert (r["going_concern"], r["gc_label"], r["gc_10k_accn"]) == (False, "mention", "a1")
+    assert "going_concern" not in r["signals"]
+
+
+def test_a_10k_published_after_as_of_is_never_read(con, tmp_path):
+    # The August file is published 2024-09-04, the day after AS_OF: its 10-K is not known yet.
+    load_window(con, tmp_path, [tenk("a0", "2023-08-01", None), tenk("a1", "2024-08-20", GC_TEXT)],
+                published={"2024_08_notes": "2024-09-04"})
+    r = row(con)
+    assert (r["going_concern"], r["gc_10k_accn"], r["fsn_through"]) == (False, "a0", date(2024, 7, 31))
+    assert row(con, date(2024, 9, 4))["going_concern"] is True
+
+
+def test_a_missing_month_in_the_window_is_unknown(con, tmp_path):
+    load_window(con, tmp_path, [tenk("a1", "2024-03-01", None)], skip=("2023q4_notes",))
+    r = row(con)
+    assert (r["going_concern"], r["gc_label"], r["fsn_through"]) == (None, None, None)
+
+
+def test_no_10k_in_the_window_is_no_reading(con, tmp_path):
+    load_window(con, tmp_path, [tenk("old", "2023-05-01", GC_TEXT)])      # 2023q2, more than 450 days back
+    r = row(con)
+    assert (r["going_concern"], r["gc_label"], r["fsn_through"]) == (None, None, date(2024, 8, 31))
+
+
+def test_going_concern_never_changes_status_rank_or_shortlist(tmp_path):
+    def build(with_gc):
+        c = connect(":memory:")
+        add_company(c, CIK, "ACME", cheap_company())
+        add_buy(c, CIK, "b1")
+        if with_gc:
+            load_window(c, tmp_path, [tenk("a1", "2024-03-01", GC_TEXT)])
+        return {t: (r["status"], r["rank"], r["failed_filters"], r["issues"], r["flags"],
+                    [x for x in r["signals"] if x != "going_concern"])
+                for t, r in screen_rows(c).items()}
+    assert build(True) == build(False)
+
+
+# --- vault --------------------------------------------------------------------------
+
+def test_company_note_dashboard_and_source_note_show_going_concern(con, tmp_path):
+    add_buy(con, CIK, "b1")
+    load_window(con, tmp_path, [tenk("0001-24-000001", "2024-03-01", GC_TEXT)])
+    vault = tmp_path / "vault"
+    sync_vault(con, vault, AS_OF)
+    note = (vault / "Companies" / "ACME.md").read_text()
+    meta = dict(split_note(note)[0])
+    assert meta["going_concern"] is True and "going_concern" in meta["signals"]
+    assert ("The 10-K filed 2024-03-01 says substantial doubt exists about the company's ability to continue as a "
+            "going concern: \"These factors raise substantial doubt about the Company's ability to continue as a "
+            "going concern.\"") in note
+    assert "SEC's text covers 10-Ks filed through 2024-08-31; a later 10-K is not read yet." in note
+    assert "10-K going-concern text filed 2024-03-01" in (vault / "Dashboard.md").read_text()
+    source = (vault / "Sources" / "SEC Financial Statement and Notes data sets.md").read_text()
+    assert "Last-Modified" in source and "substantial doubt" in source
+    assert sum(sync_vault(con, vault, AS_OF).written.values()) == 0
+
+
+def test_the_note_says_unknown_none_or_no_reading(con, tmp_path):
+    add_buy(con, CIK, "b1")
+    sync_vault(con, tmp_path / "v1", AS_OF)
+    n1 = (tmp_path / "v1" / "Companies" / "ACME.md").read_text()
+    assert ("Going-concern reading unknown: SEC's Financial Statement and Notes text is not loaded for every month "
+            "of the 450 days to 2024-09-03.") in n1
+    assert dict(split_note(n1)[0])["going_concern"] is None
+    load_window(con, tmp_path, [tenk("a1", "2024-07-15", BOILER)])
+    sync_vault(con, tmp_path / "v2", AS_OF)
+    assert ("The 10-K filed 2024-07-15 does not state that substantial doubt exists about the company's ability "
+            "to continue as a going concern.") in (tmp_path / "v2" / "Companies" / "ACME.md").read_text()
