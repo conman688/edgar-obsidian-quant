@@ -186,7 +186,7 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
                         {eight_k},
                         CASE WHEN r.short_interest_pct >= {HIGH_SHORT_INTEREST} THEN 'high_short_interest' END,
                         CASE WHEN st.new_13d THEN 'new_13d' END,
-                        CASE WHEN cov144.has_144 AND f144.pending_usd > 0 THEN 'form144_pending' END],
+                        CASE WHEN cov144.has_144 AND f144.pending_n > 0 THEN 'form144_pending' END],
                        lambda x: x IS NOT NULL) AS signals,
            ev.accns AS form8k_accns, res.last_results_8k,
            -- Schedule 13D/13G stakes of 5% or more (M12-B7)
@@ -203,6 +203,10 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
            CASE WHEN cov144.has_144 THEN coalesce(f144.sellers, 0) END AS form144_sellers_90d,
            CASE WHEN cov144.has_144 THEN CAST(f144.planned_usd AS DOUBLE) END AS form144_planned_90d_usd,
            CASE WHEN cov144.has_144 THEN CAST(coalesce(f144.pending_usd, 0) AS DOUBLE) END AS form144_pending_usd,
+           CASE WHEN cov144.has_144 THEN coalesce(f144.pending_n, 0) END AS form144_pending_notices,
+           -- Review C4: notices whose value is far from units x close, left out of every sum above.
+           CASE WHEN cov144.has_144 THEN coalesce(f144.unchecked, 0) END AS form144_unchecked_90d,
+           CASE WHEN cov144.has_144 THEN CAST(coalesce(f144.unchecked_usd, 0) AS DOUBLE) END AS form144_unchecked_usd,
            CASE WHEN cov144.has_144 THEN f144.last_filed END AS form144_last_filed
     FROM x r LEFT JOIN fl ON fl.issuer_cik = r.cik
     LEFT JOIN ev ON ev.cik = r.cik

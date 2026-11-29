@@ -140,8 +140,11 @@ with the largest 13D holder (signal `new_13d` for an initial 13D in the last 90 
 loads it by hand (XML schedules from 2024-12-18, legacy 13D text from 2001); it is not scheduled.
 A "Form 144 notices" line sums the notices of proposed sales filed in the 90 days to the sync
 date: sellers, proposed value, the part under a 10b5-1 plan, and (signal `form144_pending`) the
-part filed in the last 10 days, outside a plan, with no Form 4 sale by that seller yet. `ingest
-144` loads it by hand (XML notices from 2023q2); it is not scheduled.
+part filed in the last 10 days, outside a plan, with no Form 4 sale by that seller yet. A notice
+whose value is more than 10 times (or under a tenth of) its units at the last close in the 30 days
+to its filing, or with no such close, is left out of every amount and named as left out (about 1%
+of notices; one states $4.1B for 12,000 shares). `ingest 144` loads it by hand (XML notices from
+2023q2); it is not scheduled.
 `Sources/` holds one note per added
 data source with its terms and known-at rule. The dashboard's "Macro" line gives the 10y-2y
 Treasury spread, NFCI, VIX, VIX9D/VIX and VVIX as known on the sync date, with regime labels
@@ -353,7 +356,9 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 - Form 144 notices (M12) are known from the filing date. A 144/A replaces the notice it names from
   its own filing date. Sums are NULL (unknown) unless the whole 90-day window is indexed and
   loaded, and before 2023-07-30 (electronic filing in full from 2023-05-01). The seller is the
-  header's reporting owner, never the XML filer, which can be a filing agent.
+  header's reporting owner, never the XML filer, which can be a filing agent. A notice's value counts
+  only against a close dated on or before its filing; the frontmatter total is NULL when a notice
+  was left out of it.
 - FRED macro series (M12) are known at their ALFRED vintage date (`realtime_start`), so a revised
   value is read as it was published on or before `as_of`. The FRED key (`FRED_API_KEY`) goes only
   to api.stlouisfed.org, with redirects refused. Cboe closes (M12) are known at the later of the

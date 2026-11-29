@@ -710,6 +710,12 @@ def stakes_sql() -> str:
 FORM144_FROM = date(2023, 5, 1)         # electronic in full: weekly notices 250 -> 645 that week
 FORM144_WINDOW_DAYS = 90
 FORM144_PENDING_DAYS = 10               # Form 4 follows within 10 days for 173 of 176 matched notices
+# Review C4: a notice's stated value counts only within FORM144_CHECK_RATIO of units x the issuer's
+# newest close in the FORM144_CHECK_DAYS to its filing. Real data (101,293 notices): median ratio
+# 1.000, p1 0.816, p99 1.135; 89 state over 10x (TENB, $4.1B for 12,000 units) and hold 17.5% of
+# all notice dollars. 516 have no close in 30 days, the same as with no limit (10 days: 862).
+FORM144_CHECK_RATIO = 10
+FORM144_CHECK_DAYS = 30
 
 
 def form144_coverage_sql() -> str:
@@ -726,13 +732,24 @@ def form144_sql() -> str:
     whose seller has no Form 4 sale (code S) of the issuer, known by as_of and not replaced by a
     4/A by then (form4_effective), dated from 3 days before the proposed sale date: the sale is
     announced but not reported yet. Sellers outside
-    Section 16 never file Form 4, so theirs stay pending for the whole span."""
-    w, pd = FORM144_WINDOW_DAYS, FORM144_PENDING_DAYS
+    Section 16 never file Form 4, so theirs stay pending for the whole span.
+    checked (review C4): the value is within FORM144_CHECK_RATIO either way of units x the newest
+    close dated on or before the filing and at most FORM144_CHECK_DAYS earlier. Every dollar sum
+    reads checked notices only; the others are counted (unchecked, unchecked_usd at the stated
+    amount) and still count as sellers and pending notices."""
+    w, pd, k, cd = FORM144_WINDOW_DAYS, FORM144_PENDING_DAYS, FORM144_CHECK_RATIO, FORM144_CHECK_DAYS
     return f"""
-    WITH n AS (SELECT *, coalesce(CAST(seller_cik AS VARCHAR), seller_name, accn) AS seller FROM form144_notices
+    WITH n0 AS (SELECT *, coalesce(CAST(seller_cik AS VARCHAR), seller_name, accn) AS seller FROM form144_notices
                WHERE filed <= $as_of AND filed > $as_of - INTERVAL {w} DAY AND issuer_cik IS NOT NULL
                  AND accn NOT IN (SELECT previous_accn FROM form144_notices
                                   WHERE filed <= $as_of AND previous_accn IS NOT NULL)),
+         n AS (SELECT n0.*, coalesce(n0.units > 0 AND n0.market_value::DOUBLE BETWEEN n0.units * c.close / {k}
+                                                                         AND n0.units * c.close * {k}, false) AS checked
+               FROM n0 LEFT JOIN LATERAL (
+                   SELECT p.close_raw AS close FROM prices p
+                   WHERE p.cik = n0.issuer_cik AND p.close_raw > 0
+                     AND p.price_date <= n0.filed AND p.price_date >= n0.filed - INTERVAL {cd} DAY
+                   ORDER BY p.price_date DESC LIMIT 1) c ON true),
          p AS (SELECT n.* FROM n
                WHERE n.filed > $as_of - INTERVAL {pd} DAY AND n.plan_adopted IS NULL
                  -- Form 4 as amended by as_of: a 4/A that replaces the sale brings the notice back.
@@ -741,10 +758,14 @@ def form144_sql() -> str:
                                    AND t.txn_code = 'S' AND NOT t.is_derivative
                                    AND t.txn_date <= t.filed    -- a later date is a typo (2033 in a 2026 filing)
                                    AND t.txn_date >= coalesce(n.approx_sale_date, n.filed) - INTERVAL 3 DAY))
-    SELECT n.issuer_cik AS cik, sum(n.market_value) AS usd, count(DISTINCT n.seller) AS sellers,
-           sum(n.market_value) FILTER (WHERE n.plan_adopted IS NOT NULL) AS planned_usd,
-           max(n.filed) AS last_filed, any_value(pp.pending_usd) AS pending_usd
-    FROM n LEFT JOIN (SELECT issuer_cik, sum(market_value) AS pending_usd FROM p GROUP BY issuer_cik) pp
+    SELECT n.issuer_cik AS cik, sum(n.market_value) FILTER (WHERE n.checked) AS usd,
+           count(DISTINCT n.seller) AS sellers,
+           sum(n.market_value) FILTER (WHERE n.checked AND n.plan_adopted IS NOT NULL) AS planned_usd,
+           count(*) FILTER (WHERE NOT n.checked) AS unchecked,
+           sum(n.market_value) FILTER (WHERE NOT n.checked) AS unchecked_usd,
+           max(n.filed) AS last_filed, any_value(pp.pending_usd) AS pending_usd, any_value(pp.pending_n) AS pending_n
+    FROM n LEFT JOIN (SELECT issuer_cik, sum(market_value) FILTER (WHERE checked) AS pending_usd, count(*) AS pending_n
+                      FROM p GROUP BY issuer_cik) pp
       USING (issuer_cik)
     GROUP BY n.issuer_cik
     """

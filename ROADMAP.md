@@ -605,6 +605,11 @@ Phase B: medium effort (after Phase A)
      and signal `form144_pending` for a notice filed in the last 10 days, outside a plan, with no
      Form 4 sale yet. The form.idx index, fetch and coverage code is shared with 13D/13G
      (`src/ingestion/form_index.py`).
+   - **Filer typos in the value (review C4).** In the full load (101,293 notices), stated value
+     over units x the last close has median 1.000 (p1 0.816, p99 1.135), but 89 notices are above
+     10x and hold 17.5% of all notice dollars (TENB: $4.1B for 12,000 shares). A value counts only
+     within 10x either way of units x a close in the 30 days to the filing; the rest are left out
+     of the sums and named.
 9. NT 10-K / NT 10-Q late-filing flags.
    Verified 2026-11-28. Sources:
    - `submissions.zip` of 2026-11-28 (sha256 `ea44648f…`, the snapshot the weekly loaded), read in

@@ -46,7 +46,9 @@ locks the database.
 - Schedule 13D/13G stakes (M12) are read only from their filing date, never the event date.
   The XML is parsed with any DTD refused.
 - Form 144 notices (M12) are read only from their filing date, with any DTD refused. A Form 144
-  sum is NULL, not 0, when its 90-day window is not indexed and loaded.
+  sum is NULL, not 0, when its 90-day window is not indexed and loaded. A notice's value enters a
+  sum only within 10x of units x a close dated on or before its filing (at most 30 days earlier);
+  the others are counted and named as left out, never summed.
 - M12 signals (`signals`, insider-sell columns) are informational: they never change a filter,
   status, rank or the shortlist until a backtest variant positive in both halves is approved.
 - Factor files (M12-A5) are dated snapshots checked against their sha256 manifest. They explain

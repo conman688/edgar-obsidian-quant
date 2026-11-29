@@ -123,7 +123,10 @@ SOURCES["SEC Form 144 notices"] = {
     "what": "Notices of proposed sales of restricted or control securities by affiliates (officers, directors, "
             "10% holders and others): the seller, the proposed units and market value, the approximate sale date, "
             "how the shares were acquired and any 10b5-1 plan adoption date. An intention to sell, not a sale. "
-            "Informational only.",
+            "Informational only. The market value is the seller's estimate and has filer typos: 89 of 100,760 "
+            "notices with units and a prior close state more than 10 times units x that close. A value enters a "
+            "sum only within 10 times either way of units x the newest close dated on or before the filing, at most "
+            "30 days earlier; other notices are left out of the amounts and named on the company note.",
     "access": "Public, no key: the quarterly EDGAR form.idx lists the filings, each fetched as a full submission "
               "through the SEC client (8 requests a second, project User-Agent). No SEC bulk data set covers Form 144.",
     "terms": "SEC filings, public.",
@@ -408,7 +411,9 @@ def sync_vault(con: duckdb.DuckDBPyConnection, vault: Path, as_of: date, filters
             "short_interest_pct": _r(r["short_interest_pct"]), "days_to_cover": _r(r["days_to_cover"], 2),
             "inst_holders": r["inst_holders"], "inst_pct": _r(r["inst_pct"]), "inst_pct_note": r["inst_pct_note"],
             "holders_13d": r["holders_13d"], "holders_13g": r["holders_13g"],
-            "form144_90d_usd": _r(r["form144_90d_usd"], 0),
+            # No total when a notice was left out of it (review C4): the sum would be incomplete.
+            "form144_90d_usd": _r(r["form144_90d_usd"], 0) if not r["form144_unchecked_90d"] else None,
+            "form144_unchecked_90d": r["form144_unchecked_90d"],
             "drawdown_52w": _r(r["drawdown_52w"]),
             "mcap": _r(r["mcap"], 0), "as_of": as_of, "price_date": r["price_date"], "issues": list(r["issues"]), "flags": list(r["flags"]),
             "rf_new_sentences": len(rl["new"]) if rl and rl["status"] == "ok" else None,
