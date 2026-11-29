@@ -138,6 +138,13 @@ reporting one. `ingest 13f` loads it by hand; it is not scheduled. A "5% holders
 counts the filers whose latest Schedule 13D or 13G, filed by the sync date, reports 5% or more,
 with the largest 13D holder (signal `new_13d` for an initial 13D in the last 90 days). `ingest 13dg`
 loads it by hand (XML schedules from 2024-12-18, legacy 13D text from 2001); it is not scheduled.
+A "Form 144 notices" line sums the notices of proposed sales filed in the 90 days to the sync
+date: sellers, proposed value, the part under a 10b5-1 plan, and (signal `form144_pending`) the
+part filed in the last 10 days, outside a plan, with no Form 4 sale by that seller yet. A notice
+whose value is more than 10 times (or under a tenth of) its units at the last close in the 30 days
+to its filing, or with no such close, is left out of every amount and named as left out (about 1%
+of notices; one states $4.1B for 12,000 shares). `ingest 144` loads it by hand (XML notices from
+2023q2); it is not scheduled.
 A "Going concern" section reads the latest 10-K or 10-KT filed in the 450 days to the sync date
 (signal `going_concern` when a sentence says substantial doubt exists about the company's ability
 to continue as a going concern, quoted in the note), from SEC's Financial Statement and Notes
@@ -351,6 +358,12 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
   counted (filers often stop filing without an exit). Group members repeat the same shares, so a
   filing counts its largest reporting person, never the sum.
   Counts are NULL (unknown) outside the indexed quarters, and 13G counts before 2024-12-18.
+- Form 144 notices (M12) are known from the filing date. A 144/A replaces the notice it names from
+  its own filing date. Sums are NULL (unknown) unless the whole 90-day window is indexed and
+  loaded, and before 2023-07-30 (electronic filing in full from 2023-05-01). The seller is the
+  header's reporting owner, never the XML filer, which can be a filing agent. A notice's value counts
+  only against a close dated on or before its filing; the frontmatter total is NULL when a notice
+  was left out of it.
 - Going-concern readings (M12) are known from the day SEC published the Financial Statement and
   Notes zip that holds the 10-K (its Last-Modified for those bytes), never the filing date: a
   monthly zip comes weeks later. Each zip's bytes give each 10-K its own reading from their own

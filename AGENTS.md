@@ -45,6 +45,10 @@ locks the database.
   only reports filed by it.
 - Schedule 13D/13G stakes (M12) are read only from their filing date, never the event date.
   The XML is parsed with any DTD refused.
+- Form 144 notices (M12) are read only from their filing date, with any DTD refused. A Form 144
+  sum is NULL, not 0, when its 90-day window is not indexed and loaded. A notice's value enters a
+  sum only within 10x of units x a close dated on or before its filing (at most 30 days earlier);
+  the others are counted and named as left out, never summed.
 - Going-concern readings (M12) are read only from the Financial Statement and Notes zip's
   publication (Last-Modified), never the 10-K's filing date, and only with every month of the
   450-day window loaded. A changed reading in republished bytes counts only from those bytes'

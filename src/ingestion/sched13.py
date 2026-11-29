@@ -12,63 +12,24 @@ Live facts (SEC, 2026-11-27; ROADMAP item 7):
 """
 import html
 import re
-import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import date, datetime
 
 import duckdb
 
+from src.ingestion import form_index
 from src.ingestion.form13f import valid_cusip
+from src.ingestion.form_index import FILING_URL, FORM_WIDTH, INDEX_URL, FetchStats  # noqa: F401
 from src.ingestion.related_party import _refuse_dtd
 
 SCHEMA_VERSION = 1
-INDEX_URL = "https://www.sec.gov/Archives/edgar/full-index/{year}/QTR{n}/form.idx"
-FILING_URL = "https://www.sec.gov/Archives/{path}"
 # form.idx type -> (schedule, amendment, source)
 FORMS = {"SCHEDULE 13D": ("13D", False, "xml"), "SCHEDULE 13D/A": ("13D", True, "xml"),
          "SCHEDULE 13G": ("13G", False, "xml"), "SCHEDULE 13G/A": ("13G", True, "xml"),
          "SC 13D": ("13D", False, "text"), "SC 13D/A": ("13D", True, "text")}
-FORM_WIDTH = 17
 COLUMNS = ("accn", "form", "amendment", "form_type", "source", "issuer_cik", "filer_cik", "filer_name", "cusip",
            "event_date", "filed", "accepted", "rule", "persons", "shares", "pct")
-
-
-# --- index ------------------------------------------------------------------------------
-
-def parse_form_index(text: str) -> list[tuple[str, int, str, date, str]]:
-    """(accn, cik, form_type, filed, path) for the FORMS lines of a form.idx."""
-    out = []
-    for line in text.splitlines():
-        form = line[:FORM_WIDTH].strip()
-        if form not in FORMS:
-            continue
-        _, cik, filed, path = line.rsplit(None, 3)
-        accn = path.rsplit("/", 1)[1].removesuffix(".txt")
-        out.append((accn, int(cik), form, date.fromisoformat(filed), path))
-    return out
-
-
-def load_index(con: duckdb.DuckDBPyConnection, quarter: str, text: str, now: datetime | None = None) -> int:
-    """Replace one quarter's lines. `now` is when the index was read: filings made from that day
-    on are not in it, so counts are unknown from then until the quarter is read again."""
-    rows = [(quarter, *r) for r in parse_form_index(text)]
-    con.begin()
-    try:
-        con.execute("DELETE FROM sched13_index WHERE quarter = ?", [quarter])
-        if rows:                        # a quarter can list none of FORMS
-            con.executemany("INSERT OR IGNORE INTO sched13_index VALUES (?, ?, ?, ?, ?, ?)", rows)
-        con.execute("INSERT OR REPLACE INTO sched13_quarters VALUES (?, ?, ?)", [quarter, len(rows), now or datetime.now()])
-        con.commit()
-    except BaseException:
-        con.rollback()
-        raise
-    return len(rows)
-
-
-def indexed_quarters(con: duckdb.DuckDBPyConnection) -> set[str]:
-    return {r[0] for r in con.execute("SELECT quarter FROM sched13_quarters").fetchall()}
 
 
 # --- parsing --------------------------------------------------------------------------
@@ -190,70 +151,29 @@ def parse_submission(raw: bytes, accn: str, form_type: str) -> dict | None:
             "filed": h["filed"], "accepted": h["accepted"], **body}
 
 
-# --- fetching -------------------------------------------------------------------------
+# --- index and fetching (shared with Form 144: form_index) ---------------------------
 
-@dataclass
-class FetchStats:
-    pending: int = 0
-    done: int = 0
-    skipped: int = 0
-    failed: int = 0
-    seconds: float = 0.0
+SOURCE = form_index.Source("sched13", frozenset(FORMS), "sched13_stakes", COLUMNS, parse_submission,
+                           "no schedule document")
+
+
+def parse_form_index(text: str) -> list[tuple[str, int, str, date, str]]:
+    """(accn, cik, form_type, filed, path) for the FORMS lines of a form.idx."""
+    return form_index.parse_form_index(text, SOURCE.forms)
+
+
+def load_index(con: duckdb.DuckDBPyConnection, quarter: str, text: str, now: datetime | None = None) -> int:
+    return form_index.load_index(con, SOURCE, quarter, text, now)
+
+
+def indexed_quarters(con: duckdb.DuckDBPyConnection) -> set[str]:
+    return form_index.indexed_quarters(con, SOURCE)
 
 
 def pending_filings(con: duckdb.DuckDBPyConnection, limit: int | None = None) -> list[tuple[str, str, str]]:
-    """Indexed filings that list a priced company (as subject or filer) and are not loaded yet.
-    The path is the subject's when that is priced, else any listed one."""
-    return con.execute(f"""
-        SELECT i.accn, arg_min(i.path, i.cik NOT IN (SELECT cik FROM price_status)), min(i.form_type)
-        FROM sched13_index i
-        WHERE i.accn IN (SELECT accn FROM sched13_index WHERE cik IN (SELECT cik FROM price_status))
-          AND i.accn NOT IN (SELECT accn FROM sched13_filings WHERE status IN ('done', 'skipped'))
-        GROUP BY i.accn ORDER BY min(i.filed), i.accn {f'LIMIT {int(limit)}' if limit else ''}
-    """).fetchall()
+    return form_index.pending_filings(con, SOURCE, limit)
 
 
 def fetch_filings(con: duckdb.DuckDBPyConnection, get: Callable[[str], bytes], limit: int | None = None,
                   batch_size: int = 50, progress: Callable[[FetchStats], None] | None = None) -> FetchStats:
-    """Fetch and store pending filings. Each batch commits on its own, so a stopped run resumes
-    where it left off; failures are retried on the next run."""
-    t0, stats = time.monotonic(), FetchStats()
-    todo = pending_filings(con, limit)
-    stats.pending = len(todo)
-    for i in range(0, len(todo), batch_size):
-        rows, ledger_rows = [], []
-        for accn, path, form_type in todo[i:i + batch_size]:
-            now = datetime.now()
-            try:
-                r = parse_submission(get(FILING_URL.format(path=path)), accn, form_type)
-                if r is None:
-                    ledger_rows.append((accn, "skipped", "no schedule document", now))
-                    stats.skipped += 1
-                    continue
-                rows.append(r)
-                ledger_rows.append((accn, "done", None, now))
-                stats.done += 1
-            except Exception as e:
-                if getattr(getattr(e, "response", None), "status_code", None) == 404:
-                    # SEC no longer serves it (live: 0000940180-01-500261): retrying never helps,
-                    # and a pending filing holds coverage back.
-                    ledger_rows.append((accn, "skipped", "404 at SEC", now))
-                    stats.skipped += 1
-                    continue
-                ledger_rows.append((accn, "failed", repr(e)[:300], now))
-                stats.failed += 1
-        con.begin()
-        try:
-            if rows:
-                ph = ",".join("?" * len(COLUMNS))
-                con.executemany(f"INSERT OR REPLACE INTO sched13_stakes ({','.join(COLUMNS)}) VALUES ({ph})",
-                                [[r[c] for c in COLUMNS] for r in rows])
-            con.executemany("INSERT OR REPLACE INTO sched13_filings VALUES (?, ?, ?, ?)", ledger_rows)
-            con.commit()
-        except BaseException:
-            con.rollback()
-            raise
-        if progress:
-            progress(stats)
-    stats.seconds = time.monotonic() - t0
-    return stats
+    return form_index.fetch_filings(con, SOURCE, get, limit, batch_size, progress)
