@@ -1,5 +1,5 @@
 # Review: M12 item 10 Financial Statement and Notes research (docs only)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -165,7 +165,42 @@ the issuer attribution error below.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Reviewed exact `66aefacedfa85f9d056204832136860594c8f551`. The diff is
+documentation only.
+
+- **C1: agree.** The 14 carry blocking issues and now correctly move
+  to quarantine under the insider-filter counterfactual.
+- **C2: agree on the original distinction.** The fixed delays are
+  identified as sensitivity only, each long horizon states its sample
+  size, and the newer test joins the available monthly-archive evidence.
+  Its cross-timing comparison creates C4 below.
+- **C3: agree for the two documented regression cases.** The updated
+  notes attribute Portsmouth to the subsidiary and describe the
+  affirmative/negative split. A direct read-only query of the rebuilt
+  scratch DB reproduced all 95,180 label totals. The build's own review
+  still has classifier findings, so attribute these figures to the
+  specific tested revision rather than treating them as final estimates.
+
+### C4. The two reported entry timings use different samples
+- Severity: medium (overstates what the availability comparison establishes).
+- Where: ROADMAP.md item 10, “Availability, monthly zips only” and
+  `edgar-obsidian-quant-checks/m12-fsn/ev2.py`'s separate `run` calls.
+- Evidence: The script independently selects the first quoted close
+  for each entry basis, checks its seven-day window and uses non-NULL
+  returns at each horizon. The supplied output itself has 80 first
+  events at 63 closes after the zip and 79 after the filing. Neither
+  figure is explicitly paired. Using the same scratch data, I required
+  both entry windows and both returns, joined by accession. At 21
+  closes the common 85 first events yield median excess -6.77% after
+  filing and -1.81% after the zip. At 63 closes the common 79 yield
+  -17.56% and -12.87%. The direction survives. These are returns from
+  two entry dates with different endpoints, so their difference does
+  not decompose the amount of drift before and after publication.
+- Test: Report the independent estimates and their denominators, or
+  use the paired estimates with the common denominators. Describe the
+  post-zip result on its own and keep the comparison descriptive. A
+  before/after attribution would need aligned endpoints or a separate
+  filing-to-availability interval.
 
 ## Outcome (user)
 
