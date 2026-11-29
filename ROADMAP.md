@@ -704,6 +704,7 @@ Phase B: medium effort (after Phase A)
        company (about 3,000 a year, two requests each). Known-at = `filed`. Same classifier.
      The returns hold with the bulk lag, so bulk alone is enough to start. Default text
      ("event of default", `DebtDefault*`) was not measured here; it is left out.
+   - Status: research recorded in PR #53, review `reviews/M12-10-fsn-research.md`.
 11. Faster facts refresh: SEC republishes the bulk zips nightly; the weekly refresh can be days stale.
 
 Phase C: optional, low value for this screener
