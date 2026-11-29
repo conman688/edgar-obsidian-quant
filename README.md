@@ -353,10 +353,14 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
   Counts are NULL (unknown) outside the indexed quarters, and 13G counts before 2024-12-18.
 - Going-concern readings (M12) are known from the day SEC published the Financial Statement and
   Notes zip that holds the 10-K (its Last-Modified for those bytes), never the filing date: a
-  monthly zip comes weeks later. A republished zip keeps each 10-K's earliest date. Readings are
-  NULL (unknown) unless loaded zips cover every month of the 450 days to `as_of`, so a missing zip
-  never reads as "no doubt". Only original 10-K and 10-KT, the consolidated entity's facts, and
-  fixed sentence rules (tags alone miss 78% of such 10-Ks); 10-K/A and 20-F/40-F are not read.
+  monthly zip comes weeks later. Each zip's bytes give each 10-K its own reading from their own
+  date, and the newest reading public by `as_of` counts, so a republished zip that reads a 10-K
+  differently never takes an earlier date. Readings are NULL (unknown) unless loaded zips cover
+  every month of the 450 days to `as_of`, so a missing zip never reads as "no doubt", and NULL
+  for a 10-K with no readable consolidated text block. Only original 10-K and 10-KT, the
+  consolidated entity's facts, and fixed sentence rules (tags alone miss 78% of such 10-Ks); a
+  doubt about another entity (a subsidiary, a tenant) is not the issuer's. 10-K/A and 20-F/40-F
+  are not read.
 - FRED macro series (M12) are known at their ALFRED vintage date (`realtime_start`), so a revised
   value is read as it was published on or before `as_of`. The FRED key (`FRED_API_KEY`) goes only
   to api.stlouisfed.org, with redirects refused. Cboe closes (M12) are known at the later of the

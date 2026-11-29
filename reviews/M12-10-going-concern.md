@@ -1,5 +1,5 @@
 # Review: M12 item 10 Going-concern doubt from SEC FSN zips
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -179,7 +179,75 @@ status, rank, failed-filter, flag, issue or other-signal differences in
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Every finding was reproduced first with a failing test, committed before its fix:
+- `ea19e76`: C1-C4.
+- `96fda35` and `afb2876`: the C3 follow-ups below.
+
+Fixes: `ff23e64`, `862889c`. 582 tests pass. Migration 17 changed shape (still unmerged), so the
+round-1 scratch DBs are rebuilt, not migrated.
+
+### C1. Fixed.
+- New table `going_concern_readings`, one row per 10-K per zip bytes (sha256), with its own
+  `known_at` = max(filed, those bytes' Last-Modified date). `going_concern` keeps only the filing.
+- The screen takes, per 10-K, the newest reading public by as_of (current PARSER). The same
+  bytes read by a new PARSER replace their own reading and keep its date.
+- Tests:
+  - `test_c1_a_changed_reading_counts_only_from_its_own_publication`: your Sept/Oct case, plus
+    a reversion in November.
+  - `test_c1_reverse_load_order_gives_the_same_readings`.
+  - `test_c1_a_same_reading_republished_keeps_its_first_date`.
+
+### C2. Fixed.
+- If loading new bytes fails, `ingest` deletes the zip and its `.meta.json` validators, so the
+  retry fetches in full.
+- A 304 whose sha256 is not the committed ledger sha256 (a run that died after the download) is
+  fetched again with `force=True`.
+- Tests: `test_c2_a_failed_refresh_is_applied_on_retry_despite_a_304` (your injected failure
+  then 304) and `test_c2_a_304_whose_bytes_never_committed_fetches_them_again`.
+
+### C3. Fixed.
+- "did / do / does not" needs a real negation. "did alleviate" and "plans do alleviate" read as
+  alleviated.
+- A sentence whose "ability ... to continue" (or "ability of X to") belongs to someone other than
+  the issuer is a `mention` and cannot decide the label. The issuer is recognized by:
+  - a self-reference;
+  - its current or former name (SEC's `former` is now passed);
+  - its initials;
+  - a short acronym sharing its first letter.
+  "X's and Y's ability" counts if either is the issuer.
+- FSN possessive spellings are normalized: "Company s", "Company ' s", "&#8217;s", "`s", "\'s",
+  "?s".
+- The first version of this rule misread those spellings: 97 issuer warnings fell to `mention`
+  in a re-ingest. I caught it in a 30-row hand check, added failing tests from the real
+  sentences (8 spellings, joint subjects, former names, NRG vs GenOn), and fixed it.
+- Tests: `test_c3_*`, including InterGroup's Portsmouth sentences (alone, and paired with an
+  issuer warning, which survives) and PureCycle's "PCT" (stays `alleviated`).
+
+### C4. Fixed.
+- A 10-K with no consolidated text block (tag ending TextBlock, no dimensions, no co-registrant)
+  and no doubt sentence is labeled `unreadable`. Its reading is NULL.
+- The latest 10-K still decides, so an unreadable newer 10-K is never replaced by an older
+  conclusion.
+- The note says: "The 10-K filed X has no readable text for the consolidated company in SEC's
+  Financial Statement and Notes data, so there is no going-concern reading."
+- Tests: `test_c4_*` and the updated consolidated-entity test (no txt, dimension-only and
+  co-registrant-only are all `unreadable`; neutral text is `none`).
+
+### Real data, round 2 (scratch only; `edgar-obsidian-quant-checks/m12-fsn/live2-ingest.log`, `check_screen2.py`)
+- Fresh DB, this head's code: 80 zips, 95,180 10-Ks, 1,147 s. A replay loads 0.
+- One reading per 10-K. Labels: gc 18,419, alleviated 248, mention 5,689, none 70,581,
+  unreadable 243 (Solitron `0001213900-15-004214` is one).
+- Against round 1:
+  - 243 `none` became `unreadable`.
+  - 31 `gc` became `mention`, all checked by hand. Most are another entity's doubt: GenOn in
+    NRG's 10-K, ResCap in Ally's, Five Star in Senior Housing's, InterGroup's hotel, China JVs,
+    Titan and the MGPs.
+  - 16 `none` became `mention`, 3 `gc` became `alleviated`, and 1 `alleviated` became
+    `mention`.
+- InterGroup reads `mention`, PureCycle 2025 `alleviated`, Tel Instrument `gc`.
+- Screen at 2026-11-13 and 11-20: going_concern TRUE 435, FALSE 2,684, NULL 1,084. All TRUE
+  rows fail the screen. 0 status/rank/other-signal differences with vs without the data, and
+  all NULL without it.
 
 ## Re-check (Codex)
 
