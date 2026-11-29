@@ -65,6 +65,15 @@ Shown for reading only: it never changes status or rank. 13F lists long position
 
 Shown for reading only: it never changes status or rank. 13D holders may seek control; 13G holders are passive. Members of a group can each file, so one block of shares can count more than once. See [[SEC Schedules 13D and 13G]].
 
+## Form 144 notices
+
+{% if c.form144_90d_usd is none %}No Form 144 notices are loaded for {{ c.as_of }}.
+{% elif not c.form144_sellers_90d %}No Form 144 notices were filed in the 90 days to {{ c.as_of }}.
+{% else %}Form 144 notices of proposed sales filed in the 90 days to {{ c.as_of }}: {{ c.form144_sellers_90d }} seller{{ "s" if c.form144_sellers_90d > 1 }}, {{ c.form144_90d_usd | usd }}{% if c.form144_planned_90d_usd %} ({{ c.form144_planned_90d_usd | usd }} under 10b5-1 plans){% endif %}.{% if c.form144_pending_notices %} Not on Form 4 yet and outside a plan: {{ c.form144_pending_notices }} notice{{ "s" if c.form144_pending_notices > 1 }}{% if c.form144_pending_usd %}, {{ c.form144_pending_usd | usd }}{% endif %}.{% endif %}{% if c.form144_unchecked_90d %} Left out of the amounts, so they are incomplete: {{ c.form144_unchecked_90d }} notice{{ "s" if c.form144_unchecked_90d > 1 }} stating {{ c.form144_unchecked_usd | usd }} in all, more than 10 times (or under a tenth of) {{ "their" if c.form144_unchecked_90d > 1 else "its" }} units at the last close in the 30 days to {{ "their" if c.form144_unchecked_90d > 1 else "its" }} filing, or with no such close.{% endif %}
+{% endif %}
+
+Shown for reading only: it never changes status or rank. A notice is an intention to sell, not a sale; most sales are reported on Form 4 a day or two later. See [[SEC Form 144 notices]].
+
 ## 8-K events
 
 Red-flag items from Forms 8-K and 8-K/A filed by {{ c.as_of }}: 4.02, 4.01, 2.06 and 3.01 over the last year, 5.02 (any director or officer change, including appointments) over the last 90 days. Shown for reading only: they never change status or rank. SEC's item list is refreshed on Saturdays.

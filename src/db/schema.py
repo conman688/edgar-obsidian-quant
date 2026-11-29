@@ -505,6 +505,49 @@ CREATE TABLE IF NOT EXISTS sched13_stakes (
     pct         DOUBLE                  -- percent of class, NULL when the cover page could not be read
 );
 """),
+    (15, """
+-- M12-B8: Form 144 notices of proposed sales (XML era: electronic in full from 2023-05-01).
+-- Filings come one by one from the quarterly form.idx (each is listed under the issuer and the
+-- seller), as for 13D/13G. Known at the filing date.
+CREATE TABLE IF NOT EXISTS form144_index (
+    quarter    VARCHAR NOT NULL,
+    accn       VARCHAR NOT NULL,
+    cik        INTEGER NOT NULL,
+    form_type  VARCHAR NOT NULL,
+    filed      DATE    NOT NULL,
+    path       VARCHAR NOT NULL,
+    PRIMARY KEY (accn, cik)
+);
+CREATE TABLE IF NOT EXISTS form144_quarters (
+    quarter     VARCHAR PRIMARY KEY,
+    lines       INTEGER   NOT NULL,
+    indexed_at  TIMESTAMP NOT NULL
+);
+CREATE TABLE IF NOT EXISTS form144_filings (
+    accn        VARCHAR PRIMARY KEY,
+    status      VARCHAR   NOT NULL,     -- done, skipped (no Form 144 XML) or failed (retried)
+    error       VARCHAR,
+    fetched_at  TIMESTAMP NOT NULL
+);
+CREATE TABLE IF NOT EXISTS form144_notices (
+    accn              VARCHAR PRIMARY KEY,
+    form_type         VARCHAR NOT NULL,       -- 144 or 144/A
+    amendment         BOOLEAN NOT NULL,
+    previous_accn     VARCHAR,                -- the notice a 144/A replaces
+    issuer_cik        INTEGER,
+    seller_cik        INTEGER,                -- the header's REPORTING-OWNER (the XML filer can be an agent)
+    seller_name       VARCHAR,
+    relationships     VARCHAR,                -- e.g. 'Director, Officer'
+    filed             DATE    NOT NULL,       -- the known-at date
+    accepted          TIMESTAMP,
+    units             DOUBLE,                 -- proposed, summed over classes
+    market_value      DECIMAL(18, 2),         -- aggregate market value of the proposed sale, USD
+    units_outstanding DOUBLE,
+    approx_sale_date  DATE,                   -- the earliest across classes
+    plan_adopted      DATE,                   -- earliest 10b5-1 plan adoption date; NULL = no plan given
+    acquired_how      VARCHAR                 -- distinct natures of acquisition, '; '-joined
+);
+"""),
     (16, """
 -- M12-B9: NT 10-K / NT 10-Q late-filing notices (Form 12b-25) from submissions.zip, loaded beside
 -- the 8-Ks. Known at the filing date. report_date is SEC's metadata and can be wrong.

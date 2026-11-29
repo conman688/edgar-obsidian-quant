@@ -119,6 +119,23 @@ SOURCES["SEC Schedules 13D and 13G"] = {
                 "amendment within two; 13G deadlines shortened from 2024-09-30.",
     "refresh": "Manual (`ingest 13dg`); not scheduled.",
 }
+SOURCES["SEC Form 144 notices"] = {
+    "what": "Notices of proposed sales of restricted or control securities by affiliates (officers, directors, "
+            "10% holders and others): the seller, the proposed units and market value, the approximate sale date, "
+            "how the shares were acquired and any 10b5-1 plan adoption date. An intention to sell, not a sale. "
+            "Informational only. The market value is the seller's estimate and has filer typos: 89 of 100,760 "
+            "notices with units and a prior close state more than 10 times units x that close. A value enters a "
+            "sum only within 10 times either way of units x the newest close dated on or before the filing, at most "
+            "30 days earlier; other notices are left out of the amounts and named on the company note.",
+    "access": "Public, no key: the quarterly EDGAR form.idx lists the filings, each fetched as a full submission "
+              "through the SEC client (8 requests a second, project User-Agent). No SEC bulk data set covers Form 144.",
+    "terms": "SEC filings, public.",
+    "history": "XML era only: electronic filing in full from 2023-05-01 (weekly notices went from about 250 to 645). "
+               "A 90-day sum is known from 2023-07-30.",
+    "known_at": "The filing date: the approximate sale date equals it in 268 of 280 sampled notices. Form 4 reports "
+                "the same sale a median 1 day later (176 of 217 sampled notices have one).",
+    "refresh": "Manual (`ingest 144`); not scheduled.",
+}
 SOURCES["SEC NT 10-K and NT 10-Q notices"] = {
     "what": "Form 12b-25 notices that a 10-K or 10-Q will be late (NT 10-K, NT 10-Q). A notice is due for any "
             "periodic report filed after its due date; with the Part II representations, the report counts as "
@@ -408,6 +425,9 @@ def sync_vault(con: duckdb.DuckDBPyConnection, vault: Path, as_of: date, filters
             "short_interest_pct": _r(r["short_interest_pct"]), "days_to_cover": _r(r["days_to_cover"], 2),
             "inst_holders": r["inst_holders"], "inst_pct": _r(r["inst_pct"]), "inst_pct_note": r["inst_pct_note"],
             "holders_13d": r["holders_13d"], "holders_13g": r["holders_13g"],
+            # No total when a notice was left out of it (review C4): the sum would be incomplete.
+            "form144_90d_usd": _r(r["form144_90d_usd"], 0) if not r["form144_unchecked_90d"] else None,
+            "form144_unchecked_90d": r["form144_unchecked_90d"],
             "nt_count_2y": r["nt_count_2y"],
             "drawdown_52w": _r(r["drawdown_52w"]),
             "mcap": _r(r["mcap"], 0), "as_of": as_of, "price_date": r["price_date"], "issues": list(r["issues"]), "flags": list(r["flags"]),
@@ -442,7 +462,7 @@ def sync_vault(con: duckdb.DuckDBPyConnection, vault: Path, as_of: date, filters
 def _data_dates(con: duckdb.DuckDBPyConnection, as_of: date) -> dict:
     """The newest dated price, Form 4, XBRL fact and 8-K stored by as_of, across all companies.
     Not coverage: an import can have gaps, and a company's own inputs are in its note."""
-    (px, f4, xf, e8, si, q13, sd, nt), = con.execute("""
+    (px, f4, xf, e8, si, q13, sd, n144, nt), = con.execute("""
         SELECT (SELECT max(price_date) FROM prices WHERE price_date <= $as_of),
                (SELECT max(filed) FROM form4_transactions WHERE filed <= $as_of),
                (SELECT max(filed) FROM xbrl_facts WHERE filed <= $as_of),
@@ -450,10 +470,11 @@ def _data_dates(con: duckdb.DuckDBPyConnection, as_of: date) -> dict:
                (SELECT max(settlement_date) FROM short_interest WHERE known_at <= $as_of),
                (SELECT max(period) FROM form13f_periods WHERE deadline <= $as_of AND filers > 0),
                (SELECT max(filed) FROM sched13_stakes WHERE filed <= $as_of),
+               (SELECT max(filed) FROM form144_notices WHERE filed <= $as_of),
                (SELECT max(filed) FROM filings_nt WHERE filed <= $as_of)""",
                               {"as_of": as_of}).fetchall()
     return {"price": px, "form4": f4, "facts": xf, "form8k": e8, "short": si, "form13f": q13, "sched13": sd,
-            "nt": nt}
+            "form144": n144, "nt": nt}
 
 
 def _decisions(con: duckdb.DuckDBPyConnection, journals: list[dict], now: dict, as_of: date) -> list[dict]:
