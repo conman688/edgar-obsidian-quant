@@ -116,16 +116,10 @@ def ingest_companies(con, args) -> None:
 
 
 def _published(path: Path, sha: str) -> datetime | None:
-    """SEC's Last-Modified for exactly these bytes: from the download's `.meta.json` (beside the
-    zip, or the standard one), only when its sha256 matches. Otherwise None (review M12-B9 C2)."""
-    for meta_path in (path.with_name(path.name + ".meta.json"), config.RAW_DIR / "submissions.zip.meta.json"):
-        try:
-            meta = json.loads(meta_path.read_text())
-        except (OSError, ValueError):
-            continue
-        if meta.get("sha256") == sha and meta.get("last_modified"):
-            return email.utils.parsedate_to_datetime(meta["last_modified"])
-    return None
+    """SEC's Last-Modified for exactly these bytes, from the download's `.meta.json` beside the zip
+    or the standard one (review M12-B9 C2, re-check C3)."""
+    return events_8k.provenance((path.with_name(path.name + ".meta.json"),
+                                 config.RAW_DIR / "submissions.zip.meta.json"), sha)
 
 
 def ingest_tickers(con, args) -> None:

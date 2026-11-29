@@ -50,8 +50,41 @@ def is_loaded(con: duckdb.DuckDBPyConnection, sha256: str | None) -> bool:
     return bool(sha256) and ledger.is_done(con, key(sha256), STAGE, SCHEMA_VERSION)
 
 
-def nt_is_loaded(con: duckdb.DuckDBPyConnection, sha256: str | None) -> bool:
-    return bool(sha256) and ledger.is_done(con, key(sha256), NT_STAGE, SCHEMA_VERSION)
+def nt_is_loaded(con: duckdb.DuckDBPyConnection, sha256: str | None, published: datetime | None = None) -> bool:
+    """Notices loaded, and nothing left to gain: either the snapshot is dated, or no usable
+    provenance exists to date it (review re-check C4)."""
+    if not (sha256 and ledger.is_done(con, key(sha256), NT_STAGE, SCHEMA_VERSION)):
+        return False
+    return published is None or _dated(con, sha256)
+
+
+def _dated(con: duckdb.DuckDBPyConnection, sha256: str) -> bool:
+    return bool(con.execute("SELECT 1 FROM filings_nt_snapshots WHERE sha256 = ?", [sha256]).fetchall())
+
+
+def provenance(meta_paths, sha256: str | None) -> datetime | None:
+    """SEC's Last-Modified for exactly these bytes, from a download's `.meta.json`: only a JSON
+    object whose sha256 matches and whose Last-Modified parses with a time zone. Anything else is
+    no provenance, so coverage stays unknown and the notices still load (review re-check C3)."""
+    import email.utils
+    for meta_path in meta_paths:
+        try:
+            meta = json.loads(Path(meta_path).read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(meta, dict) or not sha256 or meta.get("sha256") != sha256:
+            continue
+        raw = meta.get("last_modified")
+        if not isinstance(raw, str):
+            continue
+        try:
+            when = email.utils.parsedate_to_datetime(raw)
+        except (TypeError, ValueError, IndexError):
+            continue
+        if when.tzinfo is None:            # no zone: the day would depend on the host
+            continue
+        return when
+    return None
 
 
 def _date(v) -> date | None:
@@ -120,8 +153,13 @@ def _horizon(newest_by_company: Counter) -> date | None:
 def _load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, stage: str, table: str,
               keep: tuple[str, ...], published: datetime | None = None) -> int:
     assert table in ("filings_8k", "filings_nt"), table
+    date_only = False
     if ledger.is_done(con, key(sha256), stage, SCHEMA_VERSION):
-        return 0
+        # Notices already stored. A snapshot first loaded without provenance is dated now if
+        # provenance has since appeared; nothing is inserted again (review re-check C4).
+        if table != "filings_nt" or published is None or _dated(con, sha256):
+            return 0
+        date_only = True
     inserted = 0
     newest = Counter()                  # NT only: each company file's newest filing day
     batch: list[tuple] = []
@@ -153,7 +191,7 @@ def _load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, stage: st
                             if d]
                     if days:
                         newest[max(days)] += 1
-                if not _profiled(doc):
+                if date_only or not _profiled(doc):
                     continue
                 cik = int(doc["cik"])
                 filings = doc.get("filings") or {}
@@ -170,7 +208,8 @@ def _load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, stage: st
             day = min(horizon, published.astimezone(EASTERN).date())
             con.execute("INSERT OR REPLACE INTO filings_nt_snapshots VALUES (?, ?, ?, now())",
                         [sha256, day - timedelta(days=1), published.astimezone(EASTERN).replace(tzinfo=None)])
-        ledger.mark(con, key(sha256), stage, SCHEMA_VERSION, "done", sha256, output_ref=f"{table}+={inserted}")
+        if not date_only:
+            ledger.mark(con, key(sha256), stage, SCHEMA_VERSION, "done", sha256, output_ref=f"{table}+={inserted}")
         con.commit()
     except BaseException:
         con.rollback()
