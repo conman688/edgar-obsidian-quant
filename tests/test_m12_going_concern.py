@@ -305,7 +305,7 @@ def test_the_latest_10k_decides(con, tmp_path):
 
 def test_a_10k_published_after_as_of_is_never_read(con, tmp_path):
     # The August file is published 2024-09-04, the day after AS_OF: its 10-K is not known yet.
-    load_window(con, tmp_path, [tenk("a0", "2023-08-01", None), tenk("a1", "2024-08-20", GC_TEXT)],
+    load_window(con, tmp_path, [neutral("a0", "2023-08-01"), tenk("a1", "2024-08-20", GC_TEXT)],
                 published={"2024_08_notes": "2024-09-04"})
     r = row(con)
     assert (r["going_concern"], r["gc_10k_accn"], r["fsn_through"]) == (False, "a0", date(2024, 7, 31))
@@ -516,3 +516,34 @@ def test_c4_the_note_says_why_there_is_no_reading(con, tmp_path):
     assert ("The 10-K filed 2024-07-15 has no readable text for the consolidated company in SEC's Financial "
             "Statement and Notes data, so there is no going-concern reading.") in note
     assert dict(split_note(note)[0])["going_concern"] is None
+
+
+@pytest.mark.parametrize("text", [   # real 10-K sentences from the round-2 re-ingest (review C3 follow-up)
+    "These factors raise substantial doubt about the Company s ability to continue as a going concern.",
+    "These conditions raise substantial doubt about the Company&#8217;s ability to continue as a going concern.",
+    "These factors raise substantial doubt regarding the Company`s ability to continue as a going concern.",
+    "These factors raise substantial doubt about the Company\\'s ability to continue as a going concern.",
+    "These factors raise substantial doubt about the Company&amp;#65533;s ability to continue as a going concern.",
+    "Such conditions raise substantial doubts about the Company's long term ability to continue as a going concern.",
+    "These conditions raise substantial doubt as to ability to continue as a going concern.",
+    "Management has concluded that due to the conditions described above, there is substantial doubt about the "
+    "entities ability to continue as a going concern.",
+])
+def test_c3_possessive_spellings_still_mean_the_issuer(text):
+    assert gc.classify([text], name="ACME CORP")[0] == "gc"
+
+
+def test_c3_plans_do_alleviate_is_alleviated():
+    s = ("As a result, the Company has concluded that managements plans do alleviate substantial doubt about the "
+         "Companys ability to continue as a going concern.")
+    assert gc.classify([s], name="SERITAGE GROWTH PROPERTIES")[0] == "alleviated"
+
+
+@pytest.mark.parametrize("text", [
+    "Due to the continued losses and reduced liquidity, there is substantial doubt as to the China JVs ability to "
+    "continue as a going concern.",
+    "Since these plans are preliminary and have not been approved at this date, there is substantial doubt about FOPs "
+    "ability to continue as a going concern.",
+])
+def test_c3_a_named_other_entity_is_not_the_issuer(text):
+    assert gc.classify([text], name="WIRECO WORLDGROUP INC.")[0] == "mention"
