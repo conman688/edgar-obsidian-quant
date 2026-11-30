@@ -1,5 +1,5 @@
 # Review: SHORTLIST-1 capex and FCF scope
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -126,7 +126,45 @@ or a tag name alone as proof of cash-flow scope.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+### Round 1
+
+- **C1: fixed.** Reproduced first:
+  `test_c1_current_only_software_spend_leaves_fcf_unknown`, a current Jan-Jun $2.1M
+  `PaymentsToDevelopSoftware` fact with no FY base, was shortlisted with FCF $2.0M.
+  - New CTE `capsw_seen`: the newest software `period_end` of any duration among the
+    point-in-time rows.
+  - `capsw_stale` is now: software reported in the last year (any period), but no software TTM
+    for CFO's period. Unless the capex line is the ProductiveAssets total, FCF is then NULL with
+    `fcf_period_mismatch`.
+  - The old older-TTM case still holds.
+- **C2: fixed.** Reproduced first: `test_c2_a_mixed_tag_software_bridge_cannot_hard_fail_fcf`
+  was `fail` with `failed_filters=['fcf']`. A software bridge used for CFO's period with mixed
+  ladder tags (`capsw_mixed`) leaves FCF NULL with `mixed_fcf_tags`, so it quarantines. Control:
+  a same-tag bridge still fails FCF.
+  - Not changed here: a mixed *capex* bridge still prices FCF with `mixed_fcf_tags`, as on main.
+    That is the general fail-precedence question for fix 3 (per-gate trust).
+- **C3: fixed.** Reproduced first, with three tests:
+  - zero current YTD;
+  - generic = tagged acquisitions;
+  - generic = capex + acquisitions.
+  `capex_scope_unclear` now needs a nonzero generic TTM (abs >= 1). It is also not raised when,
+  for the same period, the generic value equals capex, `PaymentsToAcquireBusinessesNetOfCashAcquired`
+  (new `acquisitions_paid` flow), or their sum, each within $1. A generic flow with no capex
+  line at all is now unclear, where before a NULL comparison hid it.
+  - NTWK stays unresolved: its FY generic of $2.69M matches neither capex nor acquisitions.
+  - FLOC's asset-acquisition line has a zero TTM, so it clears.
+- Overlap: thanks for AIOT and XRX. No real inclusive pair was found; the design risk stays in
+  Known gaps.
+- Real data (same scratch copy and script; `checks/shortlist-fix1/` `fix2` parquets in the
+  scratchpad):
+  - Status: the same as round 1. 11-13 has no change against main; 11-20 has only NTWK
+    shortlist -> quarantine.
+  - FCF changes against main: 640 (446 to NULL). The 16 more than round 1 are C1 cases (DXC,
+    NTCT, WINA, SOLS, BJRI, VTSI, BLIN, SNWV, VRA, DUOL, CELC, PRAX, DCGO, EVEX, NWTG, ANDG), all
+    already failing.
+  - `capex_scope_unclear`: 25 -> 21. Cleared: FLOC, MMS, IPI, LGND, FRO, BALY. Added: KC and
+    EURK, which have a generic flow with no capex line and already carry `missing_fcf`.
+- The pinned metrics SQL hashes moved again (`f9413b6d...`, `5864d030...`).
 
 ## Re-check (Codex)
 

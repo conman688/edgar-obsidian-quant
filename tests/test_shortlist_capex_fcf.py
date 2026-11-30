@@ -106,3 +106,66 @@ def test_an_old_capex_leg_is_never_used_as_current(con):
     r = val_row(con)
     assert r["fcf_ttm"] is None and "fcf_period_mismatch" in r["issues"]
     assert screen_rows(con)["ACME"]["status"] == "quarantine"
+
+
+# --- review round 1 (Codex) -----------------------------------------------------------
+
+def test_c1_current_only_software_spend_leaves_fcf_unknown(con):
+    """A current YTD software fact with no annual base has no TTM, but it is known spend for
+    CFO's period: FCF must stay unknown, not read as zero."""
+    tags = cheap_company()
+    _fy, current, _prior = flow(2_100_000)
+    tags[SOFTWARE] = [dict(current, val=2_100_000)]
+    add_company(con, CIK, "ACME", tags)
+    add_buy(con, CIK, "f4")
+    r = val_row(con)
+    assert r["fcf_ttm"] is None and "fcf_period_mismatch" in r["issues"]
+    assert screen_rows(con)["ACME"]["status"] == "quarantine"
+
+
+def test_c2_a_mixed_tag_software_bridge_cannot_hard_fail_fcf(con):
+    tags = cheap_company()
+    fy, current, prior = flow(2_100_000)
+    tags[SOFTWARE] = [fy]
+    tags[(GAAP, "PaymentsForSoftware", "USD")] = [current, prior]
+    add_company(con, CIK, "ACME", tags)
+    add_buy(con, CIK, "f4")
+    r = val_row(con)
+    assert r["fcf_ttm"] is None and "mixed_fcf_tags" in r["issues"]
+    row = screen_rows(con)["ACME"]
+    assert row["status"] == "quarantine" and "fcf" not in row["failed_filters"]
+
+
+def test_c2_a_same_tag_software_bridge_still_fails_fcf(con):
+    tags = cheap_company()
+    tags[SOFTWARE] = flow(2_100_000)
+    add_company(con, CIK, "ACME", tags)
+    add_buy(con, CIK, "f4")
+    assert screen_rows(con)["ACME"]["status"] == "fail"
+
+
+def test_c3_a_zero_generic_flow_is_not_a_scope_issue(con):
+    """FLOC: generic FY 71.8M, current 9M 0, prior 9M 71.8M: a zero TTM leg, no unknown capex."""
+    tags = cheap_company()
+    fy, current, prior = flow(2_000_000)
+    tags[GENERIC] = [fy, dict(current, val=0), dict(prior, val=2_000_000)]
+    add_company(con, CIK, "ACME", tags)
+    add_buy(con, CIK, "f4")
+    assert "capex_scope_unclear" not in val_row(con)["issues"]
+    assert screen_rows(con)["ACME"]["status"] == "shortlist"
+
+
+def test_c3_a_generic_flow_equal_to_tagged_acquisitions_is_not_a_scope_issue(con):
+    tags = cheap_company()
+    tags[GENERIC] = flow(3_000_000)
+    tags[(GAAP, "PaymentsToAcquireBusinessesNetOfCashAcquired", "USD")] = flow(3_000_000)
+    add_company(con, CIK, "ACME", tags)
+    assert "capex_scope_unclear" not in val_row(con)["issues"]
+
+
+def test_c3_a_generic_flow_equal_to_capex_plus_acquisitions_is_not_a_scope_issue(con):
+    tags = cheap_company()
+    tags[GENERIC] = flow(3_500_000)
+    tags[(GAAP, "PaymentsToAcquireBusinessesNetOfCashAcquired", "USD")] = flow(3_000_000)
+    add_company(con, CIK, "ACME", tags)
+    assert "capex_scope_unclear" not in val_row(con)["issues"]
