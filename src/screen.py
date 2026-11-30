@@ -121,7 +121,14 @@ def rank_sql(filters: Filters, source: str) -> str:
     trusted_fails = ", ".join(f"CASE WHEN NOT pass_{g} AND NOT {suspect(g)} THEN '{g}' END" for g in gates)
     suspect_fails = ", ".join(f"CASE WHEN NOT pass_{g} AND {suspect(g)} THEN '{g}' END" for g in gates)
     return f"""
-    WITH j AS (
+    WITH j0 AS (
+        -- A hold that rests only on missing Form 4 evidence names it (shortlist fix 5, Codex).
+        SELECT * REPLACE (list_concat(issues, CASE WHEN {"TRUE" if f.require_insider else "FALSE"}
+                                                    AND n_insiders IS NULL AND NOT form4_known
+                                               THEN ['form4_unknown'] END) AS issues)
+        FROM {source}
+    ),
+    j AS (
         SELECT *,
                {on(f"drawdown_52w > {float(f.min_drawdown or 0)}", f.min_drawdown is not None)} AS pass_drawdown,
                {on("fcf_ttm > 0", f.require_fcf)} AS pass_fcf,
@@ -131,7 +138,7 @@ def rank_sql(filters: Filters, source: str) -> str:
                    f.max_net_debt_to_mcap is not None)} AS pass_debt,
                {on("CASE WHEN n_insiders IS NOT NULL THEN TRUE WHEN form4_known THEN FALSE END",
                    f.require_insider)} AS pass_insider
-        FROM {source}
+        FROM j0
     ),
     s AS (
         SELECT *,

@@ -77,12 +77,20 @@ _DATED_INPUTS = {
               "acq_disp, shares, price, shares_owned_following, ownership_form, nature_of_ownership, "
               "is_10b5_1, footnotes, form_type, period_of_report"),
     "prices": ("prices", "price_date", "cik, price_date, close_raw"),
+    # Form 4 coverage inputs (shortlist fix 5): what was indexed, what was read, and when each quarter
+    # was read (dated by quarter start: a read changes coverage from that quarter on).
+    "form4_index": ("form4_index", "filed", "quarter, accn, filer_cik, filed"),
+    "form4_filings": ("form4_filings", "filed", "accn, filed, status"),
+    "form4_quarters": ("form4_quarters",
+                       "make_date(CAST(left(quarter, 4) AS INTEGER), 3 * CAST(right(quarter, 1) AS INTEGER) - 2, 1)",
+                       "quarter, source, indexed_at"),
 }
 _STATIC_INPUTS = {
     "splits": ("splits", "cik, ex_date, ratio"),
     "concept_map": ("concept_map", "concept, taxonomy, tag, unit, priority"),
     "companies": ("companies", "cik, name, is_financial, is_shell"),
     "price_status": ("price_status", "cik, ticker, status"),
+    "market_holidays": ("market_holidays", "day"),
 }
 
 

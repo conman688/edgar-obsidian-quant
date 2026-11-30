@@ -763,6 +763,9 @@ def index_known_sql(prefix: str, lookback_days: int = 0, end_lag_days: int = 0, 
     Outside, a count of 0 would pass a missing input as a good value."""
     assert prefix in ("sched13", "form144", "form4"), prefix
     cik = "filer_cik" if prefix == "form4" else "cik"      # form4_index lists issuers and owners
+    # What counts as read. A Form 4 skipped for having no ownership XML was never parsed, so it
+    # cannot prove there was no buy (shortlist fix 5, Codex): only 'done' does.
+    proof = "('done')" if prefix == "form4" else "('done', 'skipped')"
     end = f"(CAST($as_of AS DATE) - INTERVAL {int(end_lag_days)} DAY)"
     window = (f"AND filed >= CAST({end} - INTERVAL {int(lookback_days)} DAY AS DATE)" if missing_in_window else "")
     return f"""(WITH q AS (SELECT make_date(CAST(left(quarter, 4) AS INTEGER), 3 * CAST(right(quarter, 1) AS INTEGER) - 2, 1)
@@ -773,7 +776,7 @@ def index_known_sql(prefix: str, lookback_days: int = 0, end_lag_days: int = 0, 
                                   CAST(date_trunc('quarter', {end}) AS DATE), INTERVAL 3 MONTH)) AS DATE) AS q_start),
               missing AS (SELECT min(filed) AS first_missing FROM {prefix}_index
                           WHERE accn IN (SELECT accn FROM {prefix}_index WHERE {cik} IN (SELECT cik FROM price_status))
-                            AND accn NOT IN (SELECT accn FROM {prefix}_filings WHERE status IN ('done', 'skipped'))
+                            AND accn NOT IN (SELECT accn FROM {prefix}_filings WHERE status IN {proof})
                             {window})
          SELECT coalesce(NOT EXISTS (SELECT 1 FROM need n WHERE NOT EXISTS (
                              SELECT 1 FROM q WHERE q.q_start = n.q_start

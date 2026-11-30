@@ -58,7 +58,8 @@ the backtest found it worked only after 2020. Every input is point-in-time. Each
 - The insider filter fails only when Form 4 is complete for its 90-day window (`form4_known`): every
   quarter read after the dates it covers, through the day before the screen date, and no indexed
   filing of a priced company left unloaded in the window. Otherwise it is unknown and the row is
-  quarantined; a cluster buy found still passes.
+  quarantined with the issue `form4_unknown`; a cluster buy found still passes. A Form 4 skipped
+  for having no ownership XML was never read, so it does not count as proof of no buy.
 - `fail`: some filter fails on inputs with no issue (`failed_filters` says which). A filter that
   fails only on a suspect input of its own (a stale share count under the debt filter, a mixed
   capex bridge under FCF) is not a verified failure: it is listed in `suspect_failed_filters`, and

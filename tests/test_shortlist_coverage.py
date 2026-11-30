@@ -141,3 +141,53 @@ def test_one_issuer_missing_the_expected_session_is_stale_price(con):
     issues = val_row(con)["issues"]
     assert "stale_price" in issues and "price_feed_stale" not in issues
     assert screen_rows(con)["ACME"]["status"] == "quarantine"
+
+
+# --- Codex preflight 2 ---------------------------------------------------------------------------
+
+def test_p2_a_skipped_filing_without_xml_is_not_proof_of_absence(con):
+    add_company(con, CIK, "ACME", cheap_company())
+    covered(con)
+    con.execute("INSERT INTO form4_index VALUES ('2024q3', 'noxml', ?, '4', DATE '2024-08-20', 'p')", [CIK])
+    con.execute("INSERT INTO form4_filings VALUES ('noxml', ?, '4', DATE '2024-08-20', 'xml', 'skipped', 'no ownership XML', now())", [CIK])
+    r = screen_rows(con)["ACME"]
+    assert r["form4_known"] is False and r["status"] == "quarantine"
+
+
+def test_p2_a_parsed_non_buy_filing_is_proof(con):
+    add_company(con, CIK, "ACME", cheap_company())
+    covered(con)
+    con.execute("INSERT INTO form4_index VALUES ('2024q3', 'sale', ?, '4', DATE '2024-08-20', 'p')", [CIK])
+    con.execute("INSERT INTO form4_filings VALUES ('sale', ?, '4', DATE '2024-08-20', 'xml', 'done', NULL, now())", [CIK])
+    r = screen_rows(con)["ACME"]
+    assert r["form4_known"] is True and r["status"] == "fail"
+
+
+def test_p2_a_hold_from_form4_coverage_alone_names_its_reason(con):
+    add_company(con, CIK, "ACME", cheap_company())
+    con.execute("DELETE FROM form4_quarters")
+    r = screen_rows(con)["ACME"]
+    assert r["status"] == "quarantine" and r["issues"] == ["form4_unknown"]
+
+
+def test_p2_a_qualifying_buy_or_a_disabled_insider_filter_has_no_form4_issue(con):
+    from src.screen import Filters
+    add_company(con, CIK, "ACME", cheap_company())
+    con.execute("DELETE FROM form4_quarters")
+    assert "form4_unknown" not in screen_rows(con, filters=Filters(require_insider=False))["ACME"]["issues"]
+    add_buy(con, CIK, "f4")
+    assert "form4_unknown" not in screen_rows(con)["ACME"]["issues"]
+
+
+def test_p2_the_backtest_cache_sees_new_coverage(con, tmp_path):
+    """snapshots() must recompute when form4_quarters changes: a cached [False] stayed stale."""
+    from src.backtest import snapshots
+    add_company(con, CIK, "ACME", cheap_company())
+    con.execute("DELETE FROM form4_quarters")
+    import pyarrow.parquet as pq
+    assert snapshots(con, [AS_OF], "as_first_reported", tmp_path) == 1
+    read = lambda: pq.read_table(next((tmp_path / "as_first_reported").glob("metrics-*.parquet"))).column("form4_known").to_pylist()
+    assert read() == [False]
+    covered(con)
+    assert snapshots(con, [AS_OF], "as_first_reported", tmp_path) == 1          # recomputed, not kept
+    assert read() == [True]
