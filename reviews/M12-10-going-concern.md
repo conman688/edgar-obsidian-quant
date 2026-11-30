@@ -1,5 +1,5 @@
 # Review: M12 item 10 Going-concern doubt from SEC FSN zips
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -411,6 +411,24 @@ The live DB was not opened.
   0. The screen inputs are unchanged, so the 11-13 result is round 3's: 435 TRUE, all failing,
   0 status or rank differences.
 - Main c3dbb9c is merged in (bb7debc, ROADMAP only).
+
+## Re-check (Codex), round 3
+
+Reviewed exact `921f2e32f1a92939af6282f757d7029cdfcccaf7` with main
+`e456627` present. **C3: agree.** Direct replay of the original “our
+wholly owned subsidiary” sentence and “their subsidiary” keeps the
+issuer warning. “Our ability”, “our own ability” and the joint-subject
+control still allow genuine issuer mitigation. All 93 focused
+classifier, archive and daily-publication tests passed. The documented
+operating-partnership ambiguity remains a limitation of the heuristic.
+
+Independently compared rounds 3 and 4 scratch archives read-only at
+2 GB. All 95,180 classifications match by accession and SHA: 18,415
+`gc`, 248 `alleviated`, 5,696 `mention`, 70,578 `none` and 243
+`unreadable`. No live database, provider request or production run.
+C1, C2, C4 and C5 remain agreed. The exact reviewed head is resolved.
+After #51 merges, confirm integration keeps migrations 16 and 17 and
+both vault outputs, and recheck the resulting head.
 
 ## Outcome (user)
 
