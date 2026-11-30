@@ -81,6 +81,8 @@ _INSTANTS = {"sh": "shares_outstanding", "cash": "cash", "sti": "st_investments"
              "gw": "goodwill", "eq": "equity"}
 # Debt tags that already include short-term borrowings, so those are not added again.
 _DEBT_INCL_SHORT_TERM = ("DebtLongtermAndShorttermCombinedAmount", "DebtCurrent")
+# Ladder tags added by shortlist fix 4 whose scope a filer may not match (UPBD: facilities only).
+_DEBT_SCOPE_UNPROVED = ("DebtAndCapitalLeaseObligations", "LongTermNotesPayable", "NotesPayableCurrent")
 _FLOWS = ("ebit", "cfo", "capex", "capsw", "capex_generic", "acquisitions_paid")
 # A capex total that can already include capitalized software: software is not deducted again.
 _CAPEX_INCL_SOFTWARE = "PaymentsToAcquireProductiveAssets"
@@ -168,11 +170,20 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
                coalesce(c_end = d_end, FALSE) AS has_c,
                coalesce(n_end = d_end, FALSE) AS has_n,
                coalesce(s_end = d_end, FALSE) AS has_s,
-               -- A "short and long term" total that equals current + noncurrent LTD leaves
-               -- short-term borrowings out (WMT), whatever its name says.
-               coalesce(t_tag IN {_DEBT_INCL_SHORT_TERM}
-                        AND NOT (t_end = d_end AND c_end = d_end AND n_end = d_end
-                                 AND abs(t_val - c_val - n_val) <= 0.01 * abs(t_val)), FALSE) AS t_incl_s,
+               -- Does the total already include short-term borrowings? With current, noncurrent and
+               -- borrowings all at d_end and the total within 1% of the split with or without them,
+               -- the closer split decides, for every total tag (review C2; re-check 2: the same proven
+               -- $101M relabelled DebtAndCapitalLeaseObligations). A tie counts as including them.
+               -- Otherwise the tag decides: a "short and long term" total includes them, also with no
+               -- current line (AR); WMT's equals current + noncurrent and so excludes them.
+               coalesce(CASE WHEN t_end = d_end AND c_end = d_end AND n_end = d_end AND s_end = d_end
+                                  AND least(abs(t_val - c_val - n_val), abs(t_val - c_val - n_val - s_val))
+                                      <= 0.01 * abs(t_val)
+                             THEN abs(t_val - c_val - n_val - s_val) <= abs(t_val - c_val - n_val)
+                             ELSE t_tag IN {_DEBT_INCL_SHORT_TERM}
+                                  AND NOT coalesce(t_end = d_end AND c_end = d_end AND n_end = d_end
+                                                   AND abs(t_val - c_val - n_val) <= 0.01 * abs(t_val), FALSE) END,
+                        FALSE) AS t_incl_s,
                coalesce(c_tag IN {_DEBT_INCL_SHORT_TERM}, FALSE) AS c_incl_s
         FROM debt_src
     ),
@@ -180,6 +191,13 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
         -- Two alternative sources at d_end: the total, and current + noncurrent. Each gets
         -- short-term borrowings added unless its tag already includes them.
         SELECT *,
+               -- Tags whose scope a filing may not match (review C1: UPBD's facilities-only
+               -- DebtAndCapitalLeaseObligations). Always read as unproved: matching values are not
+               -- evidence of consolidated coverage (re-check 1: UPBD's facility split matches its
+               -- total and omits the notes). A partial read is a lower bound, so it blocks a pass,
+               -- never a failure; filing evidence of scope (M11) is what would clear it.
+               coalesce((has_t AND t_tag IN {_DEBT_SCOPE_UNPROVED}) OR (has_c AND c_tag IN {_DEBT_SCOPE_UNPROVED})
+                        OR (has_n AND n_tag IN {_DEBT_SCOPE_UNPROVED}), FALSE) AS debt_scope_unproved,
                CASE WHEN has_t THEN t_val + CASE WHEN has_s AND NOT t_incl_s THEN s_val ELSE 0 END END AS by_total,
                CASE WHEN has_c OR has_n OR (has_s AND NOT has_t)
                     THEN CASE WHEN has_c THEN c_val ELSE 0 END + CASE WHEN has_n THEN n_val ELSE 0 END
@@ -188,8 +206,16 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
     ),
     debt AS (
         SELECT cik, d_end AS debt_period_end,
-               -- The larger source is a lower bound on what is owed.
-               greatest(by_total, by_split) AS debt,
+               -- The larger source is a lower bound on what is owed. Under unproved scope only the
+               -- reported lines themselves are: a separate short-term line may be inside the total or
+               -- not debt at all (re-check 2, NXPI: $2B CommercialPaper is programme capacity), so it
+               -- is never added. NXPI reads $10.978B, not $12.978B.
+               CASE WHEN debt_scope_unproved
+                    THEN greatest(CASE WHEN has_t THEN t_val END,
+                                  CASE WHEN has_c OR has_n THEN CASE WHEN has_c THEN c_val ELSE 0 END
+                                                               + CASE WHEN has_n THEN n_val ELSE 0 END END)
+                    ELSE greatest(by_total, by_split) END AS debt,
+               debt_scope_unproved,
                -- The sources conflict when a complete split misses the total by over 10%,
                -- or a current line exceeds a total that should contain it.
                coalesce(has_t AND has_n AND abs(by_total - by_split) > 0.10 * greatest(abs(by_total), abs(by_split)), FALSE)
@@ -206,6 +232,7 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
                    CASE WHEN s_end < d_end AND NOT ((has_t AND t_incl_s) OR (has_c AND c_incl_s))
                              AND datediff('day', s_end, d_end) <= 400 THEN s_val END
                ]) AS dropped_recent,
+
                array_to_string([CASE WHEN has_t THEN t_tag END, CASE WHEN has_c THEN c_tag END,
                                 CASE WHEN has_n THEN n_tag END, CASE WHEN has_s THEN s_tag END], '+') AS debt_tag,
                list_distinct(list_filter([CASE WHEN has_t THEN t_accn END, CASE WHEN has_c THEN c_accn END,
@@ -236,7 +263,7 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
                regexp_matches(coalesce(sh.form, ''), '^(20|40)-F')
                    OR regexp_matches(coalesce(cash.form, ''), '^(20|40)-F') AS foreign_filer,
                cash.period_end AS cash_period_end,
-               debt.debt, debt.debt_period_end, debt.debt_sources_disagree,
+               debt.debt, debt.debt_period_end, debt.debt_sources_disagree, debt.debt_scope_unproved,
                coalesce(debt.dropped_recent > 0.05 * greatest(debt.debt, 0)
                         OR (debt.dropped_recent > 0 AND debt.debt <= 0), FALSE) AS debt_line_dropped,
                ebit.value AS ebit_ttm, ebit.basis AS ebit_basis, ebit.tag AS ebit_tag,
@@ -328,6 +355,7 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
             CASE WHEN debt IS NULL THEN 'missing_debt'
                  WHEN debt_period_end < bs_date OR debt_line_dropped THEN 'stale_debt' END,
             CASE WHEN debt_sources_disagree THEN 'debt_sources_disagree' END,
+            CASE WHEN debt_scope_unproved THEN 'debt_scope_unproved' END,
             CASE WHEN datediff('day', bs_date, $as_of) > {STALE_DAYS} THEN 'stale_balance_sheet' END,
             CASE WHEN ebit_ttm IS NULL THEN 'missing_ebit' WHEN NOT ebit_same_tag THEN 'mixed_ebit_tags' END,
             CASE WHEN cfo_ttm IS NULL OR capex_ttm IS NULL THEN 'missing_fcf'
