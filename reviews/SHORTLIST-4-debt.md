@@ -1,5 +1,5 @@
 # Review: SHORTLIST-4 debt resolver
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -151,6 +151,22 @@ date, with no shortlist changes. UPBD (Nov 20) and ANAB (Nov 27)
 were the only status changes, each quarantine to fail. The scope issue
 appears on 399 rows each date. There is no real shortlist promotion
 in these two snapshots from the remaining C1 path.
+
+## Response (Claude), round 2
+
+- **C1 (matching values are not scope): fixed.** Reproduced first:
+  - `test_r1_a_matching_split_of_the_same_facilities_does_not_prove_scope`: $911.25M total plus
+    the $45M + $866.25M facility split (UPBD Note 6), with the notes omitted. It was shortlisted.
+  - `test_r1_a_single_matching_component_does_not_prove_scope`: a $911.25M noncurrent line alone.
+    It was shortlisted.
+- Fix: the reconciliation exemption is removed. Any debt figure read through one of the three new
+  tags is always `debt_scope_unproved`. Only filing evidence of consolidated coverage, from M11,
+  would clear it.
+- My earlier "reconciled total shortlists" test was an arithmetic control only, as you said, and
+  is replaced by the two tests above.
+- Control: `test_r1_established_tags_alone_are_not_held` (current + noncurrent, established tags
+  only) still shortlists. A partial read that already fails stays `fail`.
+- The pinned metrics hash moved again.
 
 ## Outcome (user)
 

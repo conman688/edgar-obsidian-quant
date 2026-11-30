@@ -109,9 +109,26 @@ def test_c1_a_partial_facility_total_cannot_pass_as_complete(con):
     assert "debt_scope_unproved" in v["issues"] and r["status"] == "quarantine"
 
 
-def test_c1_a_total_reconciled_by_its_split_is_proven(con):
+def test_r1_a_matching_split_of_the_same_facilities_does_not_prove_scope(con):
+    """Re-check C1: UPBD Note 6's two facility amounts ($45M + $866.25M) match the $911.25M total,
+    but describe the same facilities; the $450M notes (Note 7) are in neither. Matching values are
+    not evidence of consolidated coverage."""
     r, v = screened(con, big({
         (GAAP, "DebtAndCapitalLeaseObligations", "USD"): [inst("2024-06-30", 911_250_000)],
+        (GAAP, "LongTermDebtCurrent", "USD"): [inst("2024-06-30", 45_000_000)],
+        (GAAP, "LongTermDebtNoncurrent", "USD"): [inst("2024-06-30", 866_250_000)]}))
+    assert "debt_scope_unproved" in v["issues"] and r["status"] == "quarantine"
+
+
+def test_r1_a_single_matching_component_does_not_prove_scope(con):
+    r, v = screened(con, big({
+        (GAAP, "DebtAndCapitalLeaseObligations", "USD"): [inst("2024-06-30", 911_250_000)],
+        (GAAP, "LongTermDebtNoncurrent", "USD"): [inst("2024-06-30", 911_250_000)]}))
+    assert "debt_scope_unproved" in v["issues"] and r["status"] == "quarantine"
+
+
+def test_r1_established_tags_alone_are_not_held(con):
+    r, v = screened(con, big({
         (GAAP, "LongTermDebtCurrent", "USD"): [inst("2024-06-30", 45_000_000)],
         (GAAP, "LongTermDebtNoncurrent", "USD"): [inst("2024-06-30", 866_250_000)]}))
     assert "debt_scope_unproved" not in v["issues"] and r["status"] == "shortlist"

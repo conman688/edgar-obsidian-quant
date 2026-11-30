@@ -211,14 +211,12 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
                              AND datediff('day', s_end, d_end) <= 400 THEN s_val END
                ]) AS dropped_recent,
                -- Tags whose scope a filing may not match (review C1: UPBD's facilities-only
-               -- DebtAndCapitalLeaseObligations). Read but unproved unless the total and the
-               -- current + noncurrent split, both at d_end, agree within 1%. A partial read is a lower
-               -- bound, so it blocks a pass, never a failure.
-               coalesce(((has_t AND t_tag IN {_DEBT_SCOPE_UNPROVED}) OR (has_c AND c_tag IN {_DEBT_SCOPE_UNPROVED})
-                         OR (has_n AND n_tag IN {_DEBT_SCOPE_UNPROVED}))
-                        AND NOT coalesce(has_t AND (has_c OR has_n)
-                                         AND abs(by_total - by_split) <= 0.01 * greatest(abs(by_total), abs(by_split)),
-                                         FALSE), FALSE) AS debt_scope_unproved,
+               -- DebtAndCapitalLeaseObligations). Always read as unproved: matching values are not
+               -- evidence of consolidated coverage (re-check 1: UPBD's facility split matches its
+               -- total and omits the notes). A partial read is a lower bound, so it blocks a pass,
+               -- never a failure; filing evidence of scope (M11) is what would clear it.
+               coalesce((has_t AND t_tag IN {_DEBT_SCOPE_UNPROVED}) OR (has_c AND c_tag IN {_DEBT_SCOPE_UNPROVED})
+                        OR (has_n AND n_tag IN {_DEBT_SCOPE_UNPROVED}), FALSE) AS debt_scope_unproved,
                array_to_string([CASE WHEN has_t THEN t_tag END, CASE WHEN has_c THEN c_tag END,
                                 CASE WHEN has_n THEN n_tag END, CASE WHEN has_s THEN s_tag END], '+') AS debt_tag,
                list_distinct(list_filter([CASE WHEN has_t THEN t_accn END, CASE WHEN has_c THEN c_accn END,
