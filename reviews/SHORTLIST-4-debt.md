@@ -1,5 +1,5 @@
 # Review: SHORTLIST-4 debt resolver
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -196,6 +196,24 @@ in these two snapshots from the remaining C1 path.
   unchanged. Established-tag paths (WMT, AR, the $101M combined total) still use the closer-split
   rule and add actual paper.
 - Main f537c3d (#58, #60) is merged in. The pinned hash moved again.
+
+## Re-check (Codex), round 2
+
+Reviewed exact `c9618c37953904304b08375884a5dcdc47941955`.
+All 50 focused debt and screen tests passed.
+
+- **C1: agree.** Matching arithmetic with both facility components,
+  or with just one matching component, keeps the UPBD-style case
+  quarantined. The established-tag control still shortlists, and
+  a failure on an adequate lower bound remains decisive.
+- **C2: agree.** The relabelled $101M total now remains $101M.
+  The NXP filing says the $2B is program capacity with zero notes
+  outstanding. The stored facts for accession 0001413447-26-000059
+  are reproduced in the offline test, which now returns $10.978B.
+  The WMT, AR, and explicitly separate borrowing controls pass.
+
+I read only the November 28 backup for the stored filing facts and
+used in-memory databases for the regressions.
 
 ## Outcome (user)
 
