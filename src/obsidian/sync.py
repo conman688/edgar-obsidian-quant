@@ -150,6 +150,21 @@ SOURCES["SEC NT 10-K and NT 10-Q notices"] = {
                 "screen never infers from it whether the late report came.",
     "refresh": "Saturdays, with `ingest companies` (part of the weekly run).",
 }
+SOURCES["SEC Financial Statement and Notes data sets"] = {
+    "what": "The text facts of each XBRL filing (DERA's `txt` table, with whole text blocks), read for each original "
+            "10-K or 10-KT: does a sentence say substantial doubt exists about the company's ability to continue as "
+            "a going concern? Fixed rules, not a person; only 22% of such 10-Ks use the standard tag, so every text "
+            "fact of the consolidated entity is read. Informational only.",
+    "access": "Public, no key: one zip per quarter to 2025q3, then one per month, at sec.gov (about 28 GB from 2009). "
+              "Readings need every month of the 450 days to the screen date loaded; otherwise they are unknown.",
+    "terms": "SEC data, public.",
+    "history": "Going-concern text from 2012 (smaller companies began detailed XBRL tagging in mid-2011).",
+    "known_at": "The day SEC published the zip that holds the 10-K: its Last-Modified for those bytes, never the "
+                "filing date. A monthly zip comes 3 to 13 days after its month (once 2 months), so a 10-K is read "
+                "4 to 6 weeks after it is filed. Old zips are rebuilt, so their dates are later than first "
+                "publication (conservative).",
+    "refresh": "Manual (`ingest fsn`); not scheduled.",
+}
 SELL_LABELS = {"discretionary": "discretionary", "planned": "10b5-1 plan", "unknown": "plan unknown"}
 HISTORY_DAYS = 365                       # insider purchases shown per company and person
 TONE_KEYS = ("negative", "litigious", "uncertainty")
@@ -429,6 +444,7 @@ def sync_vault(con: duckdb.DuckDBPyConnection, vault: Path, as_of: date, filters
             "form144_90d_usd": _r(r["form144_90d_usd"], 0) if not r["form144_unchecked_90d"] else None,
             "form144_unchecked_90d": r["form144_unchecked_90d"],
             "nt_count_2y": r["nt_count_2y"],
+            "going_concern": r["going_concern"],
             "drawdown_52w": _r(r["drawdown_52w"]),
             "mcap": _r(r["mcap"], 0), "as_of": as_of, "price_date": r["price_date"], "issues": list(r["issues"]), "flags": list(r["flags"]),
             "rf_new_sentences": len(rl["new"]) if rl and rl["status"] == "ok" else None,
@@ -462,7 +478,7 @@ def sync_vault(con: duckdb.DuckDBPyConnection, vault: Path, as_of: date, filters
 def _data_dates(con: duckdb.DuckDBPyConnection, as_of: date) -> dict:
     """The newest dated price, Form 4, XBRL fact and 8-K stored by as_of, across all companies.
     Not coverage: an import can have gaps, and a company's own inputs are in its note."""
-    (px, f4, xf, e8, si, q13, sd, n144, nt), = con.execute("""
+    (px, f4, xf, e8, si, q13, sd, n144, nt, gcf), = con.execute("""
         SELECT (SELECT max(price_date) FROM prices WHERE price_date <= $as_of),
                (SELECT max(filed) FROM form4_transactions WHERE filed <= $as_of),
                (SELECT max(filed) FROM xbrl_facts WHERE filed <= $as_of),
@@ -471,10 +487,12 @@ def _data_dates(con: duckdb.DuckDBPyConnection, as_of: date) -> dict:
                (SELECT max(period) FROM form13f_periods WHERE deadline <= $as_of AND filers > 0),
                (SELECT max(filed) FROM sched13_stakes WHERE filed <= $as_of),
                (SELECT max(filed) FROM form144_notices WHERE filed <= $as_of),
-               (SELECT max(filed) FROM filings_nt WHERE filed <= $as_of)""",
+               (SELECT max(filed) FROM filings_nt WHERE filed <= $as_of),
+               (SELECT max(g.filed) FROM going_concern g JOIN going_concern_readings r USING (adsh)
+                WHERE r.known_at <= $as_of)""",
                               {"as_of": as_of}).fetchall()
     return {"price": px, "form4": f4, "facts": xf, "form8k": e8, "short": si, "form13f": q13, "sched13": sd,
-            "form144": n144, "nt": nt}
+            "form144": n144, "nt": nt, "going_concern": gcf}
 
 
 def _decisions(con: duckdb.DuckDBPyConnection, journals: list[dict], now: dict, as_of: date) -> list[dict]:

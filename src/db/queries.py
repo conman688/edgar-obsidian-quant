@@ -861,3 +861,46 @@ def form144_sql() -> str:
       USING (issuer_cik)
     GROUP BY n.issuer_cik
     """
+
+
+# M12 item 10: going-concern doubt in 10-Ks, from SEC's Financial Statement and Notes zips.
+GOING_CONCERN_DAYS = 450                # a 10-K older than this is no reading (a missed year)
+
+
+def going_concern_coverage_sql() -> str:
+    """One row: fsn_through, the last filing day SEC's loaded zips cover at $as_of (zips whose rows
+    were public by then), capped at as_of. NULL, so every reading is unknown, unless loaded zips
+    cover each month of the GOING_CONCERN_DAYS to it: a missing zip must not read as "no 10-K"."""
+    return f"""
+    WITH f AS (SELECT filed_from, filed_through FROM fsn_files WHERE known_date <= $as_of),
+         h AS (SELECT least(max(filed_through), CAST($as_of AS DATE)) AS horizon FROM f),
+         m AS (SELECT CAST(unnest(generate_series(
+                          date_trunc('month', CAST($as_of AS DATE) - INTERVAL {GOING_CONCERN_DAYS} DAY),
+                          date_trunc('month', h.horizon), INTERVAL 1 MONTH)) AS DATE) AS month
+               FROM h WHERE h.horizon IS NOT NULL)
+    SELECT CASE WHEN h.horizon >= CAST($as_of AS DATE) - INTERVAL {GOING_CONCERN_DAYS} DAY
+                 AND NOT EXISTS (SELECT 1 FROM m WHERE NOT EXISTS (
+                         SELECT 1 FROM f WHERE f.filed_from <= m.month AND f.filed_through >= m.month))
+                THEN h.horizon END AS fsn_through
+    FROM h
+    """
+
+
+def going_concern_sql() -> str:
+    """Per company, the latest original 10-K / 10-KT filed in the GOING_CONCERN_DAYS to $as_of
+    that has a reading public by as_of, and that reading: the newest one public by then (one per
+    zip bytes, current PARSER; review C1). Only where coverage is complete
+    (going_concern_coverage_sql). Informational (M12 item 10)."""
+    from src.ingestion.going_concern import PARSER
+    return f"""
+    WITH r AS (
+        SELECT adsh, label, sentence FROM going_concern_readings
+        WHERE parser = {PARSER} AND known_at <= $as_of
+        QUALIFY row_number() OVER (PARTITION BY adsh ORDER BY known_at DESC, published_at DESC, sha256 DESC) = 1
+    )
+    SELECT g.cik, r.label AS gc_label, g.filed AS gc_10k_filed, g.adsh AS gc_10k_accn, r.sentence AS gc_sentence
+    FROM going_concern g JOIN r USING (adsh) CROSS JOIN ({going_concern_coverage_sql()}) k
+    WHERE k.fsn_through IS NOT NULL AND g.filed <= k.fsn_through
+      AND g.filed > CAST($as_of AS DATE) - INTERVAL {GOING_CONCERN_DAYS} DAY
+    QUALIFY row_number() OVER (PARTITION BY g.cik ORDER BY g.filed DESC, g.adsh DESC) = 1
+    """

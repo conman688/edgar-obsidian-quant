@@ -572,6 +572,46 @@ CREATE TABLE IF NOT EXISTS filings_nt_snapshots (
     loaded_at         TIMESTAMP NOT NULL
 );
 """),
+    (17, """
+-- M12 item 10: going-concern doubt in 10-Ks from SEC's Financial Statement and Notes zips.
+-- One row per zip loaded: the filing dates it covers (from its name) and the day its rows are
+-- public (SEC's Last-Modified for the first bytes loaded, UTC date; else the load day).
+CREATE TABLE IF NOT EXISTS fsn_files (
+    name           VARCHAR   PRIMARY KEY,   -- '2026_10_notes', '2025q1_notes'
+    filed_from     DATE      NOT NULL,
+    filed_through  DATE      NOT NULL,
+    sha256         VARCHAR   NOT NULL,      -- the bytes loaded last
+    last_modified  TIMESTAMP,               -- SEC's Last-Modified for those bytes, UTC
+    known_date     DATE      NOT NULL,      -- earliest date any loaded bytes of this zip were public
+    parser         INTEGER   NOT NULL,
+    tenk           INTEGER   NOT NULL,      -- original 10-K / 10-KT submissions in the bytes loaded last
+    loaded_at      TIMESTAMP NOT NULL
+);
+-- One row per original 10-K / 10-KT seen in any zip.
+CREATE TABLE IF NOT EXISTS going_concern (
+    adsh      VARCHAR PRIMARY KEY,
+    cik       INTEGER NOT NULL,
+    form      VARCHAR NOT NULL,             -- '10-K' | '10-KT'
+    period    DATE,
+    filed     DATE    NOT NULL
+);
+-- One reading per 10-K per publication of zip bytes: public from that publication's date (max(filed, SEC Last-Modified)),
+-- never the filing date alone. At as_of the newest reading public by then counts, so a changed
+-- reading never inherits an earlier publication (review C1).
+CREATE TABLE IF NOT EXISTS going_concern_readings (
+    adsh      VARCHAR NOT NULL,
+    sha256    VARCHAR NOT NULL,             -- the zip bytes read
+    published_at TIMESTAMP NOT NULL,        -- SEC's Last-Modified for this publication (UTC); load time if none
+    fsn_file  VARCHAR NOT NULL,
+    parser    INTEGER NOT NULL,
+    label     VARCHAR NOT NULL,             -- 'gc' | 'alleviated' | 'mention' | 'none' | 'unreadable'
+    sentence  VARCHAR,                      -- the deciding sentence, at most 400 characters
+    known_at  DATE    NOT NULL,
+    PRIMARY KEY (adsh, sha256, published_at)
+);
+CREATE INDEX IF NOT EXISTS going_concern_cik ON going_concern (cik, filed);
+"""),
+
 ]
 
 # Macros and views are code, not data: recreated on every connect so edits take effect.

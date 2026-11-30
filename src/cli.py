@@ -28,8 +28,8 @@ from typing import Callable
 from src import backtest, config, ops
 from src.db.pit import concept_sql
 from src.db.schema import connect
-from src.ingestion import (companyfacts, events_8k, factors, form4_sources, form13f, form144, form_index, macro, prices,
-                           reference, sched13, short_interest)
+from src.ingestion import (companyfacts, events_8k, factors, form4_sources, form13f, form144, form_index,
+                           going_concern, macro, prices, reference, sched13, short_interest)
 from src.ingestion.sec import SecClient, sha256_file
 from src.ingestion.filing_text import fetch_sections
 from src.ingestion.related_party import fetch_related_party
@@ -246,9 +246,17 @@ def ingest_144(con, args) -> None:
     _ingest_indexed(con, args, form144, "144", form144.FIRST_QUARTER)
 
 
+def ingest_fsn(con, args) -> None:
+    """Going-concern doubt in 10-Ks (M12 item 10) from SEC's Financial Statement and Notes zips:
+    each zip not loaded yet, and the newest two again. The first run reads about 28 GB (half an
+    hour); later runs one new monthly zip. Manual: not part of `ingest all` or any schedule."""
+    s = going_concern.ingest(con, _client(), config.RAW_DIR / "fsn", limit=args.limit, keep_raw=args.keep_raw)
+    print(f"fsn: {s.loaded:,} zips loaded, {s.skipped:,} already loaded, {s.tenk:,} new 10-Ks")
+
+
 INGEST_JOBS = {"tickers": [ingest_tickers], "companies": [ingest_companies], "facts": [ingest_facts],
                "prices": [ingest_prices], "form4": [ingest_form4], "short-interest": [ingest_short_interest],
-               "macro": [ingest_macro], "13f": [ingest_13f], "13dg": [ingest_13dg], "144": [ingest_144],
+               "macro": [ingest_macro], "13f": [ingest_13f], "13dg": [ingest_13dg], "144": [ingest_144], "fsn": [ingest_fsn],
                "all": [ingest_tickers, ingest_companies, ingest_facts, ingest_prices, ingest_form4,
                        ingest_short_interest, ingest_macro]}
 
@@ -526,7 +534,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     ing = sub.add_parser("ingest", help="download and load SEC data")
-    ing.add_argument("what", choices=["tickers", "companies", "facts", "prices", "form4", "short-interest", "macro", "13f", "13dg", "144", "all"])
+    ing.add_argument("what", choices=["tickers", "companies", "facts", "prices", "form4", "short-interest", "macro", "13f", "13dg", "144", "fsn", "all"])
     ing.add_argument("--zip", help="use an already-downloaded zip instead of fetching")
     ing.add_argument("--cik", type=int, action="append", help="load only these CIKs (repeatable)")
     ing.add_argument("--keep-raw", action="store_true", help="keep downloaded zips after loading")
@@ -535,7 +543,7 @@ def build_parser() -> argparse.ArgumentParser:
     ing.add_argument("--since", help="form4: first quarter to load, e.g. 2024q4 (default: 2 years back); "
                                      "13dg: first quarter to index (default 2001q1); 144: (default 2023q2)")
     ing.add_argument("--until", help="13dg, 144: last quarter to index (default: the current one)")
-    ing.add_argument("--limit", type=int, help="13dg, 144: fetch at most this many filings")
+    ing.add_argument("--limit", type=int, help="13dg, 144: fetch at most this many filings; fsn: load at most this many zips")
     ing.add_argument("--xml-limit", type=int, help="form4: fetch at most this many filings as XML")
     ing.add_argument("--strict", action="store_true",
                      help="form4, prices: exit 1 if any filing or company failed (retried next run)")
