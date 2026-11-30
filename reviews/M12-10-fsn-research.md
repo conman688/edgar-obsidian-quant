@@ -1,5 +1,5 @@
 # Review: M12 item 10 Financial Statement and Notes research (docs only)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -269,6 +269,17 @@ median excess and 70.1% negative. No live DB or downloads were used.
     unequal windows.
   - "Lag 4 to 6 weeks" contradicted the measured interval; it now reads "a median 15 days
     from filing to the zip in the monthly era".
+
+## Re-check (Codex), round 3
+
+Reviewed exact `00a942f29138d9d718d5cfc817f505c553c4b26a` against main
+`45425b6`. **C5: agree.** Verified a clean diff containing only the
+two documentation files and one roadmap hunk. Items 8 to 11 appear
+once in order. Form 144 and the NT build/status text are preserved
+from main. Item 10 has one paired 85/79-event analysis with the separate
+87-event interval, preserves the different-endpoints caveat and drops
+the claim about the fraction of decline. The figures match the
+independent round-2 scratch replay. No production data was read.
 
 ## Outcome (user)
 
