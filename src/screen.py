@@ -9,7 +9,9 @@ or NULL (an input is missing), and each company gets one status:
 - shortlist:  every filter passes on clean data. Ranked by EV/EBIT, cheapest first.
 
 `flags` are warnings that do not block ranking (multi-class share counts, pre-tax
-income standing in for EBIT); check those names by hand. `sources` and `form4_accns`
+income standing in for EBIT); check those names by hand. `signals` (M12) are
+informational, such as insider selling: they are joined after ranking (`screen_sql`),
+so no filter, status or rank can read them, and the backtest never computes them. `sources` and `form4_accns`
 trace every number to the filings it came from.
 """
 from __future__ import annotations
@@ -25,7 +27,12 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from src.db.pit import Policy
-from src.db.queries import cluster_buys_sql, share_trend_sql, valuation_sql
+from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, LATE_FILING_DAYS, UNTRUSTED_SHARE_ISSUES,
+                             cluster_buys_sql, events_8k_sql, form144_coverage_sql, form144_sql,
+                             going_concern_coverage_sql, going_concern_sql, insider_flow_sql,
+                             institutional_sql, last_results_8k_sql, late_filings_coverage_sql,
+                             late_filings_sql, share_trend_sql, short_interest_sql, stakes_coverage_sql,
+                             stakes_sql, valuation_sql)
 
 
 @dataclass(frozen=True)
@@ -113,8 +120,129 @@ def rank_sql(filters: Filters, source: str) -> str:
     """
 
 
+# M12-B6: 13F titles of class that are not the ordinary shares the cover page counts.
+INST_ADR_RE = r"\bADRS?\b|\bADS\b|SPON|DEPOSITAR"
+INST_CLASS_RE = r"\bCL(ASS)?\.?\s*[A-Z]\b"
+
+
+def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
+    """Ranked rows (one as_of) plus M12 information: insider selling and `signals`. Joined
+    after ranking, so status, rank and order are exactly `ranked`'s. Binds $as_of.
+    8-K signals (M12-A2) follow EVENT_ITEMS order."""
+    eight_k = ",\n                        ".join(
+        f"CASE WHEN list_contains(ev.items_8k, '{k}') THEN '{name}' END" for k, (name, _, _) in EVENT_ITEMS.items())
+    return f"""
+    WITH r AS ({ranked}),
+    fl AS ({insider_flow_sql(insider_window_days)}),
+    ev AS (SELECT cik, list(DISTINCT item) AS items_8k, list_sort(list(DISTINCT accn)) AS accns
+           FROM ({events_8k_sql()}) GROUP BY cik),
+    res AS ({last_results_8k_sql()}),
+    si AS ({short_interest_sql()}),
+    inst AS ({institutional_sql()}),
+    st AS ({stakes_sql()}),
+    cov AS ({stakes_coverage_sql()}),
+    f144 AS ({form144_sql()}),
+    cov144 AS ({form144_coverage_sql()}),
+    nt AS ({late_filings_sql()}),
+    covnt AS ({late_filings_coverage_sql()}),
+    gcv AS ({going_concern_sql()}),
+    gck AS ({going_concern_coverage_sql()}),
+    x0 AS (
+        SELECT r.*,
+               -- FINRA counts shares at settlement: put them on the price date's split basis.
+               si.short_shares * split_factor(r.cik, si.settlement_date) / split_factor(r.cik, r.price_date)
+                   / nullif(r.mcap / nullif(r.close_raw, 0), 0) AS si_ratio,
+               si.days_to_cover, si.settlement_date AS short_settlement_date, si.known_at AS short_known_at,
+               -- 13F shares at the quarter end, on the price date's split basis (M12-B6).
+               inst.inst_shares * split_factor(r.cik, inst.inst_period) / split_factor(r.cik, r.price_date)
+                   / nullif(r.mcap / nullif(r.close_raw, 0), 0) AS inst_ratio,
+               inst.inst_period, inst.inst_known_at, inst.inst_title, inst.inst_holders, inst.inst_holders_new,
+               inst.inst_holders_exited
+        FROM r LEFT JOIN si ON si.cik = r.cik LEFT JOIN inst ON inst.cik = r.cik
+    ),
+    -- A share of shares outstanding only where the count can be trusted: not stale, jumped or
+    -- a 20-F/40-F count, and not below the short position itself (cover counts of 1 or 1,000
+    -- shares). Days to cover is FINRA's own figure and is kept.
+    x1 AS (
+        SELECT * EXCLUDE (si_ratio, inst_title),
+               CASE WHEN NOT list_has_any(issues, {list(UNTRUSTED_SHARE_ISSUES)}) AND si_ratio <= 1
+                    THEN si_ratio END AS short_interest_pct,
+               -- Why 13F shares are not a share of shares outstanding: 13F counts depositary
+               -- shares or one class, or the count is untrusted. Above 100% is shown and flagged
+               -- (managers sharing discretion can report the same shares).
+               CASE WHEN inst_holders IS NULL THEN NULL
+                    WHEN regexp_matches(coalesce(inst_title, ''), '{INST_ADR_RE}') THEN 'adr'
+                    WHEN regexp_matches(coalesce(inst_title, ''), '{INST_CLASS_RE}') THEN 'share_class'
+                    WHEN list_has_any(issues, {list(UNTRUSTED_SHARE_ISSUES)}) THEN 'untrusted_shares'
+                    WHEN inst_ratio > 1 THEN 'above_100pct' END AS inst_pct_note
+        FROM x0
+    ),
+    x AS (
+        SELECT * EXCLUDE (inst_ratio),
+               CASE WHEN inst_pct_note IS NULL OR inst_pct_note = 'above_100pct' THEN inst_ratio END AS inst_pct
+        FROM x1
+    )
+    SELECT r.*,
+           fl.usd_sold AS insider_sell_90d_usd, fl.n_sellers, fl.sellers,
+           fl.usd_planned AS insider_sell_planned_90d_usd, fl.usd_unknown AS insider_sell_unknown_plan_90d_usd,
+           fl.usd_routine AS insider_sell_routine_90d_usd, fl.net_flow AS net_insider_flow_90d_usd,
+           fl.n_peer_sellers, fl.n_exercisers, fl.n_gifters, fl.accns AS form4_sell_accns,
+           list_filter([CASE WHEN fl.n_sellers >= 2 THEN 'cluster_sell' END,
+                        CASE WHEN r.n_insiders IS NOT NULL AND fl.n_peer_sellers > 0 THEN 'buy_while_peers_sell' END,
+                        {eight_k},
+                        CASE WHEN r.short_interest_pct >= {HIGH_SHORT_INTEREST} THEN 'high_short_interest' END,
+                        CASE WHEN st.new_13d THEN 'new_13d' END,
+                        CASE WHEN cov144.has_144 AND f144.pending_n > 0 THEN 'form144_pending' END,
+                        CASE WHEN nt.nt_last_filed > $as_of - INTERVAL {LATE_FILING_DAYS} DAY
+                             THEN 'late_filing' END,
+                        CASE WHEN gcv.gc_label = 'gc' THEN 'going_concern' END],
+                       lambda x: x IS NOT NULL) AS signals,
+           ev.accns AS form8k_accns, res.last_results_8k,
+           -- Schedule 13D/13G stakes of 5% or more (M12-B7)
+           -- NULL where no filings are loaded for as_of (review C1); 13G only from XML_13G_FROM.
+           CASE WHEN cov.has_13d THEN coalesce(st.holders_13d, 0) END AS holders_13d,
+           CASE WHEN cov.has_13d THEN st.max_pct_13d END AS max_pct_13d,
+           CASE WHEN cov.has_13d THEN st.last_filed_13d END AS last_filed_13d,
+           CASE WHEN cov.has_13d THEN st.top_filer_13d END AS top_filer_13d,
+           CASE WHEN cov.has_13g THEN coalesce(st.holders_13g, 0) END AS holders_13g,
+           CASE WHEN cov.has_13g THEN st.max_pct_13g END AS max_pct_13g,
+           -- Form 144 notices of proposed sales (M12-B8); NULL where the window is not loaded.
+           -- Summed exactly as DECIMAL, then shown as DOUBLE.
+           CASE WHEN cov144.has_144 THEN CAST(coalesce(f144.usd, 0) AS DOUBLE) END AS form144_90d_usd,
+           CASE WHEN cov144.has_144 THEN coalesce(f144.sellers, 0) END AS form144_sellers_90d,
+           CASE WHEN cov144.has_144 THEN CAST(f144.planned_usd AS DOUBLE) END AS form144_planned_90d_usd,
+           CASE WHEN cov144.has_144 THEN CAST(coalesce(f144.pending_usd, 0) AS DOUBLE) END AS form144_pending_usd,
+           CASE WHEN cov144.has_144 THEN coalesce(f144.pending_n, 0) END AS form144_pending_notices,
+           -- Review C4: notices whose value is far from units x close, left out of every sum above.
+           CASE WHEN cov144.has_144 THEN coalesce(f144.unchecked, 0) END AS form144_unchecked_90d,
+           CASE WHEN cov144.has_144 THEN CAST(coalesce(f144.unchecked_usd, 0) AS DOUBLE) END AS form144_unchecked_usd,
+           CASE WHEN cov144.has_144 THEN f144.last_filed END AS form144_last_filed,
+           -- NT 10-K / NT 10-Q late-filing notices (M12-B9); the count is NULL without a dated snapshot. It
+           -- runs to nt_known_through, the last day the loaded snapshots cover (review C1).
+           CASE WHEN covnt.has_nt THEN coalesce(nt.nt_count_2y, 0) END AS nt_count_2y,
+           nt.nt_last_filed, nt.nt_last_form,       -- observed: shown even when the count is unknown
+           covnt.nt_known_through,
+           -- Going-concern doubt in the latest 10-K (M12 item 10): NULL without full coverage of the
+           -- window or without a 10-K in it, so a gap never reads as "no doubt".
+           CASE WHEN gcv.gc_label IS NOT NULL AND gcv.gc_label <> 'unreadable' THEN gcv.gc_label = 'gc' END AS going_concern,
+           gcv.gc_label, gcv.gc_10k_filed, gcv.gc_10k_accn, gcv.gc_sentence, gck.fsn_through
+    FROM x r LEFT JOIN fl ON fl.issuer_cik = r.cik
+    LEFT JOIN ev ON ev.cik = r.cik
+    LEFT JOIN res ON res.cik = r.cik
+    LEFT JOIN st ON st.cik = r.cik CROSS JOIN cov
+    LEFT JOIN f144 ON f144.cik = r.cik CROSS JOIN cov144
+    LEFT JOIN nt ON nt.cik = r.cik CROSS JOIN covnt
+    LEFT JOIN gcv ON gcv.cik = r.cik CROSS JOIN gck
+    ORDER BY r.as_of, CASE r.status WHEN 'shortlist' THEN 0 WHEN 'quarantine' THEN 1 ELSE 2 END,
+             r.ev_ebit NULLS LAST, r.cik
+    """
+
+
 def screen_sql(filters: Filters = Filters(), policy: Policy = "as_last_known") -> str:
-    return rank_sql(filters, f"({metrics_sql(filters.insider_window_days, policy)})")
+    """The live screen: ranked metrics plus M12 information. The backtest ranks
+    `metrics_sql` snapshots with `rank_sql` alone."""
+    ranked = rank_sql(filters, f"({metrics_sql(filters.insider_window_days, policy)})")
+    return informational_sql(ranked, filters.insider_window_days)
 
 
 def screen(con: duckdb.DuckDBPyConnection, as_of: date, filters: Filters = Filters(),

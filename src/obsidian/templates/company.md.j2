@@ -29,6 +29,80 @@ Status on {{ c.as_of }}: **{{ c.status }}**{% if c.rank %}, rank {{ c.rank }}{% 
 {% endfor %}{% else %}None found.
 {% endif %}
 
+## Insider sells, last 12 months
+
+Officer and director open-market sales (Form 4 code S). Shown for reading only: they never change status or rank. Plan is the 10b5-1 box or a plan footnote; before April 2023 there was no box, so "discretionary" there means no plan footnote. "Routine": the same person sold in the same month in each of the 3 prior years.
+
+Last {{ window }} days: discretionary sales {{ c.insider_sell_90d_usd | usd }}{% if c.n_sellers %} by {{ c.n_sellers }} insider{{ "s" if c.n_sellers > 1 }}{% endif %}; under a plan {{ c.insider_sell_planned_90d_usd | usd }}; plan unknown {{ c.insider_sell_unknown_plan_90d_usd | usd }}; routine {{ c.insider_sell_routine_90d_usd | usd }}. Net insider flow (open-market buys less discretionary sales, same days) {{ c.net_insider_flow_90d_usd | usd }}.{% if c.n_exercisers or c.n_gifters %} Option exercises by {{ c.n_exercisers or 0 }}, gifts by {{ c.n_gifters or 0 }} insiders.{% endif %}
+{% if c.signals %}Signals: {{ c.signals | join(", ") }}.
+{% endif %}
+
+{% if sells %}| Date | Insider | Shares | Price | Value | Plan | Filing |
+|---|---|---|---|---|---|---|
+{% for s in sells %}| {{ s.txn_date }} | {{ s.owner_name | cell }} | {{ s.shares | num(0) }} | {{ s.price | num(2) }} | {{ s.usd | usd }} | {{ s.label }} | [{{ s.accn }}]({{ s.url }}) |
+{% endfor %}{% else %}None found.
+{% endif %}
+
+## Short interest
+
+{% if c.short_settlement_date %}Short interest (FINRA, settled {{ c.short_settlement_date }}, known {{ c.short_known_at }}): {{ c.short_interest_pct | pct }} of shares, {{ c.days_to_cover | num(1) }} days to cover.
+{% else %}No FINRA short interest known for this ticker in the last 45 days.
+{% endif %}
+Shown for reading only: it never changes status or rank. See [[FINRA short interest]].
+
+## Institutional holders (13F)
+
+{% if c.inst_period %}13F managers reporting a position at {{ c.inst_period }} (filed by {{ c.inst_known_at }}): {{ c.inst_holders }}{% if c.inst_pct is not none %}, {{ c.inst_pct | pct }} of shares{% if c.inst_pct_note == "above_100pct" %} (above 100%: managers sharing discretion can report the same shares){% endif %}{% elif c.inst_pct_note %}, no share of shares ({% if c.inst_pct_note == "adr" %}13F counts depositary shares{% elif c.inst_pct_note == "share_class" %}13F counts one share class{% else %}the share count is not trusted{% endif %}){% endif %}{% if c.inst_holders_new is not none %}; {{ c.inst_holders_new }} new and {{ c.inst_holders_exited }} gone among managers who filed both quarters{% endif %}.
+{% else %}No 13F quarter known for this company: no CUSIP matched to its ticker, or no quarter loaded.
+{% endif %}
+Shown for reading only: it never changes status or rank. 13F lists long positions of managers with $100M or more, so no position reported does not mean not held. See [[SEC Form 13F data sets]].
+
+## 5% holders (13D/13G)
+
+{% if c.holders_13d is none %}No Schedule 13D or 13G filings are loaded for {{ c.as_of }}.
+{% else %}Holders of 5% or more, by their latest filing on or before {{ c.as_of }}: {{ c.holders_13d }} on Schedule 13D{% if c.holders_13d %} (largest {{ c.top_filer_13d or "an unnamed filer" }}, {{ "%.1f" | format(c.max_pct_13d) }}%, filed {{ c.last_filed_13d }}){% endif %}{% if c.holders_13g is none %}; Schedule 13G is loaded only from 2024-12-18{% else %} and {{ c.holders_13g }} on Schedule 13G{% if c.holders_13g %} (largest {{ "%.1f" | format(c.max_pct_13g) }}%){% endif %}{% endif %}.
+{% endif %}
+
+Shown for reading only: it never changes status or rank. 13D holders may seek control; 13G holders are passive. Members of a group can each file, so one block of shares can count more than once. See [[SEC Schedules 13D and 13G]].
+
+## Form 144 notices
+
+{% if c.form144_90d_usd is none %}No Form 144 notices are loaded for {{ c.as_of }}.
+{% elif not c.form144_sellers_90d %}No Form 144 notices were filed in the 90 days to {{ c.as_of }}.
+{% else %}Form 144 notices of proposed sales filed in the 90 days to {{ c.as_of }}: {{ c.form144_sellers_90d }} seller{{ "s" if c.form144_sellers_90d > 1 }}, {{ c.form144_90d_usd | usd }}{% if c.form144_planned_90d_usd %} ({{ c.form144_planned_90d_usd | usd }} under 10b5-1 plans){% endif %}.{% if c.form144_pending_notices %} Not on Form 4 yet and outside a plan: {{ c.form144_pending_notices }} notice{{ "s" if c.form144_pending_notices > 1 }}{% if c.form144_pending_usd %}, {{ c.form144_pending_usd | usd }}{% endif %}.{% endif %}{% if c.form144_unchecked_90d %} Left out of the amounts, so they are incomplete: {{ c.form144_unchecked_90d }} notice{{ "s" if c.form144_unchecked_90d > 1 }} stating {{ c.form144_unchecked_usd | usd }} in all, more than 10 times (or under a tenth of) {{ "their" if c.form144_unchecked_90d > 1 else "its" }} units at the last close in the 30 days to {{ "their" if c.form144_unchecked_90d > 1 else "its" }} filing, or with no such close.{% endif %}
+{% endif %}
+
+Shown for reading only: it never changes status or rank. A notice is an intention to sell, not a sale; most sales are reported on Form 4 a day or two later. See [[SEC Form 144 notices]].
+
+## 8-K events
+
+Red-flag items from Forms 8-K and 8-K/A filed by {{ c.as_of }}: 4.02, 4.01, 2.06 and 3.01 over the last year, 5.02 (any director or officer change, including appointments) over the last 90 days. Shown for reading only: they never change status or rank. SEC's item list is refreshed on Saturdays.
+{% if c.last_results_8k %}Last results 8-K (Item 2.02): {{ c.last_results_8k }}.
+{% endif %}
+{% if c.nt_count_2y is none %}The count of late-filing notices (NT 10-K, NT 10-Q) is unknown: no dated SEC list is loaded.{% if c.nt_last_filed %} The latest loaded, an {{ c.nt_last_form }}, was filed {{ c.nt_last_filed }}.{% endif %}
+{% elif c.nt_count_2y %}Late-filing notices (NT 10-K, NT 10-Q) filed in the 2 years to {{ c.nt_known_through }}: {{ c.nt_count_2y }}, the latest an {{ c.nt_last_form }} filed {{ c.nt_last_filed }}.{% if c.nt_known_through < c.as_of %} SEC's list is complete through {{ c.nt_known_through }}.{% endif %}
+{% else %}No late-filing notice (NT 10-K, NT 10-Q) in the 2 years to {{ c.nt_known_through }}{% if c.nt_last_filed %}; the latest, an {{ c.nt_last_form }}, was filed {{ c.nt_last_filed }}{% endif %}.{% if c.nt_known_through < c.as_of %} SEC's list is complete through {{ c.nt_known_through }}.{% endif %}
+{% endif %}
+
+{% if events_8k %}| Filed | Form | Items | Filing |
+|---|---|---|---|
+{% for e in events_8k %}| {{ e.filed }} | {{ e.form }} | {{ e.labels }} | [EDGAR]({{ e.url }}) |
+{% endfor %}{% else %}None found.
+{% endif %}
+
+## Going concern
+
+{% if c.fsn_through is none %}Going-concern reading unknown: SEC's Financial Statement and Notes text is not loaded for every month of the 450 days to {{ c.as_of }}.
+{% elif c.gc_label is none %}No 10-K or 10-KT filed in the 450 days to {{ c.fsn_through }} is in SEC's Financial Statement and Notes text, so there is no going-concern reading.
+{% elif c.gc_label == "unreadable" %}The 10-K filed {{ c.gc_10k_filed }} has no readable text for the consolidated company in SEC's Financial Statement and Notes data, so there is no going-concern reading.
+{% elif c.gc_label == "gc" %}The 10-K filed {{ c.gc_10k_filed }} says substantial doubt exists about the company's ability to continue as a going concern: "{{ c.gc_sentence }}"
+{% elif c.gc_label == "alleviated" %}The 10-K filed {{ c.gc_10k_filed }} says an earlier substantial doubt about the company's ability to continue as a going concern was alleviated: "{{ c.gc_sentence }}"
+{% else %}The 10-K filed {{ c.gc_10k_filed }} does not state that substantial doubt exists about the company's ability to continue as a going concern.
+{% endif %}
+{% if c.fsn_through is not none and c.fsn_through < c.as_of %}SEC's text covers 10-Ks filed through {{ c.fsn_through }}; a later 10-K is not read yet.
+{% endif %}
+Read by fixed rules from the 10-K's text, not by a person, and from SEC's bulk zip, weeks after filing. Shown for reading only: it never changes status or rank. See [[SEC Financial Statement and Notes data sets]].
+
 ## Where the numbers come from
 
 | Item | Tag | Period end | Filings |
@@ -64,6 +138,36 @@ Status on {{ c.as_of }}: **{{ c.status }}**{% if c.rank %}, rank {{ c.rank }}{% 
 {% else %}Item 1A not found in the prior 10-K ([[{{ filing_link[rl.prior_accn] }}]]).
 {% endif %}
 
+## Related parties
+
+{% if rp is none %}No 10-K related-party note: not fetched yet (`fetch-text`), or the company files 20-F/40-F (not covered).
+{% else %}10-K only (10-K/A, 20-F and 40-F are not covered). 10-K for {{ rp.report_date }}, filed {{ rp.filed }} ([[{{ filing_link[rp.accn] }}]]).
+{% if rp.stale %}
+
+**Stale:** the report date is more than {{ stale_days }} days before {{ c.as_of }}{% if rp.report_date is none %} (or unknown){% endif %}.
+{% endif %}
+
+{% if rp.status != "ok" %}{{ rp.message[0] | upper }}{{ rp.message[1:] }}.{% if rp.status == "error" %} Error: {{ rp.reason }}{% endif %}
+
+{% elif rp.compared %}Against the prior 10-K for {{ rp.prior_report_date }} ([[{{ filing_link[rp.prior_accn] }}]]): **{{ rp.new | length }} new** of {{ rp.total }} sentences, {{ rp.removed | length }} removed. New sentences are candidates to read, not findings.
+{% if rp.new %}
+
+### New related-party sentences
+{% for s in rp.new[:new_shown] %}- {{ s }}
+{% endfor %}{% if rp.new | length > new_shown %}- … and {{ rp.new | length - new_shown }} more.
+{% endif %}{% endif %}{% if rp.removed %}
+
+### Removed related-party sentences
+{% for s in rp.removed[:removed_shown] %}- {{ s }}
+{% endfor %}{% if rp.removed | length > removed_shown %}- … and {{ rp.removed | length - removed_shown }} more.
+{% endif %}{% endif %}
+
+{% else %}No comparison: {{ rp.no_comparison }}.
+
+{% endif %}{% if rp.status == "ok" %}> [!quote]- Related-party note, 10-K {{ rp.accn }} ({{ rp.url }})
+{% for line in rp.text.split("\n") %}> {{ line }}
+{% endfor %}
+{% endif %}{% endif %}
 ## Forensics
 
 {% if fx is none %}No annual cash-flow statement found.

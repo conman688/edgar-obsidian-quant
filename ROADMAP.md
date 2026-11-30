@@ -249,101 +249,600 @@ code checked out in the repository folder, so keep `main` checked out there. Ope
 unattended weeks" check, 2026-11-06 to about 2026-11-19; `run_log` and `Reports/Health.md`
 show each run.
 
-### M10 Footnote checks (size: M, planned; starts only after the M9 two-week check passes)
+### M10 Footnote checks: related-party only (size: S; merged 2026-11-22; live and checked 2026-11-28)
 
-Decision (user, 2026-11-05 and R1): footnotes first, narrow: going-concern, related-party and
-debt-default text for the vault companies only. Plan written 2026-11-07, before any code; facts
-below were checked against SEC on 2026-11-07. Revised after review round 1
-(`reviews/M10-footnote-checks.md`).
+Status (2026-11-28):
+- Built test-first in PR #34; review `reviews/M10-footnote-checks.md` resolved (C1-C10).
+  Merged on the user's yes at the Codex-checked head `8775380`, as `7145698`. 280 tests pass.
+- Live check, Part A (SEC requests only, in-memory DB, the frozen 59 companies of the 11-07
+  vault, as_of 2026-11-07; corroborated by Codex). Evidence:
+  `edgar-obsidian-quant-checks/m10-live-2026-11-22/` (`ASSESSMENT.md`, SHA256SUMS).
+  - Every plan check reproduces: 13 latest blocks; the 9 new-sentence counts below exactly;
+    stored text equals the 11-07 blocks 25 of 25; GIII parity 1,484 = 1,484 characters.
+    Throttled 0.
+  - The script exited 1 on two of its own criteria, not M10 behaviour. CAVA's prior 10-K has a
+    block outside the saved 11-07 sample (latest: none tagged). The FLOC and INR prior 10-Ks
+    (no `*_htm.xml`) are `error` rows, retried by design; the repeat fetch downloaded 0
+    instances and 0 documents.
+- Vault backed up before the first live run: `/Volumes/External/edgar-obsidian-quant-backups/vault-2026-11-22`.
+  1,390 of 1,390 files match by SHA-256; Codex checked it independently.
+- Live: the scheduled checkout runs `3b467c4`, which includes M10. The first M10 weekly ran on
+  Sat 2026-11-28.
+- Part B (Codex, 2026-11-28), done. Evidence: `edgar-obsidian-quant-checks/m10-part-b-2026-11-28-db.json`
+  (sha256 `26cd340c…89fe39`) and Codex's vault check on LINE (2026-11-28 08:02).
+  - Weekly: ok in 856 s, all four steps ok, throttled 0. Warnings: 5 related-party instances
+    unreadable (retried next run) and 1 SEC connection dropped and retried.
+  - DB (sole read-only slot, plain DuckDB, file unchanged): 73 `fn_related_party` rows, all
+    written by that run. 34 ok (19 companies), 34 not_found (19), 5 error (5). The 5 errors are
+    the 5 warned accessions.
+  - Against Part A: 24 of the 25 company accessions and statuses match. TSN moved to its newer
+    10-K (2026-11-16, ok). GIII's block is still 1,484 non-space characters.
+  - Vault: 92 company notes for 2026-11-28; 18 with a latest block, 18 latest untagged, 3 latest
+    errors. All 12 positive `related_party_new` counts agree between frontmatter and body.
+    TSN shows 1 new sentence instead of 3, because it uses the newer filing. Both Journal folders are
+    empty. Shortlist DINO, NTWK, GIII.
+  - Open, not M10 defects: AMRC, APC and OFRM's latest 10-Ks have no `*_htm.xml` instance (queued
+    for retry), as FLOC and INR's prior 10-Ks before.
+
+Decision (user, 2026-11-05 and R1): footnotes first, narrow. Plan written 2026-11-07, revised
+after review round 1 (`reviews/M10-footnote-checks.md`). **Scope cut to related-party only by the
+user on 2026-11-10**, after a read-only yield test on the 2026-11-07 vault
+(`edgar-obsidian-quant-checks/m10-yield-2026-11-07.md`, outside the repo). Of the 59 vault
+companies, 25 file 10-Ks. Results for those 25:
+
+| Planned check | Flagged on 11-07 |
+|---|---|
+| Going-concern (tag or phrase) | 0 (the phrase scan finds 3 sentences in DarkPulse, the positive control) |
+| Reported default amounts | 0 |
+| Debt wording for review | 3 candidates, none an actual default |
+| Related-party new sentences | 9 companies; by hand, SDHC, IMMR and TSN are substantive, about 5 are routine |
+
+Tightening the redline normalization did not separate routine updates from substantive ones:
+collapsed comparative-year lists and a 0.7 threshold still flag 8 to 9 companies. The routine
+cases are rewordings ("de minimis"), not changed numbers. So M7's `redline` is used as is, and
+the sentences are shown for the user to read.
 
 Ground rules:
 - Informational only: M10 never changes screen status, rank or shortlist membership.
-- Annual only: the latest 10-K filed by `as_of` (and the one before it, for comparison). Every
-  result shows that 10-K's report date, filing date and accession, and says "10-K only". 10-Q,
+- Annual only: the latest 10-K/10-KT filed by `as_of`, and the one before it for comparison.
+  Every result shows that 10-K's report date, filing date and accession, and says "10-K only".
   10-K/A and 20-F/40-F filers are not covered and are shown as "not covered".
-- A missing tag, phrase or amount is never shown as "no problem": it is "not found" or
-  "not reported in this 10-K".
-- Text matches are **candidates for manual review**, not findings. No language classifier.
-- Full selected text stays readable in the vault with its accession and URL.
+- A missing block is never shown as "no related-party dealings". It is "no related-party note
+  tagged in this 10-K".
+- New sentences are **candidates for manual review**, not findings. No language classifier.
+- The full current text stays readable in the vault, with its accession and URL.
 
-What it adds, per vault company that files 10-Ks (25 of the 59 vault companies on 2026-11-06,
-49 stored 10-Ks):
+What it adds, per vault company that files 10-Ks:
+- **Source:** `us-gaap:RelatedPartyTransactionsDisclosureTextBlock` in the 10-K's XBRL instance.
+- **Shown as:** the current text when tagged. Then the new and removed sentences against the
+  prior 10-K, or "no comparison" when the prior 10-K has no such block, its instance is not
+  found, or there is no prior 10-K.
 
-| Check | Source | Shown as |
-|---|---|---|
-| Going-concern | `us-gaap:SubstantialDoubtAboutGoingConcernTextBlock` in the latest 10-K's XBRL instance; and a phrase scan of the whole 10-K text (notes and auditor's report): a sentence with both "substantial doubt" and "going concern" | `tagged`, `text only` (phrase, no tag) or `none found` ("no tagged block or phrase found") |
-| Related-party | `us-gaap:RelatedPartyTransactionsDisclosureTextBlock` | the current text if present; new and removed sentences against the prior 10-K, or "no comparison" when the prior 10-K has no such block or there is no prior 10-K |
-| Reported default amount | `DebtDefaultLongtermDebtAmount`, `DebtDefaultShorttermDebtAmount` in `xbrl_facts` | see "Default amounts" below |
-| Debt-default language | the current debt note (`DebtDisclosureTextBlock`, or `LongTermDebtTextBlock` when that is the one tagged) | every current sentence containing "in default", "not in compliance", "waiver", "forbearance" or "accelerat", each marked `new` or `unchanged` against the prior 10-K, or "no comparison"; labelled "review: default-related wording", never "in default" |
-
-Default amounts (sparse facts; same rule as `src/forensics.py`, which reads the latest fiscal
-year only so an old value is never shown as current):
-- Read only facts from the selected latest 10-K's own accession with `period_end` equal to its
-  report date, `filed <= as_of` and `period_end <= as_of`. Values from older reports are never
-  carried forward.
-- Absent: "not reported in this 10-K" (unknown, not zero). Explicit 0: "reported zero".
-  Positive: the amount, its period end and filing, and the flag `debt_default_reported`.
+How (reusing M7, no new dependency):
+- Per new 10-K: `index.json` of the filing folder to find the one `*_htm.xml` instance. Its name
+  does not always follow the primary document (`darkpulse_i10k-123125_htm.xml`). Then fetch the
+  instance and read the text block with the stdlib XML parser. Its HTML becomes text through
+  the existing `html_text`. That is two requests per new 10-K through `SecClient`; raw files
+  are not kept.
+- Which block is current (review C5): a block counts only when its context belongs to the filer
+  (entity identifier = its CIK), has no dimensions (no segment or scenario, so no subsidiary or
+  legal-entity member), and ends on the instance's `dei:DocumentPeriodEndDate`. Identical
+  repeats count once. Length never decides. If there is no block at all, the result is
+  `not_found`. Otherwise the result is `ambiguous`, with one of two reasons, each with its
+  own message (review C6). Neither is ever shown as absent or as the current note:
+  - `elsewhere`: blocks exist only in other contexts (a prior period, a subsidiary, another
+    entity). Shown as "related-party note found only for another period or entity; not
+    compared".
+  - `conflict`: two different current company-wide texts exist. Shown as "related-party note
+    could not be uniquely identified: two different current company-wide notes; not
+    compared".
+  On 11-07, each of the 25 instances behind the
+  related-party test has exactly one block, in the filer's own non-dimensional context ending
+  on its DocumentPeriodEndDate, so this rule changes no result there.
+- Storage: section `fn_related_party` in `filing_sections` (no migration), with its own parser
+  version. It is written in one transaction per filing, separately from `risk_factors`.
+  `risk_factors` being complete never skips a missing `fn_related_party`, and the other way
+  round.
+- Status per row:
+  - `ok`: the block was found.
+  - `not_found`: the instance parsed and the tag is absent in every context. This is final,
+    and the filing is not fetched again.
+  - `ambiguous`: the instance parsed, but no unique current block exists (see above). This is
+    final for the parser version, never shown as absent, and not compared. A parser bump
+    fetches it again.
+  - `error`: the request failed, the index has no or several `*_htm.xml`, or the XML does not
+    parse. The row is retried on the next run and listed in the health report's warnings. An
+    `error` row is never shown as "not found".
+  - Review round 4: a response that is not a DTD-free XBRL instance (an HTML error page, a
+    UTF-16 entity declaration) is `error` (C8, C10). A tagged current block that is nil or has
+    no text is `ambiguous`, reason `empty`: final for the parser version, shown as "tagged ...
+    but has no text", never as untagged (C9). The two 10-Ks shown are the latest two known from
+    either text family by `as_of`; one without a related-party row (or whose row fails the
+    same cutoff, CIK and form) is `pending`, "not read yet", never replaced by an older note
+    and never compared (C7).
 - If the selected 10-K's report date is more than 470 days before `as_of` (forensics'
-  `STALE_FY_DAYS`), all M10 results for that company are marked stale.
-
-How (reusing M7, no new dependency; edgartools only as a test reference in a throwaway venv):
-- Per new 10-K: `index.json` of the filing folder to find the one `*_htm.xml` instance (its name
-  does not always follow the primary document: `darkpulse_i10k-123125_htm.xml`), then the
-  instance (GIII 3.2 MB, DarkPulse 1.1 MB). Text-block facts read with the stdlib XML parser,
-  their HTML turned into text with the existing `html_text`. Two requests per new 10-K through
-  `SecClient`; raw files are not kept.
-- The going-concern phrase scan runs on the 10-K document `fetch-text` already downloads.
-- Storage in `filing_sections` (no migration), in two families, each with its own parser
-  version, each written in one transaction per filing:
-  - document family (one download): `risk_factors`, `gc_phrase`;
-  - instance family (index + instance): `fn_going_concern`, `fn_related_party`, `fn_debt`.
-- A family is complete for a filing only when all its sections exist at its current parser
-  version. Each family is checked on its own: a complete document family never skips a missing
-  instance family, and the other way round.
-- Status per row: `ok` (found), `not_found` (the instance or document parsed and the tag or
-  phrase is absent: final, not fetched again), or `error` (request failed, no or several
-  `*_htm.xml` in the index, XML that does not parse: retried on the next run and listed in the
-  health report's warnings). An `error` row is never shown as "not found".
+  `STALE_FY_DAYS`), the company's M10 result is marked stale.
 - Runs inside `fetch-text`, so the weekly job's steps do not change.
-- Vault: company note gets a "Footnotes" section (report date, filing, "10-K only", each check
-  with its text and provenance) and a `footnote_flags` frontmatter list: `going_concern_tagged`,
-  `going_concern_text`, `debt_default_reported`, `debt_language_review`, `related_party_new`.
-  Journal notes are never touched.
+- Vault: the company note gets a "Related parties" section (report date, filing, "10-K only",
+  the new and removed sentences, the full text folded below with provenance). Frontmatter gets
+  `related_party_new: <count>`, which is empty when there is no comparison. Journal notes are
+  never touched.
 
 Checks:
-- GIII 10-K 0001104659-26-033891: stored text equals the inline 10-K text with continuation parts
-  joined, compared with **all whitespace removed**: related-party 1,484 characters, debt 6,777.
-  The first inline part alone gives 908 for debt, so the test fails on that shortcut.
-- DarkPulse 10-K 0001683168-26-002937 (CIK 866439): going-concern `tagged`.
-- Synthetic 10-K with going-concern language but no tag: `text only`, never `none found`.
-- Synthetic 10-K with neither: `none found`, shown as "no tagged block or phrase found".
-- Debt language (R1-style fixtures): "We are not in default under any debt agreement." and "If we
-  fail to comply with financial covenants, lenders may accelerate repayment." are shown only as
-  review candidates and never set `debt_default_reported`.
-- An unchanged paragraph "We are in default under our loan agreement and the lender may demand
-  repayment." in both 10-Ks is shown as a current candidate marked `unchanged`; a first debt note
-  with no prior 10-K shows its candidates with "no comparison".
-- Default amounts: a positive 2020 amount plus a 2025 10-K with no default tag shows "not
-  reported in this 10-K", not a current default and not zero; an explicit 0 shows "reported
-  zero"; a positive amount in the selected 10-K sets `debt_default_reported` with its period
-  and filing.
-- Point-in-time: a 10-K or a default amount filed after `as_of` is never read; comparisons use
-  the latest two 10-Ks filed by `as_of`.
-- Ledger: a run stopped after the `risk_factors` row and before the instance family is written
-  fills the missing sections on the next run without refetching the document; a failed instance
-  request, an index with zero or two `*_htm.xml` files, and malformed XML each leave an `error`
-  row that is retried next run and reported; a parsed instance with no tag stores `not_found`
-  and is not fetched again.
+- GIII 10-K 0001104659-26-033891: the stored text equals the inline 10-K's related-party text,
+  continuation parts joined, compared with **all whitespace removed**: 1,484 characters.
+- On the 11-07 vault, read-only: 13 companies have a block. 9 show new sentences against the
+  prior 10-K: CXM 3, GIII 2, IMMR 6, LIEN 18, LRN 3, MIR 1, RSI 2, SDHC 6 and TSN 3. GLIBA has
+  no comparison. NSLR, OFLX and SMID show 0. The live run reproduces this with the same
+  as_of, or explains each difference.
+- Context (review C5), with synthetic instances:
+  - A short current consolidated block beside a longer prior-period, subsidiary-dimension or
+    other-entity block selects the current block.
+  - Identical repeats are one block.
+  - Blocks only for a prior period or only for a subsidiary give `ambiguous` (`elsewhere`),
+    with the "only for another period or entity" message.
+  - Two different current texts give `ambiguous` (`conflict`), with the "could not be uniquely
+    identified" message, never the "another period or entity" one.
+  - None of these is ever `not_found`, and an `ambiguous` prior 10-K means "no comparison".
+- A block present only in the current 10-K shows its text with "no comparison". An instance
+  with no tag stores `not_found`, is shown as "no related-party note tagged in this 10-K", and
+  is not fetched again.
+- A failed instance request, an index with zero or two `*_htm.xml` files, and malformed XML
+  each leave an `error` row that is retried next run and reported.
+- A crash after the `risk_factors` row commits and before `fn_related_party` commits fills
+  `fn_related_party` on the next run without refetching the document.
+- Point-in-time: a 10-K filed after `as_of` is never read. Comparisons use the latest two 10-Ks
+  filed by `as_of`.
 - A second `fetch-text` downloads 0 documents; a second `sync-vault` writes 0 files.
 - Screen output (status, rank, shortlist) is identical with and without M10 data.
-- Live run on the vault companies (vault backed up first): requests made, 10-Ks read, counts per
-  status, the companies flagged; parity with edgartools on 3 vault companies offline.
+- Live run on the vault companies, with the vault backed up first: requests made, 10-Ks read,
+  counts per status, the companies with new sentences.
 
-Not in scope: executive pay, 10-Q footnotes, 10-K/A, 20-F/40-F (IFRS) filers, other text blocks,
-classifying language automatically, events after the latest balance sheet (8-K deals such as
-GIII's Marc Jacobs purchase).
+Not in scope:
+- Dropped on 2026-11-10 for zero yield on the 11-07 vault (the yield note above has the
+  numbers): going-concern (tag and phrase scan), reported default amounts
+  (`DebtDefault*Amount`) and debt-note wording. Revisit if the vault starts to hold distressed
+  filers.
+- Also out: executive pay, 10-Q footnotes, 10-K/A, 20-F/40-F (IFRS) filers, other text blocks,
+  classifying language automatically, and events after the latest balance sheet.
 
-### M11 Quarantine checks (size: M, planned; starts after M10)
+### M12 Data expansion (size: L, HIGH PRIORITY; next after M10's first live weekly run, ahead of M11)
+
+Request (user, 2026-11-25): add the findings of the data-source research as soon as possible.
+Source: [reviews/R2-data-sources.md](reviews/R2-data-sources.md) (deep-research report,
+2026-11-25). **Claude and Codex: read the full report before building or reviewing any M12 item.**
+It holds the sources, URLs, known-at dates, licence terms and the unverified items behind each
+line below. Value and effort are judgments from that report; no signal below has been backtested
+yet.
+
+Why first. The screen's likely weak spots are value traps and returns that are really factor
+exposure. Phase A targets exactly those, mostly from free SEC data the repo already knows how to
+fetch, so it makes the existing screen more trustworthy before it makes it broader.
+
+Ground rules (same discipline as M1-M11):
+- Every new source records its own **known-at date** at ingest time, and a screen reads a value only
+  when that date is `<= as_of`. The known-at date is never the period the value describes:
+  - Form 4, 8-K, 13F, 13D/13G, Form 144, NT 10-K: SEC filing/acceptance date (13F is *not* the
+    quarter end; using it leaks up to ~6 weeks).
+  - FINRA short interest: FINRA publication date (~7 business days after settlement), not the
+    settlement date.
+  - FRED revised series: ALFRED vintage (`realtime_start` / `vintage_dates`).
+  - Factor files (French, AQR, q-factors) and GDELT: dated snapshot taken at download, because the
+    full histories are recomputed or re-queried.
+- Informational first: a new signal shows in the vault and screen output before it may change status,
+  rank or shortlist. Changing the screen needs a backtest variant (M5 harness) that is positive in
+  both halves.
+- $0/month (G4) holds. Each source's licence, rate limit and key requirement is written into a
+  `Sources/` vault note. SEC calls stay on `SecClient` (8 req/s, User-Agent).
+- Verify before building: each item marked **unverified** below is checked against the primary source
+  and pinned in a test fixture before code depends on it.
+
+Phase A: high value, low effort (do first, in this order)
+1. **Insider sells, option exercises and 10b5-1 sell flags.** Rows with codes `S`, `M`, `F`, `G` and
+   `is_10b5_1` are already in `form4_transactions` but unused. Query only: cluster selling outside
+   10b5-1 plans, net insider dollar flow over 90 days, "buy while peers sell". Forms 3 and 5 from the
+   same SEC data sets. Caveat: no 10b5-1 flag before April 2023.
+   Status (2026-11-25): built on `feat/m12-insider-sells`, review `reviews/M12-A1-insider-sells.md`.
+   Routine sellers (Cohen, Malloy and Pomorski 2012) are kept apart, which also covers the
+   pre-2023 gap. Forms 3 and 5 are not loaded yet: left for A1b.
+   Review C1 kept the backtest SQL byte-identical: M12 columns join after ranking, live screen only.
+2. **8-K red-flag events.** Item 4.01 auditor change, 4.02 non-reliance, 2.06 impairment, 3.01
+   delisting notice, 5.02 officer departure (2.02 results as context). Source: submissions JSON /
+   filing index. **Unverified:** the item list and whether submissions carries per-filing `items`
+   across full history; pull a sample first.
+   Verified 2026-11-25 (Codex, 15 SEC responses, fixture in `tests/test_m12_8k_events.py`): `items`
+   is present on recent and paged files; dotted items from 2004-08-23, legacy integers before;
+   5.02 also covers appointments, so it is labelled neutrally. Status: built on
+   `feat/m12-8k-events` (stacked on A1), review `reviews/M12-A2-8k-events.md`.
+3. **FINRA short interest and days-to-cover.** Twice-monthly CSVs; key to publication date. Files are
+   for non-commercial use. Do not hard-code the cadence: SR-FINRA-2026-012 proposes weekly reporting
+   (SEC approval **unverified**).
+   Verified 2026-11-25: files from 2017-12-29 only (214 cycles; earlier names 403); FINRA's
+   2026-27 schedule is still twice monthly and publishes 7 business days after settlement; rows
+   are revised in place. Cadence comes from FINRA's date list, never hard-coded. Status: built on
+   `feat/m12-short-interest` (stacked on A2), review `reviews/M12-A3-short-interest.md`.
+4. **Macro-regime overlay.** FRED `T10Y2Y` (10y-2y spread) and `NFCI` (weekly), via the FRED REST API
+   directly (fredapi is unmaintained since 2024-05), ALFRED vintages for revised series; Cboe VIX,
+   VIX9D, VVIX CSVs (VIX9D/VIX as a free term-structure proxy). Do **not** store `BAMLH0A0HYM2` (HY
+   OAS) history: 3 years only on FRED since April 2026 and ICE prohibits reproduction; live display
+   only. Other FRED IDs **unverified** until checked.
+   Verified 2026-11-26: NFCI vintages from 2011-05-25 (806, revised weekly); T10Y2Y vintages from
+   2014-01-27 (3 of 13,172 dates ever revised); FRED caps a request at 2,000 vintages. Cboe CSVs at
+   cdn-api.cboe.com: VIX from 1990, VIX9D from 2011, VVIX from 2006; Cboe backdated the modern
+   VIX to 1990, so closes are known from the first fetch. Status: built on `feat/m12-macro`
+   (stacked on A3), review `reviews/M12-A4-macro.md`.
+5. **Factor attribution in the backtest.** Fama-French 3/5-factor plus momentum, AQR QMJ and BAB,
+   q-factors (global-q.org). Regress M5 variant returns on factors and report alpha alongside raw
+   excess return. Snapshot every download with its date.
+   Verified 2026-11-26: French files to 2026-09 (percent), q5 to 2025-12 (percent; `R_MKT` is an
+   excess return, mean 0.607% vs French 0.608% over 1967-2025), AQR QMJ and BAB USA to 2026-08
+   (decimals). All recompute full histories. Status: built on `feat/m12-factors`, review
+   `reviews/M12-A5-factors.md`. Snapshots in `data/factors/YYYY-MM-DD/` (sha256 manifest), no
+   database table; `fetch-factors` is manual.
+
+Phase B: medium effort (after Phase A)
+6. 13F institutional holdings and quarterly changes (SEC 13F data sets). Verified 2026-11-27: 54
+   zips by filing window (2013q2..2023q4, 01jan2024-29feb2024, then three months ending Feb/May/
+   Aug/Nov), one TSV layout 2013-2026, all re-posted 2024-03-12 or later. CUSIPs map to tickers
+   through SEC fails-to-deliver files (2009-07 on). Status: built on `feat/m12-13f`, review
+   `reviews/M12-B6-13f.md`.
+   - A quarter counts the reports filed by its deadline (end + 45 days), known from it.
+   - Mapped at 2026-06-30: 4,140 of 4,154 trading priced companies.
+   - Informational only; manual `ingest 13f`, not scheduled.
+7. Schedule 13D/13G stakes and amendments (deadlines changed with the 2023 amendments; structured
+   XML from 2024-12-18, so pre/post filings have different lags).
+   Verified 2026-11-27 (Claude; 22 quarterly `form.gz` indexes, 893 sampled submissions, SEC
+   press release 2023-219, fact sheet 33-11253, XML technical specification v2.3):
+   - **Rules.** Initial 13D: 5 business days (was 10 days); 13D amendments: 2 business days.
+     13G for qualified institutions and exempt investors: 45 days after the quarter end (was 45
+     days after the year end). 13G for passive investors: 5 business days (was 10 days). 13G
+     amendments: 45 days after the quarter of a material change. The new 13G deadlines apply from
+     2024-09-30. The filing cut-off is 10 p.m. ET.
+   - **Form types.** Legacy `SC 13D`, `SC 13D/A`, `SC 13G` and `SC 13G/A`. XML `SCHEDULE 13D`,
+     `SCHEDULE 13D/A`, `SCHEDULE 13G` and `SCHEDULE 13G/A`: first seen 2023Q4 (2 filings), the
+     main form from 2025Q1.
+     - A few `SC 13D/A` rows continue after 2025 (7 in 2025Q1, 19 in 2026Q2). These are combined
+       filings, for example `SC TO-T/A`.
+     - No SEC bulk data set for 13D/13G was found on the data-research pages, so filings are
+       fetched one by one through `form.idx`.
+   - **Volume.**
+     - 13D plus 13D/A: about 1,250-1,650 a quarter in 2023-2026, and 2,271 in 2001Q1.
+     - 13G plus 13G/A: 17,000-20,000 each Q1 (the year-end deadline), 1,300-1,600 in other
+       quarters before the rule change, and 5,600-8,600 a quarter in 2025-2026.
+     - `form.idx` lists each filing twice, once under the subject company and once under the
+       filer. Only the submission header (`SUBJECT COMPANY` / `FILED BY`) says which is which.
+   - **XML fields** (namespaced; `issuerCik` in 13G, `issuerCIK` in 13D; some 13D files use
+     `issuerCUSIP`). Each file carries the issuer CIK and CUSIPs, the event date and
+     `amendmentNo`, with `previousAccessionNumber` on some amendments. Each reporting person has
+     aggregate shares and percent of class. 13G also gives the rule: 13d-1(b), (c) or (d).
+     - Parsed with an XML parser, 399 of 399 sampled XML filings gave an event date, percent and
+       CUSIP. The issuer CIK equals the header subject CIK in 399 of 399.
+     - Group members repeat the same shares: 141 of 399 filings have 2 persons, and 111 have 5 or
+       more. A filing's stake is the largest person's, never the sum.
+   - **Legacy text parsing** (cover page, 2023 sample): event date 61-94%, percent 89-95%,
+     CUSIP 79-90%. It is worse for older filings: in 2001 13D, the event date parsed for 14 of 33.
+   - **Lags** (business days from event to filing; median):
+     - Initial 13D: 6 in legacy 2023 and 5 in XML.
+     - 13D/A: 2 in both.
+     - 13G/A: 29-30 (quarter-end events).
+     - Late filings are common. 23 of 99 initial XML 13Ds and 12 of 122 legacy ones came more than
+       20 business days after the event. So the known-at date is the filing date, never the event
+       date.
+     - 91 of 399 XML-era filings were accepted after 17:30 ET but still dated that day.
+   - **Exits.** An amendment below 5% ends a stake: 14 of 100 XML 13D/A, 49 of 100 XML 13G/A.
+   - **Coverage.** In the last four quarters, 1,336 of 4,203 priced CIKs appear on a 13D row and
+     3,402 on a 13G row. This is an upper bound, because a row's CIK may be the filer.
+   - **Fetch cost** at 8 req/s:
+     - XML era (2024-12-18 on): about 60,000 filings, about 2 hours once, then about 100 a day.
+     - Legacy 13D and 13D/A for 2001-2024: about 150,000 filings, about 5 hours.
+     - Legacy 13G: about 550,000 filings for 2001-2024, about 19 hours. Not planned. Most 13G(b) stakes repeat
+       13F.
+   - **Scope (user, 2026-11-27):** the XML era plus legacy 13D and 13D/A text. Legacy 13G is not
+     loaded.
+   - Status: built on `feat/m12-13dg` (stacked on B6), review `reviews/M12-B7-13dg.md`.
+     Informational only; manual `ingest 13dg`, not scheduled.
+8. Form 144 notices of proposed insider sales, paired with the Phase A sell signal.
+   Verified 2026-11-28. Sources: EDGAR `form.idx` for 2022Q1-2026Q4 (partial) and sample
+   quarters back to 2005; 340 sampled filings; SEC Form 144 PDF; Form 4 rows in a scratch copy of
+   the DB (filed up to 2026-11-20).
+   - **Form types.** `144` and `144/A`. The SEC form says it "must be filed in electronic
+     format" on EDGAR. Electronic filing became the norm in 2023Q2: 621 accessions in 2023Q1,
+     then 7,329 in 2023Q2.
+     - Before that EDGAR holds about 40-100 a quarter. Sampled 2005-2020 filings were HTML; the
+       2022Q4 and 2023Q1 samples were XML.
+   - **No bulk data set.** The SEC data pages list none for Form 144. The Insider Transactions
+     Data Sets cover Section 16 filings (Forms 3, 4 and 5) only. Filings are fetched one by one
+     through `form.idx`.
+   - **Volume.**
+     - 2023Q2-2026Q4: 130,824 accessions, of which 101,293 list a priced CIK.
+     - About 8,000-11,000 a quarter; 144/A is about 1%.
+     - Each filing is listed twice in `form.idx`, under the issuer and the seller.
+   - **XML fields** (`primary_doc.xml`; 280 sampled XML-era filings).
+     - Issuer CIK, the seller's name and their relationship to the issuer (officer, director,
+       10% holder, affiliate, former officer).
+     - Securities to be sold: class, broker, units, aggregate market value, units outstanding,
+       approximate sale date and exchange.
+     - How the securities were acquired, for example RSU vesting, option exercise or gift.
+     - Sales in the past 3 months.
+     - 10b5-1 plan adoption date(s), when the sale relies on a plan.
+     - Parse rate: units, value and sale date parsed in 280 of 280.
+     - The issuer CIK equals the header subject CIK in 280 of 280. One file drops the leading
+       zeros, so compare as integers.
+     - A filing has 1 securities block in 277 of 280.
+     - 116 of 280 give a plan adoption date.
+   - **Size.** Proposed value per filing: median $360,000, 10th percentile $27,600, 90th
+     percentile $5.3M. Units are a median 0.008% of shares outstanding, and the 99th percentile
+     is 1.2%.
+   - **Timing.**
+     - The approximate sale date equals the filing date in 268 of 280.
+     - The notice date equals the filing date in 271 of 280.
+     - 50 of 280 were accepted after 17:30 ET but still dated that day. So the known-at date is
+       the filing date.
+   - **Overlap with Form 4** (217 sampled notices with a priced issuer; owner CIK, issuer and an
+     open-market sale `S` dated from 3 days before to 30 days after the proposed sale date).
+     - 176 (81%) have a matching Form 4 sale.
+     - That Form 4 was filed a median 1 calendar day after the notice, and within 2 days for 141 of
+       176. Form 4 shares equal the notice's units at the median.
+     - 24 (11%) come from Form 4 filers with no matching sale: the sale did not happen, or was
+       reported outside the window.
+     - 17 (8%) come from sellers who never file Form 4, for example former officers and
+       affiliates.
+     - 10b5-1 agreement: the notice has a plan date and the Form 4 sale is flagged 10b5-1 in 93 of
+       176. Neither has one in 77. Only the Form 4 is flagged in 6.
+     - So Form 144 mostly repeats the A1 sell signal one or two days early.
+     - What only Form 144 adds:
+       - the plan adoption date (plan age at sale: median 171 days; 10% at 91 days or less);
+       - sellers outside Section 16;
+       - notices with no sale;
+       - how the shares were acquired.
+   - **Fetch cost** at 8 req/s: about 101,000 priced filings, about 3.5 hours once, then about
+     110 a business day.
+   - **Electronic from 2023-05-01.** Weekly notices were about 250 in late April 2023, then 645
+     in the week of 2023-05-01, and about 400-1,050 after. So a 90-day sum is known from 2023-07-30.
+   - **Scope (user, 2026-11-28):** the XML era only (from 2023q2). Older notices are not loaded.
+   - Status: built on `docs/m12-form144-research` (PR #47), review `reviews/M12-B8-form144.md`.
+     Migration 15; manual `ingest 144`, not scheduled. Informational only: 90-day sums per company,
+     and signal `form144_pending` for a notice filed in the last 10 days, outside a plan, with no
+     Form 4 sale yet. The form.idx index, fetch and coverage code is shared with 13D/13G
+     (`src/ingestion/form_index.py`).
+   - **Filer typos in the value (review C4).** In the full load (101,293 notices), stated value
+     over units x the last close has median 1.000 (p1 0.816, p99 1.135), but 89 notices are above
+     10x and hold 17.5% of all notice dollars (TENB: $4.1B for 12,000 shares). A value counts only
+     within 10x either way of units x a close in the 30 days to the filing; the rest are left out
+     of the sums and named.
+9. NT 10-K / NT 10-Q late-filing flags.
+   Verified 2026-11-28. Sources:
+   - `submissions.zip` of 2026-11-28 (sha256 `ea44648f…`, the snapshot the weekly loaded), read in
+     scratch for the 75,316 profiled companies;
+   - EDGAR `form.idx` for 2022Q1-2026Q4 and sample quarters back to 2005;
+   - 40 sampled 2025-2026 filings;
+   - the SEC Form 12b-25 PDF;
+   - prices in a scratch copy of the DB.
+   - **The rule (Form 12b-25; SEC C&DI 135.02-135.04).** A company files NT 10-K or NT 10-Q for any
+     periodic report filed after its due date, even when it expects to miss the extension too. A
+     notice filed no later than one business day after the due date, with the Part II
+     representations, makes the report count as timely if the report follows within 15 calendar
+     days of the due date (10-K) or 5 (10-Q). A deadline on a weekend or federal holiday moves to
+     the next business day. So the extension is conditional and runs from the report's due date,
+     not from the notice. The lags below are observed days from the notice: they say nothing about
+     whether an extension was met. Part III gives the reason as free text. Part IV(3) asks whether
+     results will change significantly from the prior year (Yes or No).
+   - **No new fetch.** `submissions.zip`, which the weekly already downloads for 8-Ks, lists every
+     NT form with its filing and report dates: 48,147 NT 10-K and 80,280 NT 10-Q, from 1994. All but
+     3 and 6 rows have a report date. Later 10-K and 10-Q filings in the same file show whether and
+     when the late report came.
+   - **Form types.** `NT 10-K`, `NT 10-Q`, and their `/A`. Also `NT 20-F` and `NT 11-K`, which are
+     out of scope for a 10-K screener.
+   - **Volume** (profiled companies, a year):
+     - NT 10-K: 2,527 in 2005; 712 in 2020, 991 in 2022, 967 in 2023, 968 in 2024, 732 in 2025.
+     - NT 10-Q: 4,331 in 2005; 1,068 in 2020, 1,629 in 2022, 1,939 in 2023, 1,674 in 2024,
+       1,151 in 2025 (2021 not counted).
+     - For priced companies, 189 NT 10-K and 274 NT 10-Q in 2025.
+     - 267 of the 4,115 priced CIKs in the extracted filing history filed one in the 365 days to
+       2026-11-20 (the scratch snapshot has 4,203 CIKs with a price status).
+   - **The late report** (filings 2015 to Oct 2025, priced companies). Each notice is matched to
+     the first 10-K or 10-KT (10-Q or 10-QT) for the same report date, filed from 3 days before the
+     notice on. Days are counted from the notice (an observed lag, not the extension). Re-counted
+     by Codex on 2026-11-28.
+     - NT 10-K (1,356): 3 reports were filed 1-3 days before the notice. Then 887 came 0-15 days
+       after it, 277 in 16-60 days, 113 in 61-365 days and 5 after more than a year. 71 (5%) have
+       no matching report in this snapshot under the report-date join. Median 14 days.
+     - NT 10-Q (2,118): 13 reports were filed before the notice. Then 979 came 0-5 days after it,
+       632 in 6-15 days, 399 in 16-365 days and 3 after more than a year. 92 (4%) have no matching
+       report. Median 6 days.
+     - The report date in `submissions.zip` can be wrong. 44 of the 1,356 NT 10-Ks and 45 of the
+       2,118 NT 10-Qs give a report date on or after their own filing date. Two Spire Global bodies
+       confirm it (Codex): NT 10-K `0000950170-25-048060` says 2025-04-01 but covers 2024-12-31, and
+       will correct an already filed 10-K with a 10-K/A; NT 10-Q `0000950170-25-108068` says
+       2025-08-13 but covers 2025-06-30. So the join can miss a report and can also match a wrong
+       one, and a notice can concern a corrective filing rather than a missing one. The 71 and 92
+       are unmatched under this method only: they are no bound on reports never filed, and a match
+       does not show that the report the notice covers was filed in full.
+     - Repeat filers: 519 of 869 priced NT 10-Ks of 2020 to Oct 2025 had another NT in the prior
+       2 years.
+   - **Filing format.** HTML only: 40 of 40 sampled filings, with no XML. The Part IV(3) checkbox
+     can be read, but filers mark it in many ways (☒ ☑ ⌧ x [X] against ☐ ¨ o [ ]), with the mark
+     before the label in some filings and after it in others. Part III names a restatement in 6 of
+     40, the auditor in 4 and a material weakness in 2.
+   - **Returns after the filing** (priced companies 2011 to Jul 2026; split-adjusted price only).
+     Entry is the first close after the filing date. The excess is over the median priced stock
+     from the same start date, each stock over its own next 21 or 63 observed closes, so exit
+     dates can differ when closes are missing. Not a backtest, and it has the price layer's
+     survivorship gap.
+     - NT 10-K (1,628 events): median excess -2.1% at 21 trading days and -6.3% at 63; 60% are
+       negative. The mean at 63 days is -0.9% (with |excess| < 500%): a few large winners.
+     - NT 10-Q (2,377 events): -2.7% and -7.7%, 61% negative; the mean is -4.4%.
+     - Both halves agree: NT 10-K -6.0% (2011-2018) and -6.5% (2019-2026); NT 10-Q -7.2% and
+       -7.8%.
+     - Sensitivity (Codex, 2026-11-28): with exact price rows at common market-session endpoints
+       (1,626 annual and 2,374 quarterly events), the 63-session median excess is -6.42% (NT 10-K)
+       and -7.80% (NT 10-Q) entering at the first session after filing, and -6.28% and -7.53% at the
+       second. Against an equal-weight mean from the same start, it is -9.94% and -13.20%. The sign
+       holds; the size depends on the benchmark.
+   - **Known-at.** The NT filing date. The late report counts as filed from its own filing date.
+     Both come from the weekly `submissions.zip`, so a weekday screen sees NT filings up to the
+     last Saturday, as for 8-Ks.
+   - **Build idea** (not started; scope waits on the user): add NT 10-K and NT 10-Q to the
+     `submissions.zip` loader that reads 8-Ks. Show signal `late_filing` for an NT notice filed in
+     the last 90 days (known from its filing date), plus a 2-year count of NT notices.
+     Informational first. A "report still missing" or days-late flag would rest on the report-date
+     join above, which the metadata errors make unreliable, so it is left out at first. Part IV(3)
+     and Part III text need per-filing fetches (about 460 a year for priced companies); leave
+     them for later.
+   - Status: research recorded in PR #50, review `reviews/M12-9-nt-research.md`.
+   - Built (user, 2026-11-28: "Yes, build it") on `feat/m12-nt-late`, review
+     `reviews/M12-B9-nt-late.md`. Migration 16 (`filings_nt`, `filings_nt_snapshots`). `ingest
+     companies` loads the notices from the same `submissions.zip` archive as the 8-Ks (a second
+     walk of it), under their own ledger stage. Signal `late_filing` for a notice filed in the last
+     90 days, and a 2-year count that runs only to the day the loaded snapshots are complete through
+     (review C1). Informational only.
+     Scratch check (2026-11-28 snapshot): 129,892 notices loaded in 50-53 s, replay 0; complete
+     through 2026-11-26. At as_of 2026-11-13: 57 of 4,203 screened companies flagged, none on the
+     shortlist; status, rank and the other signals identical with and without the notices. At
+     2026-11-27: 108 flagged, counts through 2026-11-26.
+10. **Financial Statement and Notes data sets: going-concern text at scale.** Research only
+   (2026-11-28); nothing is built. Scripts, per-file stats and labels:
+   `edgar-obsidian-quant-checks/m12-fsn/` (outside the repo).
+   - **Source.** SEC DERA, [Financial Statement and Notes data sets](https://www.sec.gov/data-research/sec-markets-data/financial-statement-notes-data-sets),
+     readme `aqfsn_1.pdf`. One zip per quarter from 2009q1 to 2025q3, then one per month from
+     2025-10. Each holds eight tab-separated tables; `sub` (one row per XBRL submission, with
+     `filed` and `accepted`) and `txt` (one row per non-numeric fact) are the ones needed. Free,
+     no key, sec.gov, so `SecClient` applies. The 2009q1 zip is empty by design.
+   - **Contents, verified** (the R2 report had them as inferred). `txt.value` is the fact's text
+     with markup removed and whitespace collapsed, including whole text blocks. The readme says
+     values are truncated "to a maximum number of bytes" (field size 2048), but the files hold
+     full blocks: values up to 590,563 characters, and across 201,490 kept rows the stored length
+     is within 1.5% of the original `txtlen` for 99% of rows, with no pile-up at 2048 or 8192.
+   - **Size.** 79 zips with data, up to 0.66 GB each (27.8 GB in all). A streaming pass over `sub`
+     and `txt` that keeps only 10-K and 10-Q rows mentioning "going concern" or "substantial
+     doubt" took 32 minutes for all of them (download included, at most 50 s a zip) and leaves
+     634 MB. Old zips are rebuilt: 2012q1 was last modified 2024-09-24, so a file's date is not when its
+     data first became public.
+   - **Lag.** By Last-Modified (the first publication may be earlier), the 2026-01 to 2026-10 zips
+     appeared 3 to 13 days after their month ended; 2025-10, 2025-11 and 2025-12 appeared on
+     2025-12-01, 2026-01-15 and 2026-01-14. So a 10-K filed on the 1st is usually in the bulk
+     file 4 to 6 weeks later, and once (October 2025) 2 months later. The known-at date for a
+     bulk-file reading is therefore the zip's publication, not `sub.filed`; using `filed` would
+     leak that much. A later download's Last-Modified does not prove when SEC first published, so
+     it is an upper bound on the publication date (conservative). The filing's own XBRL instance is
+     public at once (M10 reads it with two requests per 10-K).
+   - **Coverage.** Nearly every priced 10-K or 10-KT has `txt` rows (1,420 of 1,422 in 2012; 2,933
+     of 2,933 in 2026), but going-concern text starts in 2012: 2 hits in 2011 and none before, because smaller
+     companies began detailed XBRL tagging in mid-2011. Usable history: 2012 on.
+   - **Tag or text.** Only 636 of 2,878 priced going-concern 10-Ks (22%) use the standard
+     `us-gaap:SubstantialDoubtAboutGoingConcernTextBlock`; the rest put the sentence in the
+     organization, basis-of-presentation or liquidity note, under dozens of custom tags. A tag
+     check misses most of them, so the reading has to scan the sentence.
+   - **Classifier** (scratch rules, `classify.py`). A 10-K is `gc` when a sentence with "substantial
+     doubt" and "going concern" says the doubt exists ("raise(s) substantial doubt", "there is
+     substantial doubt", "doubt ... exists/remains", "not alleviated"), with no hedge just before
+     the verb (not, whether, if, could, may) and no framing anywhere before it (whether, if,
+     required to, or a quote of the standard: "the entity's", "principal conditions").
+     `alleviated` when a sentence says the doubt was alleviated or no longer exists, outside such
+     framing. Hand checks, one sentence per filing:
+     - Before the last rule: 29 of 30 `gc` right (the miss: a tenant's going concern, National
+       Health Investors) and 8 of 10 `alleviated` (both misses quoted ASU 2014-15, which the last
+       rule now treats as framing; it moved 37 priced 10-Ks out of `gc`).
+     - After it, fresh samples: 30 of 30 `gc` and 10 of 10 `alleviated` right.
+     - Misses seen: SPAC sentences ("should a business combination not occur ... raises
+       substantial doubt") fall to `mention`. Blank-check companies (SIC 6770) are left out below.
+     - Review #53 C3 (Codex): another entity's doubt could decide the issuer's label. InterGroup
+       `0001493152-25-016154` read `alleviated` from sentences about its subsidiary Portsmouth, and
+       a bare "did alleviate" read as `gc`. The #54 build fixes both: a sentence whose
+       "ability ... to continue" belongs to someone other than the issuer (by self-reference,
+       current or former name, initials) is a `mention`; "did not" needs a real negation. Its
+       labels also mark a 10-K with no consolidated text block `unreadable` (243 10-Ks).
+     - Refreshed on the #54 labels: 18,419 `gc`, 248 `alleviated`, 5,689 `mention`, 70,581 `none`,
+       243 `unreadable` across all 95,180 10-Ks. Against the research labels, 31 moved `gc` to
+       `mention` (another entity's doubt: GenOn in NRG's 10-K, ResCap in Ally's, Five Star in
+       Senior Housing's, InterGroup's hotel, and others) and 3 `gc` to `alleviated`. The figures
+       below use the #54 labels where marked; the rest keep the research labels.
+   - **Volume.** 10-K and 10-KT filings of all filers in 2025: 1,163 `gc` of 5,560 (1,162 on the
+     #54 labels). Priced,
+     non-SPAC 10-Ks: 58 `gc` in 2012, 193 in 2020, 410 in 2025 (13.7%) and 412 in 2026 to
+     Oct (14.0%).
+   - **Screen at 2026-11-13** (scratch copy): 436 of the 4,203 screened companies have a `gc`
+     latest 10-K (within 450 days; 435 on the #54 labels, read only from zips public by then); all
+     already fail the screen, as do the 28 `alleviated`. Filters they fail: EV/EBIT 420, insider
+     405, FCF 347, debt 76. 20 fail only one filter: 14 only the insider filter and 6 only EV/EBIT.
+     All 14 insider-only rows also carry issues (review #53 C1): AERT, FIEE and QVCG pass the other
+     filters but have stale shares, stale debt, a share jump or an FCF period mismatch; the other 11
+     have missing inputs. Forcing their insider filter to pass sends all 14 to quarantine, none to
+     the shortlist. 1,084 screened companies have no 10-K in the bulk files within 450 days (20-F
+     and 40-F filers, late or missing filers). So, as M10 found for the vault, the flag would
+     almost never change today's shortlist.
+   - **Returns after the filing** (priced, non-SPAC 10-Ks, 2012 to Oct 2026; split-adjusted
+     price only; same method as item 9: entry at the first close after the filing date, excess
+     over the median priced stock from that date, each stock over its own next 21, 63 or 252
+     observed closes). Not a backtest; the price layer's survivorship gap applies.
+     - First going-concern 10-K (prior 10-K 180-550 days earlier and not `gc`): median excess
+       -5.3% at 21 days, -12.1% at 63 (730 events with 63 closes; 62% negative) and -26.6% at 252
+       (651 with 252 closes). On the #54 labels: -5.4% (733), -12.1% (726) and -27.1% (648).
+     - Repeat (`gc` again; 1,617): -4.7%, -12.2% and -36.8%.
+     - Doubt dropped (prior `gc`, now not; 681): -3.5%, -4.6% and -24.6%; in 2012-2018 alone it
+       is +0.7% and +0.3%, so this one is not stable.
+     - Control (no going-concern text in this or the prior 10-K; 24,347): +0.4%, +1.2%, +4.7%.
+     - Halves: first `gc` -11.9% / -31.3% (filed 2012-2018, 175 events) and -12.4% / -25.6%
+       (2019-2026, 555) at 63 / 252 days. Repeat -9.3% / -28.2% and -13.1% / -39.7%.
+     - Means are far smaller than medians (first `gc` at 252 days: -1.6% with |excess| < 500%): a
+       few large winners, as for NT filings.
+     - Fixed-delay sensitivity (first close after filed + 35 or + 45 days, every event; not a test
+       of when the data was available; review #53 C2): first `gc` -9.8% / -25.0% and -10.4% /
+       -25.7% at 63 / 252 days; repeat -12.3% / -37.8% and -12.3% / -37.5%.
+     - Availability, monthly zips only (2025-10 to 2026-10; labels of the #54 build at 2da0c16,
+       whose classifier is still under review; `edgar-obsidian-quant-checks/m12-fsn/ev3.py`, `ev3.out`).
+       Events are paired by accession: both entries within 7 days of their dates and both returns
+       present (review #53 C4).
+       - First `gc`, entered after the filing vs after the Last-Modified of the zip that first held
+         it: -6.8% vs -1.8% at 21 closes (85 events); -17.6% vs -12.9% at 63 (79).
+       - Repeat: -3.5% vs -4.0% (301); -14.8% vs -13.7% (284). Control: +2.5% vs +1.9% at 63 (2,245).
+       - The two entries have different endpoints, so their difference does not split the drift.
+         Measured directly, the interval from the first close after filing to the first close
+         after the zip (median 15 days) has a median excess of -3.1% for first `gc` (87 events,
+         70% negative), -2.9% for repeat and +0.8% for the control.
+       - So a bulk reader enters after a fall of about 3% and still sees -12.9% over the next 63
+         closes. There are no 252-close returns in this era yet. The older zips' Last-Modified is
+         a 2020-2024 rebuild date, so they cannot test this.
+   - **Build idea** (not started; scope waits on the user). Signal `going_concern` on a company whose
+     latest 10-K (by `as_of`) says substantial doubt exists, informational first. Two ways to read it:
+     - Bulk: one monthly zip, stream `sub` + `txt`, keep only matching rows; history from 2012 in
+       one pass. Known-at = SEC's Last-Modified for the bytes loaded (an upper bound on first
+       publication), never `filed`; a ledger row per zip with its sha256. Lag: a median 15 days from filing
+       to the zip in the monthly era (above).
+     - Per filing: extend M10's instance reader to all text blocks of each new 10-K of a priced
+       company (about 3,000 a year, two requests each). Known-at = `filed`. Same classifier.
+     In the monthly era a bulk reader enters about 15 days after the filing, after a median fall
+     of about 3% for a first `gc` (above), and the median excess over the next 63 closes is still
+     -12.9%. So bulk alone is enough to start; the per-filing read would add the interval before
+     the zip. Default text ("event of default", `DebtDefault*`) was not measured here; it is left
+     out.
+   - Status: research recorded in PR #53, review `reviews/M12-10-fsn-research.md`; built from the
+     monthly zips in PR #54 (user: "build it with monthly") on `feat/m12-going-concern`, review
+     `reviews/M12-10-going-concern.md`.
+11. Faster facts refresh: SEC republishes the bulk zips nightly; the weekly refresh can be days stale.
+
+Phase C: optional, low value for this screener
+- FINRA Reg SHO daily short-sale volume (from 2018-08; volume, not open positions).
+- CFTC COT positioning (market-level, never revised).
+- SEC fails-to-deliver (noisy; not evidence of abusive shorting).
+- Wikipedia pageviews (CC0, from mid-2015), GDELT news tone (from 2017, snapshot required).
+- USAspending awards (government contractors only).
+
+Avoid: Reddit, StockTwits, pytrends (terms restrict use, access ending or archived, not reproducible).
+
+Decision (user, 2026-11-25): no paid price data. G4 ($0/month) stands. The price layer stays the
+biggest limit (57% of filers have no price history; yfinance data is personal-use only), so
+backtests keep reporting the survivorship gap and treating results as an upper bound.
+
+Checks:
+- Each Phase A item: a PIT test where a value whose known-at date is after `as_of` is never read.
+- Replay of an ingest inserts 0 rows; a second `sync-vault` writes 0 files.
+- Screen status, rank and shortlist are identical with and without M12 data until a backtest variant
+  is approved.
+- Factor regression on the M5 default variant reported in `reports/` with the factor file dates.
+- Every unverified item above is either confirmed with a fixture or dropped.
+
+### M11 Quarantine checks (size: M, planned; starts after M12 Phase A)
 
 Request (user, 2026-11-08): make the program check the issues that quarantine a company, so that
 fewer of them are left for manual reading. This is a plan only. No code is written before the M9
@@ -367,6 +866,7 @@ groups. The causes are hypotheses, to be confirmed against SEC at build time:
 | `stale_debt` | 5: AN, IMMR, UPBD, CXM, INR | A debt line reported in the last 400 days is missing at the newest date |
 | `share_jump` | 3: SEZL, RSI, LIEN | Listing, reorganisation or a missed split |
 | `penny_price` | 3: FBDT, EVGN, SYNX | Correct as it is |
+| `fcf_period_mismatch` from capex in company-specific tags (added 2026-11-29, shortlist fix 1) | LPG: vessel spend in custom tags since 2025-06, so the us-gaap capex ladder ends at 2023 | companyfacts has no custom tags. The FSN `num` table (zips already fetched for M12 item 10) does; mapping a custom tag to capex is a per-filer decision, checked against the cash-flow statement |
 
 Ground rules:
 - Missing stays missing. A value is filled only from a filing that states it. That filing is
@@ -597,6 +1097,14 @@ backtesting, Obsidian). Claude and Codex assess each one for fit, invariants, li
 with numbers on a sample: `reviews/R1-repo-candidates.md`. Research only until the M9 two-week
 check ends; anything adopted becomes its own milestone.
 
+### Research R2: data sources and variables (2026-11-25)
+
+Deep-research report on data that could be added beyond XBRL facts and Form 4 purchases: more
+SEC filings, macro and factor data, short interest and positioning, sentiment and alternative
+data, and supporting libraries. Ranked by value against effort, with point-in-time, licence and
+rate-limit notes and every unverified claim flagged. Full report:
+[reviews/R2-data-sources.md](reviews/R2-data-sources.md). Its findings are scheduled as M12.
+
 ## Order
 
 ```
@@ -605,7 +1113,9 @@ M1 ──> M2 ──> M4 ──> M5
                        └──> M8
 M9 after M6
 M10 after M7, once the M9 two-week check passes
-M11 after M10 (reuses its instance fetcher and ledger)
+M12 HIGH PRIORITY: Phase A right after M10's first live weekly run
+M11 after M12 Phase A (reuses M10's instance fetcher and ledger)
+M12 Phase B after M11, Phase C optional
 ```
 
 M1 and M3 can run in parallel. M5 (backtest) should finish before trusting M4's defaults.
@@ -620,3 +1130,6 @@ M1 and M3 can run in parallel. M5 (backtest) should finish before trusting M4's 
 | Multi-class share counts unreliable in companyfacts | Wrong market cap | Flag multi-class filers; manual check for shortlisted ones |
 | Filer tagging errors | Silent bad ratios | Quarantine rules plus accession-level traceability |
 | SEC blocks traffic | Ingestion stops | Real contact in User-Agent, 8 req/s, backoff on 403 |
+| yfinance / Yahoo data is personal-use only | Licence limits sharing results | Keep personal; no paid prices (M12 decision) |
+| New sources leak future data (13F quarter end, FINRA settlement date, recomputed factor files) | Backtest looks better than reality | M12 known-at date rule; snapshots for recomputed files |
+| Licence-restricted series (ICE HY OAS, FINRA non-commercial) | Cannot store or redistribute | Live display only; licence recorded per source |

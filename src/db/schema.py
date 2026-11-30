@@ -327,6 +327,291 @@ CREATE TABLE IF NOT EXISTS run_log (
     warnings   VARCHAR   NOT NULL
 );
 """),
+    (9, """
+-- Review PRICES-ticker-change C2: source corporate actions dated before a new symbol's first
+-- close, when the company already has stored history there (a ticker change). They cannot be
+-- tied to the old or the new security, so they are held here instead of being stored as the
+-- company's or dropped. Screens, journals and backtests treat them as unresolved.
+-- kind: 'dividend' (value = amount_raw) | 'split' (value = ratio). Never cleared by a refresh.
+CREATE TABLE IF NOT EXISTS price_actions_held (
+    cik      INTEGER   NOT NULL,
+    kind     VARCHAR   NOT NULL,
+    ex_date  DATE      NOT NULL,
+    value    DOUBLE    NOT NULL,
+    ticker   VARCHAR   NOT NULL,
+    source   VARCHAR   NOT NULL,
+    held_at  TIMESTAMP NOT NULL,
+    PRIMARY KEY (cik, kind, ex_date, ticker)
+);
+"""),
+    (10, """
+-- M12-A2: Forms 8-K and 8-K/A of the profiled companies, from submissions.zip (recent and
+-- paged files). Known-at date is `filed` (SEC filing date); `accepted` can be the evening
+-- before and is kept for reference only. `items` is SEC's raw string ("2.02,9.01"; legacy
+-- integers before 2004-08-23); NULL when SEC gives none (unknown, not "no items").
+-- An accession filed by several registrants appears once per CIK.
+CREATE TABLE IF NOT EXISTS filings_8k (
+    accn         VARCHAR   NOT NULL,
+    cik          INTEGER   NOT NULL,
+    form         VARCHAR   NOT NULL,     -- '8-K' | '8-K/A'
+    filed        DATE      NOT NULL,
+    accepted     TIMESTAMP,
+    report_date  DATE,
+    items        VARCHAR,
+    primary_doc  VARCHAR,
+    PRIMARY KEY (accn, cik)
+);
+"""),
+    (11, """
+-- M12-A3: FINRA equity short interest, one row per settlement date and symbol.
+-- published_est is settlement + 9 weekdays (FINRA publishes after 7 business days); known_at
+-- is the later of that and our first fetch, because rows may be FINRA revisions and a cycle
+-- may be late (see short_interest.py). A screen reads a row only when known_at <= as_of.
+CREATE TABLE IF NOT EXISTS short_interest (
+    settlement_date  DATE      NOT NULL,
+    symbol           VARCHAR   NOT NULL,
+    known_at         DATE      NOT NULL,
+    published_est    DATE      NOT NULL,
+    market           VARCHAR,
+    issue_name       VARCHAR,
+    short_shares     BIGINT,
+    prev_short_shares BIGINT,
+    avg_daily_volume BIGINT,
+    days_to_cover    DOUBLE,
+    revision_flag    VARCHAR,
+    split_flag       VARCHAR,
+    fetched_at       TIMESTAMP NOT NULL,
+    PRIMARY KEY (settlement_date, symbol)
+);
+"""),
+    (12, """
+-- M12-A4: macro series as ALFRED published them. One row per observation per vintage in which
+-- its value changed; known-at is realtime_start. The value of obs d as of a date is the row
+-- with the newest realtime_start <= that date, so rows are never updated. value NULL is FRED's
+-- "." (no value that day).
+CREATE TABLE IF NOT EXISTS macro_vintages (
+    series_id       VARCHAR   NOT NULL,
+    obs_date        DATE      NOT NULL,
+    realtime_start  DATE      NOT NULL,
+    value           DOUBLE,
+    fetched_at      TIMESTAMP NOT NULL,
+    PRIMARY KEY (series_id, obs_date, realtime_start)
+);
+-- Cboe daily closes (VIX, VIX9D, VVIX), inserted once. Cboe backdated the modern VIX to 1990
+-- after its 2003 redesign, so known_at is the later of trade_date and our first fetch.
+CREATE TABLE IF NOT EXISTS cboe_daily (
+    index_id    VARCHAR   NOT NULL,
+    trade_date  DATE      NOT NULL,
+    close       DOUBLE    NOT NULL,
+    known_at    DATE      NOT NULL,
+    fetched_at  TIMESTAMP NOT NULL,
+    PRIMARY KEY (index_id, trade_date)
+);
+"""),
+    (13, """
+-- M12-B6: 13F institutional holdings, one row per quarter and CUSIP. A quarter counts only the
+-- reports filed by its deadline (quarter end + 45 days, next business day), so a row never
+-- changes and is known from that deadline. Shares on SH lines only: no options, no PRN.
+CREATE TABLE IF NOT EXISTS form13f_quarters (
+    period          DATE    NOT NULL,
+    cusip           VARCHAR NOT NULL,
+    holders         INTEGER NOT NULL,
+    shares          BIGINT  NOT NULL,
+    title           VARCHAR,            -- the most common title of class (ADR, CL A, COM, ...)
+    known_at        DATE    NOT NULL,
+    PRIMARY KEY (period, cusip)
+);
+-- One row per quarter: what its window held by the deadline.
+CREATE TABLE IF NOT EXISTS form13f_periods (
+    period        DATE      PRIMARY KEY,
+    deadline      DATE      NOT NULL,
+    source_file   VARCHAR   NOT NULL,
+    filers        INTEGER   NOT NULL,   -- managers with a holdings or combination report
+    notices       INTEGER   NOT NULL,   -- 13F-NT: holdings reported by another manager
+    restatements  INTEGER   NOT NULL,
+    new_holdings  INTEGER   NOT NULL,
+    other_amendments INTEGER NOT NULL,  -- no amendment type: not used
+    late          INTEGER   NOT NULL,   -- reports for the quarter filed after the deadline: not used
+    elsewhere     INTEGER   NOT NULL,   -- on-time reports for another quarter found in this window
+    bad_cusip_rows INTEGER  NOT NULL,   -- SH lines whose CUSIP is not 9 characters or fails its check digit
+    outlier_rows  INTEGER   NOT NULL,   -- SH lines dropped: price (value / shares) off the CUSIP's median in the filing's unit
+    outlier_filers INTEGER  NOT NULL,   -- reports dropped whole: as many lines off the median as in the filing's unit
+    cusips        INTEGER   NOT NULL,
+    loaded_at     TIMESTAMP NOT NULL
+);
+-- Every loaded quarter's positions per manager. New and exited managers are counted from it per
+-- company when read, across the company's CUSIP at each quarter. cusip NULL marks a manager with
+-- a report and no SH lines; a report dropped whole has no rows.
+CREATE TABLE IF NOT EXISTS form13f_positions (
+    period     DATE    NOT NULL,
+    filer_cik  INTEGER NOT NULL,
+    cusip      VARCHAR,
+    shares     BIGINT
+);
+-- SEC fails-to-deliver files pair a CUSIP with the ticker it traded under (first and last
+-- settlement date seen). The only SEC source of CUSIP-ticker pairs.
+CREATE TABLE IF NOT EXISTS cusip_symbols (
+    cusip        VARCHAR NOT NULL,
+    symbol       VARCHAR NOT NULL,
+    first_seen   DATE    NOT NULL,
+    last_seen    DATE    NOT NULL,
+    description  VARCHAR,
+    PRIMARY KEY (cusip, symbol)
+);
+"""),
+    (14, """
+-- M12-B7: Schedule 13D/13G stakes of 5% or more. Filings come one by one from the quarterly
+-- form.idx (each is listed under the subject and under the filer). XML from 2024-12-18 (13D and
+-- 13G); legacy SC 13D and SC 13D/A text before. Known at the filing date, never the event date.
+CREATE TABLE IF NOT EXISTS sched13_index (
+    quarter    VARCHAR NOT NULL,
+    accn       VARCHAR NOT NULL,
+    cik        INTEGER NOT NULL,
+    form_type  VARCHAR NOT NULL,
+    filed      DATE    NOT NULL,
+    path       VARCHAR NOT NULL,
+    PRIMARY KEY (accn, cik)
+);
+-- Each quarter whose form.idx was read, even if it listed no 13D/13G line: counts are known
+-- (0 or more) only for dates inside the indexed quarters.
+CREATE TABLE IF NOT EXISTS sched13_quarters (
+    quarter     VARCHAR PRIMARY KEY,
+    lines       INTEGER   NOT NULL,
+    indexed_at  TIMESTAMP NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sched13_filings (
+    accn        VARCHAR PRIMARY KEY,
+    status      VARCHAR   NOT NULL,     -- done, skipped (no schedule document) or failed (retried)
+    error       VARCHAR,
+    fetched_at  TIMESTAMP NOT NULL
+);
+-- One row per filing. The stake is the largest reporting person's: group members repeat it.
+CREATE TABLE IF NOT EXISTS sched13_stakes (
+    accn        VARCHAR PRIMARY KEY,
+    form        VARCHAR NOT NULL,       -- 13D or 13G
+    amendment   BOOLEAN NOT NULL,
+    form_type   VARCHAR NOT NULL,       -- as indexed: SCHEDULE 13D/A, SC 13D, ...
+    source      VARCHAR NOT NULL,       -- xml or text (legacy cover page)
+    issuer_cik  INTEGER,                -- XML issuer, else the header's subject company
+    filer_cik   INTEGER,                -- the header's FILED BY; NULL when only the subject is listed
+    filer_name  VARCHAR,
+    cusip       VARCHAR,
+    event_date  DATE,                   -- the event that required the filing
+    filed       DATE    NOT NULL,       -- the known-at date
+    accepted    TIMESTAMP,
+    rule        VARCHAR,                -- 13G only: 13d-1(b), (c) or (d)
+    persons     INTEGER NOT NULL,
+    shares      DOUBLE,                 -- NULL when the cover page could not be read
+    pct         DOUBLE                  -- percent of class, NULL when the cover page could not be read
+);
+"""),
+    (15, """
+-- M12-B8: Form 144 notices of proposed sales (XML era: electronic in full from 2023-05-01).
+-- Filings come one by one from the quarterly form.idx (each is listed under the issuer and the
+-- seller), as for 13D/13G. Known at the filing date.
+CREATE TABLE IF NOT EXISTS form144_index (
+    quarter    VARCHAR NOT NULL,
+    accn       VARCHAR NOT NULL,
+    cik        INTEGER NOT NULL,
+    form_type  VARCHAR NOT NULL,
+    filed      DATE    NOT NULL,
+    path       VARCHAR NOT NULL,
+    PRIMARY KEY (accn, cik)
+);
+CREATE TABLE IF NOT EXISTS form144_quarters (
+    quarter     VARCHAR PRIMARY KEY,
+    lines       INTEGER   NOT NULL,
+    indexed_at  TIMESTAMP NOT NULL
+);
+CREATE TABLE IF NOT EXISTS form144_filings (
+    accn        VARCHAR PRIMARY KEY,
+    status      VARCHAR   NOT NULL,     -- done, skipped (no Form 144 XML) or failed (retried)
+    error       VARCHAR,
+    fetched_at  TIMESTAMP NOT NULL
+);
+CREATE TABLE IF NOT EXISTS form144_notices (
+    accn              VARCHAR PRIMARY KEY,
+    form_type         VARCHAR NOT NULL,       -- 144 or 144/A
+    amendment         BOOLEAN NOT NULL,
+    previous_accn     VARCHAR,                -- the notice a 144/A replaces
+    issuer_cik        INTEGER,
+    seller_cik        INTEGER,                -- the header's REPORTING-OWNER (the XML filer can be an agent)
+    seller_name       VARCHAR,
+    relationships     VARCHAR,                -- e.g. 'Director, Officer'
+    filed             DATE    NOT NULL,       -- the known-at date
+    accepted          TIMESTAMP,
+    units             DOUBLE,                 -- proposed, summed over classes
+    market_value      DECIMAL(18, 2),         -- aggregate market value of the proposed sale, USD
+    units_outstanding DOUBLE,
+    approx_sale_date  DATE,                   -- the earliest across classes
+    plan_adopted      DATE,                   -- earliest 10b5-1 plan adoption date; NULL = no plan given
+    acquired_how      VARCHAR                 -- distinct natures of acquisition, '; '-joined
+);
+"""),
+    (16, """
+-- M12-B9: NT 10-K / NT 10-Q late-filing notices (Form 12b-25) from submissions.zip, loaded beside
+-- the 8-Ks. Known at the filing date. report_date is SEC's metadata and can be wrong.
+CREATE TABLE IF NOT EXISTS filings_nt (
+    accn         VARCHAR   NOT NULL,
+    cik          INTEGER   NOT NULL,
+    form         VARCHAR   NOT NULL,     -- 'NT 10-K' | 'NT 10-K/A' | 'NT 10-Q' | 'NT 10-Q/A'
+    filed        DATE      NOT NULL,
+    accepted     TIMESTAMP,
+    report_date  DATE,
+    items        VARCHAR,                -- always NULL: the 8-K row layout, shared by the loader
+    primary_doc  VARCHAR,
+    PRIMARY KEY (accn, cik)
+);
+-- Each snapshot with a trustworthy date, and the last day it is complete through: the day before
+-- the earlier of its quorum horizon (the newest day 20 company files had filed by) and SEC's
+-- Last-Modified for those exact bytes. No provenance: no row, so counts stay unknown.
+CREATE TABLE IF NOT EXISTS filings_nt_snapshots (
+    sha256            VARCHAR   PRIMARY KEY,
+    complete_through  DATE      NOT NULL,
+    published_et      TIMESTAMP NOT NULL,   -- SEC's Last-Modified, Eastern time
+    loaded_at         TIMESTAMP NOT NULL
+);
+"""),
+    (17, """
+-- M12 item 10: going-concern doubt in 10-Ks from SEC's Financial Statement and Notes zips.
+-- One row per zip loaded: the filing dates it covers (from its name) and the day its rows are
+-- public (SEC's Last-Modified for the first bytes loaded, UTC date; else the load day).
+CREATE TABLE IF NOT EXISTS fsn_files (
+    name           VARCHAR   PRIMARY KEY,   -- '2026_10_notes', '2025q1_notes'
+    filed_from     DATE      NOT NULL,
+    filed_through  DATE      NOT NULL,
+    sha256         VARCHAR   NOT NULL,      -- the bytes loaded last
+    last_modified  TIMESTAMP,               -- SEC's Last-Modified for those bytes, UTC
+    known_date     DATE      NOT NULL,      -- earliest date any loaded bytes of this zip were public
+    parser         INTEGER   NOT NULL,
+    tenk           INTEGER   NOT NULL,      -- original 10-K / 10-KT submissions in the bytes loaded last
+    loaded_at      TIMESTAMP NOT NULL
+);
+-- One row per original 10-K / 10-KT seen in any zip.
+CREATE TABLE IF NOT EXISTS going_concern (
+    adsh      VARCHAR PRIMARY KEY,
+    cik       INTEGER NOT NULL,
+    form      VARCHAR NOT NULL,             -- '10-K' | '10-KT'
+    period    DATE,
+    filed     DATE    NOT NULL
+);
+-- One reading per 10-K per publication of zip bytes: public from that publication's date (max(filed, SEC Last-Modified)),
+-- never the filing date alone. At as_of the newest reading public by then counts, so a changed
+-- reading never inherits an earlier publication (review C1).
+CREATE TABLE IF NOT EXISTS going_concern_readings (
+    adsh      VARCHAR NOT NULL,
+    sha256    VARCHAR NOT NULL,             -- the zip bytes read
+    published_at TIMESTAMP NOT NULL,        -- SEC's Last-Modified for this publication (UTC); load time if none
+    fsn_file  VARCHAR NOT NULL,
+    parser    INTEGER NOT NULL,
+    label     VARCHAR NOT NULL,             -- 'gc' | 'alleviated' | 'mention' | 'none' | 'unreadable'
+    sentence  VARCHAR,                      -- the deciding sentence, at most 400 characters
+    known_at  DATE    NOT NULL,
+    PRIMARY KEY (adsh, sha256, published_at)
+);
+CREATE INDEX IF NOT EXISTS going_concern_cik ON going_concern (cik, filed);
+"""),
+
 ]
 
 # Macros and views are code, not data: recreated on every connect so edits take effect.
@@ -402,6 +687,13 @@ CONCEPT_SEED: list[tuple[str, str, str, str, int]] = [
     ("capex", "us-gaap", "PaymentsForCapitalImprovements", "USD", 5),
     ("capex", "us-gaap", "PaymentsToExploreAndDevelopOilAndGasProperties", "USD", 6),
     ("capex", "us-gaap", "PaymentsToAcquireOilAndGasPropertyAndEquipment", "USD", 7),
+    # Capitalized software: a cash-flow line disjoint from PP&E purchases, deducted from FCF
+    # (shortlist review S1: NTWK). Never added to a PaymentsToAcquireProductiveAssets total.
+    ("capsw", "us-gaap", "PaymentsToDevelopSoftware", "USD", 1),
+    ("capsw", "us-gaap", "PaymentsForSoftware", "USD", 2),
+    # Total investing purchases for most filers, but NTWK tags software with it. Never capex;
+    # a value that differs from the capex line makes the FCF scope unknown (capex_scope_unclear).
+    ("capex_generic", "us-gaap", "PaymentsToAcquireAssetsInvestingActivities", "USD", 1),
     ("goodwill", "us-gaap", "Goodwill", "USD", 1),
     ("equity", "us-gaap", "StockholdersEquity", "USD", 1),
     ("equity", "us-gaap", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "USD", 2),

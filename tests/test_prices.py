@@ -362,3 +362,182 @@ def test_dividend_on_a_null_quote_from_installed_yfinance_history_survives_a_ref
     assert con.execute(DIVS).fetchall() == [(1, date(2026, 11, 3), 0.25)]
     assert con.execute("SELECT close_raw FROM prices WHERE cik = 1 ORDER BY price_date").fetchall() == \
         [(10.0,), (10.0,), (11.0,)]                             # Nov 3's stored close kept
+
+
+# --- Ticker change (2026-11-14 reconciliation): MGPI -> CASK lost 4,232 price rows and 48 dividends ---
+
+def _rename_nvda(con, new="NVDX"):
+    con.execute("DELETE FROM tickers WHERE cik = 2")
+    con.execute(f"INSERT INTO tickers VALUES (2, '{new}', 'Nvidia', 'Nasdaq', DATE '2026-11-07')")
+    con.execute(f"UPDATE companies SET tickers = ['{new}'] WHERE cik = 2")
+
+
+def test_ticker_change_keeps_both_series_with_their_tickers():
+    # Review C1: a later-starting new symbol may be another security. Nothing stored is deleted,
+    # each row keeps the ticker it was priced under, and a normal refresh leaves that as it is:
+    # the ticker change stays visible in the data for the screen, journal and backtest checks.
+    con = connect(":memory:")
+    seed(con)
+    old = yahoo([("2026-10-01", 100.0, 1e6, 0.0, 0.0), ("2026-10-02", 99.0, 1e6, 1.0, 0.0)])
+    prices.load(con, pause_s=0, download=FakeYahoo({"NVDA": old}))
+    _rename_nvda(con)
+    fake = FakeYahoo({"NVDX": yahoo([("2026-11-05", 50.0, 1e6, 0.0, 0.0), ("2026-11-06", 51.0, 1e6, 0.0, 0.0)])})
+    prices.load(con, pause_s=0, download=fake)
+    fake.frames["NVDX"] = yahoo([("2026-11-05", 50.0, 1e6, 0.0, 0.0), ("2026-11-06", 51.0, 1e6, 0.0, 0.0),
+                                 ("2026-11-09", 52.0, 1e6, 0.0, 0.0)])
+    prices.load(con, pause_s=0, download=fake)
+    q = lambda s: con.execute(s).fetchall()
+    assert q("SELECT ticker, price_date, close_raw FROM prices WHERE cik = 2 ORDER BY price_date") == [
+        ("NVDA", date(2026, 10, 1), 100.0), ("NVDA", date(2026, 10, 2), 99.0),
+        ("NVDX", date(2026, 11, 5), 50.0), ("NVDX", date(2026, 11, 6), 51.0), ("NVDX", date(2026, 11, 9), 52.0)]
+    assert q("SELECT ex_date FROM dividends WHERE cik = 2") == [(date(2026, 10, 2),)]
+    assert q("SELECT ticker FROM price_status WHERE cik = 2") == [("NVDX",)]
+
+
+def test_ticker_change_with_full_source_history_still_replaces_it():
+    # A new primary symbol whose source covers the stored dates is authoritative for them.
+    con = connect(":memory:")
+    seed(con)
+    prices.load(con, pause_s=0, download=FakeYahoo({"NVDA": NVDA}))
+    _rename_nvda(con)
+    full = yahoo([("2024-06-06", 50.0, 1e6, 0.0, 0.0), ("2024-06-11", 51.0, 1e6, 0.0, 0.0)])
+    prices.load(con, pause_s=0, download=FakeYahoo({"NVDX": full}))
+    assert con.execute("SELECT price_date, close_raw FROM prices WHERE cik = 2 ORDER BY 1").fetchall() == \
+        [(date(2024, 6, 6), 50.0), (date(2024, 6, 11), 51.0)]
+    assert con.execute("SELECT count(*) FROM dividends WHERE cik = 2").fetchall() == [(0,)]
+
+
+def test_refresh_after_a_rename_keeps_old_rows_inside_its_window():
+    # Codex, C1 edge 1: only an OLD quote on 10-30, NEW from 11-05. The next normal refresh
+    # starts at 11-06 - 7 days = 10-30; it must not delete the OLD row or its dividend (which
+    # would also clear the two-ticker signal the screen reads).
+    con = connect(":memory:")
+    seed(con)
+    prices.load(con, pause_s=0, download=FakeYahoo({"NVDA": yahoo([("2026-10-30", 100.0, 1e6, 1.0, 0.0)])}))
+    _rename_nvda(con)
+    fake = FakeYahoo({"NVDX": yahoo([("2026-11-05", 50.0, 1e6, 0.0, 0.0), ("2026-11-06", 51.0, 1e6, 0.0, 0.0)])})
+    prices.load(con, pause_s=0, download=fake)
+    last = [r for r in prices.universe(con) if r[0] == 2][0][2]
+    assert last - prices.REFRESH_OVERLAP == date(2026, 10, 30)     # the refresh window reaches the OLD row
+    fake.frames["NVDX"] = yahoo([("2026-11-05", 50.0, 1e6, 0.0, 0.0), ("2026-11-06", 51.5, 1e6, 0.0, 0.0),
+                                 ("2026-11-09", 52.0, 1e6, 0.0, 0.0)])
+    prices.load(con, pause_s=0, download=fake)
+    q = lambda s: con.execute(s).fetchall()
+    assert q("SELECT ticker, price_date, close_raw FROM prices WHERE cik = 2 ORDER BY price_date") == [
+        ("NVDA", date(2026, 10, 30), 100.0), ("NVDX", date(2026, 11, 5), 50.0),
+        ("NVDX", date(2026, 11, 6), 51.5), ("NVDX", date(2026, 11, 9), 52.0)]
+    assert q("SELECT ex_date FROM dividends WHERE cik = 2") == [(date(2026, 10, 30),)]
+
+
+def test_action_only_row_before_the_first_close_does_not_erase_old_history():
+    # Review C2: the renamed source's first row is an action without a close (C5 shape), and
+    # its first usable quotes come two years later. That action proves no quote coverage: the
+    # old quotes, split and dividend stay, and the action is held (not stored as the company's,
+    # not dropped) because it cannot be tied to either security. A later refresh keeps it so.
+    con = connect(":memory:")
+    seed(con)
+    prices.load(con, pause_s=0, download=FakeYahoo({"NVDA": NVDA}))
+    _rename_nvda(con)
+    src = yahoo([("2024-06-06", float("nan"), float("nan"), 0.1, 0.0),
+                 ("2026-11-05", 50.0, 100.0, 0.0, 0.0), ("2026-11-06", 51.0, 100.0, 0.0, 0.0)])
+    fake = FakeYahoo({"NVDX": src})
+    prices.load(con, pause_s=0, download=fake)
+    fake.frames["NVDX"] = yahoo([("2026-11-05", 50.0, 100.0, 0.0, 0.0), ("2026-11-06", 51.0, 100.0, 0.0, 0.0),
+                                 ("2026-11-09", 52.0, 100.0, 0.0, 0.0)])
+    prices.load(con, pause_s=0, download=fake)
+    q = lambda s: con.execute(s).fetchall()
+    assert q("SELECT ticker, count(*) FROM prices WHERE cik = 2 GROUP BY 1 ORDER BY 1") == [("NVDA", 4), ("NVDX", 3)]
+    assert q("SELECT ex_date, ratio FROM splits WHERE cik = 2") == [(date(2024, 6, 10), 10.0)]
+    assert q("SELECT ex_date FROM dividends WHERE cik = 2") == [(date(2024, 6, 11),)]
+    assert q("SELECT kind, ex_date, value, ticker FROM price_actions_held WHERE cik = 2") == \
+        [("dividend", date(2024, 6, 6), 0.1, "NVDX")]
+
+
+def test_first_load_still_stores_actions_before_the_first_close():
+    # C5 unchanged when nothing is stored: a new company's source actions are its own.
+    con = connect(":memory:")
+    seed(con)
+    src = yahoo([("2026-11-04", float("nan"), float("nan"), 0.2, 0.0), ("2026-11-05", 50.0, 100.0, 0.0, 0.0)])
+    prices.load(con, pause_s=0, download=FakeYahoo({"NVDA": src}))
+    assert con.execute("SELECT ex_date FROM dividends WHERE cik = 2").fetchall() == [(date(2026, 11, 4),)]
+    assert con.execute("SELECT count(*) FROM price_actions_held").fetchall() == [(0,)]
+
+
+# --- provider outage bound for the strict daily (review DAILY-vault-publish C6) --------------
+
+def outage_universe(n: int = 6):
+    con = connect(":memory:")
+    con.executemany("INSERT INTO companies (cik, name, is_financial, is_shell) VALUES (?, ?, FALSE, FALSE)",
+                    [(c, f"Co {c}") for c in range(1, n + 1)])
+    con.executemany("INSERT INTO tickers VALUES (?, ?, ?, 'NYSE', DATE '2026-11-01')",
+                    [(c, f"T{c}", f"Co {c}") for c in range(1, n + 1)])
+    con.executemany("INSERT INTO loaded_filings (cik, accn) VALUES (?, ?)", [(c, f"a{c}") for c in range(1, n + 1)])
+    return con
+
+
+def scripted(outcomes: list[str]):
+    """One outcome per batch: 'down' raises; 'ticker' returns a TickerError for every ticker (yfinance's
+    error-capture path); 'partial' errors the first ticker and prices the rest; 'nodata' returns no
+    frames (Yahoo's valid "no data" answer); 'ok' returns a close."""
+    calls = []
+    close = yahoo([("2026-11-20", 10.0, 100.0, 0.0, 0.0)])
+
+    def download(tickers, start):
+        kind = outcomes[len(calls)]
+        calls.append(tickers)
+        if kind == "down":
+            raise ConnectionError("provider down")
+        if kind == "ticker":
+            return {t: prices.TickerError(f"{t}: failed") for t in tickers}
+        if kind == "partial":
+            return {t: prices.TickerError(f"{t}: failed") if i == 0 else close for i, t in enumerate(tickers)}
+        if kind == "nodata":
+            return {}
+        return {t: close for t in tickers}
+    return download, calls
+
+
+def test_strict_bound_stops_after_consecutive_whole_batch_failures():
+    con = outage_universe()
+    download, calls = scripted(["down"] * 6)
+    s = prices.load(con, batch_size=1, pause_s=0, download=download, stop_after_failed_batches=3)
+    assert len(calls) == 3 and s.errors == 3 and s.not_attempted == 3
+    assert con.execute("SELECT count(*) FROM price_status WHERE status = 'error'").fetchall() == [(3,)]
+    assert con.execute("SELECT count(*) FROM price_status").fetchall() == [(3,)]   # the rest untouched
+
+
+def test_bound_counts_only_consecutive_whole_batch_failures():
+    con = outage_universe()
+    download, calls = scripted(["down", "ok", "down", "down", "ok", "down"])
+    s = prices.load(con, batch_size=1, pause_s=0, download=download, stop_after_failed_batches=3)
+    assert len(calls) == 6 and s.not_attempted == 0 and s.errors == 4
+
+
+def test_a_batch_whose_every_ticker_errors_counts_as_failed():         # C6 re-check
+    con = outage_universe(8)
+    download, calls = scripted(["ticker"] * 4)
+    s = prices.load(con, batch_size=2, pause_s=0, download=download, stop_after_failed_batches=3)
+    assert len(calls) == 3 and s.errors == 6 and s.not_attempted == 2
+
+
+def test_mixed_whole_batch_failures_in_a_row_count_together():
+    con = outage_universe(8)
+    download, calls = scripted(["down", "ticker", "down", "ok"])
+    s = prices.load(con, batch_size=2, pause_s=0, download=download, stop_after_failed_batches=3)
+    assert len(calls) == 3 and s.not_attempted == 2
+
+
+@pytest.mark.parametrize("kind", ["partial", "nodata"])
+def test_partial_errors_and_no_data_are_not_an_outage(kind):
+    con = outage_universe(8)
+    download, calls = scripted([kind] * 4)
+    s = prices.load(con, batch_size=2, pause_s=0, download=download, stop_after_failed_batches=3)
+    assert len(calls) == 4 and s.not_attempted == 0
+    assert s.errors == (4 if kind == "partial" else 0)
+
+
+def test_without_a_bound_every_batch_is_tried():                   # weekly and standalone runs
+    con = outage_universe()
+    download, calls = scripted(["down"] * 6)
+    s = prices.load(con, batch_size=1, pause_s=0, download=download)
+    assert len(calls) == 6 and s.not_attempted == 0 and s.errors == 6

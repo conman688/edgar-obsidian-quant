@@ -33,6 +33,7 @@ SOURCE = "yahoo"
 HISTORY_START = date(2010, 1, 1)    # 52-week highs for a 2011+ backtest
 REFRESH_OVERLAP = timedelta(days=7)  # re-read the last week to catch late corrections
 EXCHANGES = ("NYSE", "Nasdaq")
+OUTAGE_BATCHES = 3                   # strict daily: this many whole batches failing in a row = outage
 
 
 @dataclass
@@ -44,6 +45,7 @@ class PriceStats:
     price_rows: int = 0
     splits: int = 0
     seconds: float = 0.0
+    not_attempted: int = 0           # companies skipped after stop_after_failed_batches
     missing: list[str] = field(default_factory=list)
 
 
@@ -200,7 +202,7 @@ def _store(con: duckdb.DuckDBPyConnection, batch: list[tuple[int, str, date]],
     """
     now = datetime.now()
     prices: dict[str, list] = {f.name: [] for f in PRICE_SCHEMA}
-    windows, keep, splits, divs, status, touched = [], [], [], [], [], []
+    windows, keep, splits, divs, status, touched, tick = [], [], [], [], [], [], {}
     for cik, ticker, start in batch:
         refresh = start != HISTORY_START
         df = frames.get(ticker)
@@ -228,10 +230,17 @@ def _store(con: duckdb.DuckDBPyConnection, batch: list[tuple[int, str, date]],
         prices["close_raw"] += closed["close_raw"].tolist()
         prices["volume_raw"] += [None if pd.isna(v) else float(v) for v in closed["volume_raw"]]
         prices["source"] += [SOURCE] * n
-        windows.append((cik, start))
+        # A full fetch (first load, or a changed primary ticker) replaces only from the source's
+        # first close: a renamed symbol's history can start at the rename, and an action-only
+        # row before it proves no quote coverage (review C2), so the stored history before it
+        # must not be deleted (MGPI -> CASK, 2026-11-07). A refresh window also stops at the
+        # first row stored under this ticker, unless the source's quotes reach earlier, so another
+        # ticker's rows inside the overlap week survive (review C1 edge).
+        windows.append((cik, ticker, start, days[0], refresh))
         keep += [(cik, d.date()) for d in raw.index[raw["close_raw"].isna()]]
         splits += [(cik, d.date(), float(r), SOURCE) for d, r in ratios.items()]
         divs += [(cik, d.date(), float(v), SOURCE) for d, v in raw["dividend_raw"].items() if v > 0]
+        tick[cik] = ticker
         status.append((cik, ticker, "ok", days[0], days[-1], None, now))
         stats.priced += 1
         stats.price_rows += n
@@ -240,8 +249,24 @@ def _store(con: duckdb.DuckDBPyConnection, batch: list[tuple[int, str, date]],
     con.begin()
     try:
         if windows:
-            con.register("windows", pa.table({"cik": pa.array([c for c, _ in windows], pa.int32()),
-                                              "start": pa.array([d for _, d in windows], pa.date32())}))
+            cur = dict(con.execute(
+                "SELECT cik, min(price_date) FROM prices WHERE list_contains(?, cik || ':' || ticker) GROUP BY cik",
+                [[f"{c}:{t}" for c, t, _, _, r in windows if r]]).fetchall())
+            cuts = [(c, max(s, min(cur.get(c, s), first)) if r else first) for c, t, s, first, r in windows]
+            con.register("windows", pa.table({"cik": pa.array([c for c, _ in cuts], pa.int32()),
+                                              "start": pa.array([d for _, d in cuts], pa.date32())}))
+            # Source actions before the cut, where history is already stored, cannot be tied to
+            # the old or the new security: held, not stored as the company's (review C2).
+            cut = dict(cuts)
+            before = {c for (c,) in con.execute("SELECT DISTINCT p.cik FROM prices p JOIN windows w USING (cik) "
+                                                "WHERE p.price_date < w.start").fetchall()}
+            unsure = lambda c, d: c in before and d < cut[c]
+            held = [(c, "split", d, r, tick[c], s, now) for c, d, r, s in splits if unsure(c, d)] + \
+                   [(c, "dividend", d, v, tick[c], s, now) for c, d, v, s in divs if unsure(c, d)]
+            splits = [x for x in splits if not unsure(x[0], x[1])]
+            divs = [x for x in divs if not unsure(x[0], x[1])]
+            if held:
+                con.executemany("INSERT INTO price_actions_held VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", held)
             con.register("keep", pa.table({"cik": pa.array([c for c, _ in keep], pa.int32()),
                                            "price_date": pa.array([d for _, d in keep], pa.date32())}))
             # One set-based delete per table and batch: a DELETE per company would rescan prices.
@@ -272,6 +297,13 @@ def _store(con: duckdb.DuckDBPyConnection, batch: list[tuple[int, str, date]],
             """, status)
         if touched:
             con.executemany("UPDATE price_status SET message = ?, fetched_at = ? WHERE cik = ?", touched)
+        if windows and held:
+            n_held: dict[int, int] = {}
+            for c, *_ in held:
+                n_held[c] = n_held.get(c, 0) + 1
+            con.executemany("UPDATE price_status SET message = ? WHERE cik = ?",
+                            [(f"{n} source action(s) before the first close held in price_actions_held: "
+                              f"not tied to a security", c) for c, n in n_held.items()])
         con.commit()
     except BaseException:
         con.rollback()
@@ -291,15 +323,24 @@ def load(con: duckdb.DuckDBPyConnection, exchanges: tuple[str, ...] = EXCHANGES,
          tickers: list[str] | None = None, batch_size: int = 50, pause_s: float = 1.0,
          progress: Callable[[PriceStats], None] | None = None,
          download: Callable[[list[str], date], dict[str, pd.DataFrame | TickerError]] = _download_with_retry,
+         stop_after_failed_batches: int | None = None,
          ) -> PriceStats:
     """Fetch new companies from HISTORY_START and refresh known ones from their last date.
 
     Each batch commits on its own, so an interrupted run resumes where it stopped.
+    stop_after_failed_batches: after this many batches in a row whose whole download failed
+    (after its retries: it raised, or returned an error for every ticker), skip the rest as not
+    attempted; their stored prices and status stay as they are. Partial errors and "no data"
+    answers do not count. None tries every batch.
     """
     t0, stats = time.monotonic(), PriceStats()
     todo = universe(con, exchanges, tickers)
     stats.companies = len(todo)
+    failed_in_a_row = 0
     for i in range(0, len(todo), batch_size):
+        if stop_after_failed_batches and failed_in_a_row >= stop_after_failed_batches:
+            stats.not_attempted = len(todo) - i
+            break
         chunk = todo[i:i + batch_size]
         batch = [(cik, t, (last - REFRESH_OVERLAP) if last else HISTORY_START) for cik, t, last in chunk]
         start = min(s for _, _, s in batch)
@@ -308,8 +349,12 @@ def load(con: duckdb.DuckDBPyConnection, exchanges: tuple[str, ...] = EXCHANGES,
         except Exception as e:
             stats.errors += len(batch)
             _mark_error(con, [(cik, t, e) for cik, t, _ in batch])
+            failed_in_a_row += 1
             continue
         failed = {t: v for t, v in frames.items() if isinstance(v, TickerError)}
+        # yfinance can also fail a whole batch by capturing an error for every ticker it was
+        # asked for; that counts like a raised download. Partial errors and "no data" do not.
+        failed_in_a_row = failed_in_a_row + 1 if all(t in failed for _, t, _ in batch) else 0
         if failed:
             _mark_error(con, [(cik, t, failed[t]) for cik, t, _ in batch if t in failed])
             stats.errors += len(failed)
