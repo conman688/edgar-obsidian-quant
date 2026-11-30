@@ -27,7 +27,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from src.db.pit import Policy
-from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, LATE_FILING_DAYS, UNTRUSTED_SHARE_ISSUES,
+from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, LATE_FILING_DAYS, STALE_DAYS, UNTRUSTED_SHARE_ISSUES,
                              cluster_buys_sql, events_8k_sql, form144_coverage_sql, form144_sql,
                              going_concern_coverage_sql, going_concern_sql, insider_flow_sql,
                              institutional_sql, last_results_8k_sql, late_filings_coverage_sql,
@@ -82,13 +82,16 @@ _BALANCE_ISSUES = ("missing_cash", "stale_cash", "missing_debt", "stale_debt", "
                    "stale_balance_sheet")
 GATE_ISSUES = {
     "drawdown": _PRICE_ISSUES,
-    "fcf": ("missing_fcf", "fcf_period_mismatch", "mixed_fcf_tags", "capex_scope_unclear", "stale_financials"),
+    "fcf": ("missing_fcf", "fcf_period_mismatch", "mixed_fcf_tags", "capex_scope_unclear"),
     # EBIT <= 0 fails EV/EBIT for any EV: price, share and balance issues suspect it only when EBIT > 0.
-    "ev_ebit": ("missing_ebit", "mixed_ebit_tags", "stale_financials"),
+    "ev_ebit": ("missing_ebit", "mixed_ebit_tags"),
     "debt": _MCAP_ISSUES + _BALANCE_ISSUES,
     "insider": (),
 }
 _EV_ISSUES = _MCAP_ISSUES + _BALANCE_ISSUES + ("nonpositive_ev",)   # suspect EV/EBIT only when EBIT > 0
+# stale_financials is one issue for the older of EBIT and CFO; each gate reads its own period
+# instead, so a stale CFO never discredits a fresh EBIT failure, nor the reverse (review C1).
+_STALE_OWN = {"ev_ebit": "ebit_period_end", "fcf": "cfo_period_end"}
 
 
 def rank_sql(filters: Filters, source: str) -> str:
@@ -102,6 +105,8 @@ def rank_sql(filters: Filters, source: str) -> str:
     def suspect(gate: str) -> str:
         issues = GATE_ISSUES[gate]
         own = f"list_has_any(issues, {list(issues)})" if issues else "FALSE"
+        if gate in _STALE_OWN:
+            own = f"({own} OR coalesce(datediff('day', {_STALE_OWN[gate]}, as_of) > {STALE_DAYS}, FALSE))"
         if gate == "ev_ebit":
             return f"({own} OR (ebit_ttm > 0 AND list_has_any(issues, {list(_EV_ISSUES)})))"
         return own

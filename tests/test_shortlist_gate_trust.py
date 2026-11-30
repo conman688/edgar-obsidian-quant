@@ -94,3 +94,40 @@ def test_a_negative_ebit_fails_ev_ebit_whatever_the_market_cap(con):
     assert "stale_shares" in r["issues"]
     assert r["status"] == "fail" and "ev_ebit" in r["failed_filters"]
     assert "ev_ebit" not in r["suspect_failed_filters"]
+
+
+# --- review round 1 (Codex) ---------------------------------------------------------------
+
+def fy_only(v):
+    from tests.test_m4_screen import annual
+    return [annual(v)]                    # FY 2023 only: older than 200 days at 2024-09-03
+
+
+def test_c1_stale_cfo_does_not_discredit_a_fresh_ebit_failure(con):
+    tags = cheap_company()
+    tags[(GAAP, "NetCashProvidedByUsedInOperatingActivities", "USD")] = fy_only(2_500_000)
+    tags[(GAAP, "PaymentsToAcquirePropertyPlantAndEquipment", "USD")] = fy_only(500_000)
+    tags[(GAAP, "OperatingIncomeLoss", "USD")] = flow(-1_000_000)
+    add_company(con, CIK, "ACME", tags)
+    r = row(con)
+    assert "stale_financials" in r["issues"]
+    assert r["status"] == "fail" and "ev_ebit" in r["failed_filters"]
+
+
+def test_c1_stale_ebit_does_not_discredit_a_fresh_fcf_failure(con):
+    tags = cheap_company()
+    tags[(GAAP, "OperatingIncomeLoss", "USD")] = fy_only(3_000_000)
+    tags[(GAAP, "PaymentsToAcquirePropertyPlantAndEquipment", "USD")] = flow(9_000_000)   # FCF -6.5M
+    add_company(con, CIK, "ACME", tags)
+    r = row(con)
+    assert "stale_financials" in r["issues"]
+    assert r["status"] == "fail" and "fcf" in r["failed_filters"]
+
+
+def test_c1_a_stale_cfo_still_suspects_its_own_fcf_failure(con):
+    tags = cheap_company()
+    tags[(GAAP, "NetCashProvidedByUsedInOperatingActivities", "USD")] = fy_only(500_000)
+    tags[(GAAP, "PaymentsToAcquirePropertyPlantAndEquipment", "USD")] = fy_only(2_500_000)   # FCF -2M, stale
+    add_company(con, CIK, "ACME", tags)
+    r = row(con)
+    assert r["status"] == "quarantine" and "fcf" in r["suspect_failed_filters"]

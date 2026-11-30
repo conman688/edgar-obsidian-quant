@@ -1,5 +1,5 @@
 # Review: SHORTLIST-3 per-gate trust
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -78,7 +78,19 @@ Reviewed exact `a4485972500ee088fb4350269ccedd18450a728c` against main
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+- **C1: fixed.** Reproduced first:
+  - `test_c1_stale_cfo_does_not_discredit_a_fresh_ebit_failure`: FY2023 CFO and capex, June
+    2024 TTM EBIT -$1M. It was quarantined.
+  - `test_c1_stale_ebit_does_not_discredit_a_fresh_fcf_failure`: FY2023 EBIT, June 2024 FCF
+    -$6.5M. It was quarantined.
+- Fix: `stale_financials` (the older of EBIT and CFO) no longer suspects either gate.
+  `_STALE_OWN` gives each gate its own period instead: EV/EBIT is suspect when `ebit_period_end`
+  is over `STALE_DAYS` (200) before as_of, and FCF when `cfo_period_end` is. The issue still
+  blocks a shortlist.
+- Control: `test_c1_a_stale_cfo_still_suspects_its_own_fcf_failure` (stale CFO with negative
+  FCF) still quarantines with `fcf` in `suspect_failed_filters`.
+- Note for #59: its new `debt_scope_unproved` is deliberately absent from `GATE_ISSUES`. A
+  partial debt read is a lower bound, so a failure on it is proved.
 
 ## Re-check (Codex)
 
