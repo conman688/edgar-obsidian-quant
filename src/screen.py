@@ -65,8 +65,8 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known")
            b.buyers, b.accns AS form4_accns,
            -- Form 4 complete for the window (shortlist fix 5): without it "no cluster" is unknown. The
            -- nightly index read on a day lists only earlier filings, so the same-day read cannot certify
-           -- that day: the window ends the day before as_of (end_lag_days=1). Filings dated as_of that
-           -- are not loaded are accepted as unseen, as live screens never see them that evening either.
+           -- that day: coverage ends the day before as_of (end_lag_days=1). A filing the index already
+           -- lists up to as_of but that is not loaded is a known gap and leaves the filter unknown.
            {index_known_sql("form4", insider_window_days, end_lag_days=1, missing_in_window=True)} AS form4_known
     FROM v
     JOIN companies c USING (cik)

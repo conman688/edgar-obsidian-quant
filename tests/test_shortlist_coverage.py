@@ -121,9 +121,23 @@ def test_an_unloaded_filing_before_the_window_does_not_poison_later_windows(con)
     assert r["form4_known"] is True and r["status"] == "fail" and r["failed_filters"] == ["insider"]
 
 
-def test_an_unloaded_filing_dated_as_of_is_accepted_as_unseen(con):
-    """The same-day index cannot list it, so the window ends the day before as_of."""
+def test_an_indexed_but_unloaded_filing_dated_as_of_leaves_insider_unknown(con):
+    """Codex: the lag only stops the same-day read from certifying days it cannot list. A filing the
+    index already lists for as_of, but not loaded, is a known gap: unknown, not a fail."""
     add_company(con, CIK, "ACME", cheap_company())
     covered(con)
     con.execute("INSERT INTO form4_index VALUES ('2024q3', 'today', ?, '4', DATE '2024-09-03', 'p')", [CIK])
-    assert screen_rows(con)["ACME"]["form4_known"] is True
+    r = screen_rows(con)["ACME"]
+    assert r["form4_known"] is False and r["status"] == "quarantine"
+
+
+def test_one_issuer_missing_the_expected_session_is_stale_price(con):
+    """Codex: the feed is current (BETA closed on 09-03) but ACME's 09-03 close is missing; its 08-30
+    close is under 7 days old, yet the price is not the session's."""
+    add_company(con, CIK, "ACME", cheap_company())
+    add_buy(con, CIK, "f4")
+    add_company(con, 2000, "BETA", cheap_company())
+    con.execute("DELETE FROM prices WHERE cik = ? AND price_date = ?", [CIK, AS_OF])
+    issues = val_row(con)["issues"]
+    assert "stale_price" in issues and "price_feed_stale" not in issues
+    assert screen_rows(con)["ACME"]["status"] == "quarantine"

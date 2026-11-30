@@ -307,7 +307,9 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
         list_filter([
             CASE WHEN mcap IS NULL THEN 'missing_shares'
                  WHEN shares_age_days > {STALE_DAYS} THEN 'stale_shares' END,
-            CASE WHEN price_age_days > {STALE_PRICE_DAYS} THEN 'stale_price' END,
+            -- No close for the expected session (shortlist fix 5, Codex): one issuer's gap while the
+            -- feed is current, as well as the old 7-day case.
+            CASE WHEN price_age_days > {STALE_PRICE_DAYS} OR price_date < feed_expected THEN 'stale_price' END,
             -- The feed itself stopped (no priced company has a recent close), not one quiet stock
             -- (shortlist fix 5, review S6).
             CASE WHEN feed_last < feed_expected THEN 'price_feed_stale' END,
@@ -753,8 +755,9 @@ def index_known_sql(prefix: str, lookback_days: int = 0, end_lag_days: int = 0, 
     end - lookback_days to end, where end is $as_of - end_lag_days (review C1, C3 of M12-B7; B8).
     Every quarter those dates touch must be indexed, each read after the last date it covers
     (the index read on a day lists the filings before it): end for its own quarter, the
-    quarter's end for an earlier one. And end must be before the oldest indexed filing naming
-    a priced company that is not loaded yet (a failed fetch, --limit or a stopped run); with
+    quarter's end for an earlier one. And as_of itself (not end: a filing the index already lists is
+    known, even on as_of) must be before the oldest indexed filing naming a priced company that is
+    not loaded yet (a failed fetch, --limit or a stopped run); with
     missing_in_window, only such filings dated inside the window count, so one old failure does
     not leave every later window unknown (shortlist fix 5).
     Outside, a count of 0 would pass a missing input as a good value."""
@@ -776,7 +779,7 @@ def index_known_sql(prefix: str, lookback_days: int = 0, end_lag_days: int = 0, 
                              SELECT 1 FROM q WHERE q.q_start = n.q_start
                                AND least(CAST({end} AS DATE),
                                          CAST(q.q_start + INTERVAL 3 MONTH - INTERVAL 1 DAY AS DATE)) < q.read_on))
-                         AND coalesce(CAST({end} AS DATE) < (SELECT first_missing FROM missing), true), false))"""
+                         AND coalesce(CAST($as_of AS DATE) < (SELECT first_missing FROM missing), true), false))"""
 
 
 def stakes_coverage_sql() -> str:
