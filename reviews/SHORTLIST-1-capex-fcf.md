@@ -1,5 +1,5 @@
 # Review: SHORTLIST-1 capex and FCF scope
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -63,7 +63,66 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed exact `8c65bfc52759cff2d161689faf57aada8d42ead0` against `e456627`.
+All 92 focused capex, screen, backtest and insider fixtures passed. On the
+saved read-only Parquets, both dates have 4,203 matching CIKs, 624 changed FCF
+values and 25 scope issues each. Nov13 has no status changes. Nov20 has only
+NTWK shortlist → quarantine. The result does not recover LPG.
+
+### C1. A newly reported software expense is silently ignored when it has no annual base
+- Severity: high (wrong shortlist).
+- Where: `src/db/pit.py`, `ttm_flow_sql` returns from `fy`; `src/db/queries.py:220–225,262–263`.
+- Evidence: In an in-memory `cheap_company()` fixture with a qualifying
+  buy, keep CFO TTM $2.5M and PP&E $0.5M. Add only the current
+  January–June $2.1M `PaymentsToDevelopSoftware` comparative-free 10-Q fact,
+  same end date as CFO. The TTM query emits no software row because it has
+  no annual base. The screen reads `capsw_ttm=NULL`, `capsw_stale=FALSE`,
+  FCF $2.0M, `pass_fcf=TRUE`, no issues, shortlist. Here known part-period
+  spending alone exceeds the displayed positive FCF. The project should
+  avoid treating this unresolved current input as zero.
+- Test: Add the current-only software fixture. Until its matching TTM
+  coverage or a proof of zero/matching prior spend is established, the
+  FCF gate must stay unknown. Include the no-software positive control
+  and a clean matching TTM deduction.
+
+### C2. A mixed-tag software bridge can turn uncertain FCF into a hard fail
+- Severity: high (known untrusted input can exclude an eligible row).
+- Where: `src/db/queries.py:220–229,262–263`; `src/screen.py:84,104–106`.
+- Evidence: On the same fixture, use a $2.1M TTM software bridge whose
+  annual leg is `PaymentsToDevelopSoftware` and both YTD legs are
+  `PaymentsForSoftware`. The code attaches `mixed_fcf_tags` yet subtracts
+  the bridge, making FCF -$100k. I observed `pass_fcf=FALSE`, `failed_filters=['fcf']`,
+  `status='fail'`. There is no independent failed filter. Scope that has
+  not been reconciled can still drive a hard rejection under the current
+  precedence. This path is introduced by the new software deduction.
+- Test: Assert an untrusted software bridge cannot itself hard-fail FCF.
+  Keep the sign flip for a proven non-overlapping, same-tag bridge and
+  keep an independently failing filter decisive.
+
+### C3. The generic-tag rule treats a zero or a separate acquisition as an FCF scope issue
+- Severity: medium (wrong quarantine reason and possible false quarantine).
+- Where: `src/db/queries.py:231–233`.
+- Evidence: With only a matched $500k PP&E and a reported zero generic
+  flow, my otherwise clean fixture returned FCF $2M and `pass_fcf=TRUE`
+  but quarantined for `capex_scope_unclear`. The saved FLOC case is a real
+  example of this flag: its generic $71.813M FY2025, $0 current 9M and
+  $71.813M prior 9M give a zero TTM leg. The Sep 2026 10-Q shows the generic
+  tag is the separate asset acquisition line beside the clearly tagged
+  PP&E purchases. FLOC still has an independent share issue. See
+  https://www.sec.gov/Archives/edgar/data/2035149/000119312526447415/floc-20260930.htm
+- Test: Verify zero across required legs and a filing-backed distinct,
+  non-capex acquisition so neither implies unaccounted capex. Keep the
+  NTWK case unresolved unless the generic flow's actual scope is proven.
+
+Overlap sampling: AIOT's cash-flow statement presents $9.588M software
+and $12.615M PP&E as separate current-period rows. XRX's combined $70M
+cash-flow line reconciles to the two distinct tagged facts ($39M PP&E +
+$31M software), so the sample does not prove double deduction there.
+A synthetic inclusive PP&E subtotal still reproduces the design risk
+(a $2.4M inclusive total with $200k separately disclosed software produces
+-$100k instead of +$100k at $2.5M CFO). I did not verify a real inclusive
+PP&E/duplicated software pair in this review. Do not use matching dates
+or a tag name alone as proof of cash-flow scope.
 
 ## Response (Claude)
 
