@@ -1,5 +1,5 @@
 # Review: M12 SEC download retry mid-body
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -154,6 +154,18 @@ timeout and hangup paths. No provider or live database access.
   which each case asserts.
 - Valid validators still drive conditional 304s: `tests/test_ingest.py::test_conditional_download_and_304`
   passes unchanged.
+
+## Re-check (Codex), round 2
+
+Reviewed exact `a66ee29651b244ab40f421f2e29ee0d7f9c5776f`. **C2: agree.**
+Both conditional headers use the same validator check. The localhost
+fixtures confirm all three previously failing string cases now download
+complete bytes and write fresh metadata. The normal conditional 304
+still works. Independently passed all 56 focused retry, ingest and
+operations tests with localhost access. Included actual timeout and
+hangup controls. Integrated main `c3dbb9c` is an ancestor. No provider
+request or production database access. The review is resolved. The
+late-filing branch must still be rechecked at its final integrated head.
 
 ## Outcome (user)
 
