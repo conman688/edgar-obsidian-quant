@@ -15,11 +15,13 @@
 from __future__ import annotations
 
 import argparse
+import email.utils
 import functools
+import json
 import shutil
 import sys
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
@@ -108,7 +110,16 @@ def ingest_companies(con, args) -> None:
     print(f"companies: {n:,} profiles loaded" if n else "companies: this version is already loaded")
     n = events_8k.load_8k_zip(con, path, sha)
     print(f"8-K: {n:,} new filings stored" if n else "8-K: no new filings in this version")
+    n = events_8k.load_nt_zip(con, path, sha, _published(path, sha))
+    print(f"NT 10-K/10-Q: {n:,} new notices stored" if n else "NT 10-K/10-Q: no new notices in this version")
     _finish(path, delete, args.keep_raw)
+
+
+def _published(path: Path, sha: str) -> datetime | None:
+    """SEC's Last-Modified for exactly these bytes, from the download's `.meta.json` beside the zip
+    or the standard one (review M12-B9 C2, re-check C3)."""
+    return events_8k.provenance((path.with_name(path.name + ".meta.json"),
+                                 config.RAW_DIR / "submissions.zip.meta.json"), sha)
 
 
 def ingest_tickers(con, args) -> None:

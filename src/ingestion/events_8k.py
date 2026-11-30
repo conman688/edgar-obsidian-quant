@@ -1,4 +1,6 @@
 """M12-A2: Forms 8-K and 8-K/A from submissions.zip, the snapshot `ingest companies` downloads.
+M12-B9: NT 10-K and NT 10-Q late-filing notices from the same snapshot, in `filings_nt`, under a
+ledger stage of their own (a snapshot whose 8-Ks are loaded still loads its notices).
 
 Each company file lists its newest filings under `filings.recent` and older ones in paged
 files (`filings.files`, CIK##########-submissions-001.json ...) inside the same zip; both are
@@ -12,7 +14,9 @@ from __future__ import annotations
 
 import json
 import zipfile
-from datetime import date, datetime
+from collections import Counter
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import duckdb
@@ -23,6 +27,12 @@ from src.db import ledger
 SCHEMA_VERSION = 1
 STAGE = "filings_8k"
 FORMS = ("8-K", "8-K/A")
+NT_STAGE = "filings_nt"
+NT_FORMS = ("NT 10-K", "NT 10-K/A", "NT 10-Q", "NT 10-Q/A")
+# The archive's horizon: the newest day by which this many company files had filed (review C2).
+# One filer's stray date cannot move it; the live 2026-11-28 archive has 1,466 at its newest day.
+DATING_QUORUM = 20
+EASTERN = ZoneInfo("America/New_York")
 BATCH = 200_000
 
 SCHEMA = pa.schema([
@@ -40,6 +50,43 @@ def is_loaded(con: duckdb.DuckDBPyConnection, sha256: str | None) -> bool:
     return bool(sha256) and ledger.is_done(con, key(sha256), STAGE, SCHEMA_VERSION)
 
 
+def nt_is_loaded(con: duckdb.DuckDBPyConnection, sha256: str | None, published: datetime | None = None) -> bool:
+    """Notices loaded, and nothing left to gain: either the snapshot is dated, or no usable
+    provenance exists to date it (review re-check C4)."""
+    if not (sha256 and ledger.is_done(con, key(sha256), NT_STAGE, SCHEMA_VERSION)):
+        return False
+    return published is None or _dated(con, sha256)
+
+
+def _dated(con: duckdb.DuckDBPyConnection, sha256: str) -> bool:
+    return bool(con.execute("SELECT 1 FROM filings_nt_snapshots WHERE sha256 = ?", [sha256]).fetchall())
+
+
+def provenance(meta_paths, sha256: str | None) -> datetime | None:
+    """SEC's Last-Modified for exactly these bytes, from a download's `.meta.json`: only a JSON
+    object whose sha256 matches and whose Last-Modified parses with a time zone. Anything else is
+    no provenance, so coverage stays unknown and the notices still load (review re-check C3)."""
+    import email.utils
+    for meta_path in meta_paths:
+        try:
+            meta = json.loads(Path(meta_path).read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(meta, dict) or not sha256 or meta.get("sha256") != sha256:
+            continue
+        raw = meta.get("last_modified")
+        if not isinstance(raw, str):
+            continue
+        try:
+            when = email.utils.parsedate_to_datetime(raw)
+        except (TypeError, ValueError, IndexError):
+            continue
+        if when.tzinfo is None:            # no zone: the day would depend on the host
+            continue
+        return when
+    return None
+
+
 def _date(v) -> date | None:
     return date.fromisoformat(v[:10]) if v else None
 
@@ -48,12 +95,12 @@ def _ts(v) -> datetime | None:
     return datetime.fromisoformat(v.replace("Z", "+00:00")).replace(tzinfo=None) if v else None
 
 
-def rows_from(cik: int, cols: dict) -> list[tuple]:
-    """8-K rows from SEC's column arrays (all arrays are the same length)."""
+def rows_from(cik: int, cols: dict, keep: tuple[str, ...] = FORMS) -> list[tuple]:
+    """Rows of the `keep` forms from SEC's column arrays (all arrays are the same length)."""
     out = []
     forms = cols.get("form") or []
     for i, form in enumerate(forms):
-        if form not in FORMS:
+        if form not in keep:
             continue
         get = lambda k: (cols.get(k) or [None] * len(forms))[i]   # noqa: E731
         out.append((get("accessionNumber"), cik, form, _date(get("filingDate")), _ts(get("acceptanceDateTime")),
@@ -73,21 +120,60 @@ def _profiled(doc: dict) -> bool:
 
 def load_8k_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str) -> int:
     """Insert the snapshot's 8-Ks not stored yet. Returns rows inserted (0 when done before)."""
-    if is_loaded(con, sha256):
-        return 0
+    return _load_zip(con, path, sha256, STAGE, "filings_8k", FORMS)
+
+
+def load_nt_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str,
+                published: datetime | None = None) -> int:
+    """Insert the snapshot's NT 10-K / NT 10-Q notices not stored yet (M12-B9). `published` is
+    the snapshot's provenance (SEC's Last-Modified, matched to this sha256). The snapshot is
+    recorded as complete through the day before the earlier of its quorum horizon and that
+    publication date (Eastern). With no provenance or no quorum it is not recorded, so counts
+    stay unknown; the notices still load (review C2)."""
+    return _load_zip(con, path, sha256, NT_STAGE, "filings_nt", NT_FORMS, published)
+
+
+def _filing_day(v) -> date | None:
+    try:
+        return date.fromisoformat(v[:10]) if isinstance(v, str) and v else None
+    except ValueError:
+        return None
+
+
+def _horizon(newest_by_company: Counter) -> date | None:
+    """The newest day such that DATING_QUORUM company files have their newest filing on or after it."""
+    seen = 0
+    for day in sorted(newest_by_company, reverse=True):
+        seen += newest_by_company[day]
+        if seen >= DATING_QUORUM:
+            return day
+    return None
+
+
+def _load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, stage: str, table: str,
+              keep: tuple[str, ...], published: datetime | None = None) -> int:
+    assert table in ("filings_8k", "filings_nt"), table
+    date_only = False
+    if ledger.is_done(con, key(sha256), stage, SCHEMA_VERSION):
+        # Notices already stored. A snapshot first loaded without provenance is dated now if
+        # provenance has since appeared; nothing is inserted again (review re-check C4).
+        if table != "filings_nt" or published is None or _dated(con, sha256):
+            return 0
+        date_only = True
     inserted = 0
+    newest = Counter()                  # NT only: each company file's newest filing day
     batch: list[tuple] = []
 
     def flush() -> None:
         nonlocal inserted
         if not batch:
             return
-        table = pa.Table.from_arrays([pa.array(c, type=f.type) for c, f in zip(zip(*batch), SCHEMA)], schema=SCHEMA)
-        con.register("rows_8k", table)
+        rows = pa.Table.from_arrays([pa.array(c, type=f.type) for c, f in zip(zip(*batch), SCHEMA)], schema=SCHEMA)
+        con.register("rows_8k", rows)
         try:
-            before = con.execute("SELECT count(*) FROM filings_8k").fetchall()[0][0]
-            con.execute("INSERT OR IGNORE INTO filings_8k SELECT * FROM rows_8k")
-            inserted += con.execute("SELECT count(*) FROM filings_8k").fetchall()[0][0] - before
+            before = con.execute(f"SELECT count(*) FROM {table}").fetchall()[0][0]
+            con.execute(f"INSERT OR IGNORE INTO {table} SELECT * FROM rows_8k")
+            inserted += con.execute(f"SELECT count(*) FROM {table}").fetchall()[0][0] - before
         finally:
             con.unregister("rows_8k")
         batch.clear()
@@ -100,19 +186,30 @@ def load_8k_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str) -> int:
                 if not (name.startswith("CIK") and name.endswith(".json") and "-submissions-" not in name):
                     continue
                 doc = json.loads(z.read(name))
-                if not _profiled(doc):
+                if table == "filings_nt":       # every company file dates the archive, profiled or not
+                    days = [d for d in map(_filing_day, ((doc.get("filings") or {}).get("recent") or {}).get("filingDate") or [])
+                            if d]
+                    if days:
+                        newest[max(days)] += 1
+                if date_only or not _profiled(doc):
                     continue
                 cik = int(doc["cik"])
                 filings = doc.get("filings") or {}
-                batch.extend(rows_from(cik, filings.get("recent") or {}))
+                batch.extend(rows_from(cik, filings.get("recent") or {}, keep))
                 for f in filings.get("files") or []:
                     if f.get("name") not in names:
                         raise IncompleteSnapshot(f"{name} declares {f.get('name')}, which is not in {path.name}")
-                    batch.extend(rows_from(cik, json.loads(z.read(f["name"]))))
+                    batch.extend(rows_from(cik, json.loads(z.read(f["name"])), keep))
                 if len(batch) >= BATCH:
                     flush()
         flush()
-        ledger.mark(con, key(sha256), STAGE, SCHEMA_VERSION, "done", sha256, output_ref=f"filings_8k+={inserted}")
+        horizon = _horizon(newest) if table == "filings_nt" else None
+        if horizon and published:
+            day = min(horizon, published.astimezone(EASTERN).date())
+            con.execute("INSERT OR REPLACE INTO filings_nt_snapshots VALUES (?, ?, ?, now())",
+                        [sha256, day - timedelta(days=1), published.astimezone(EASTERN).replace(tzinfo=None)])
+        if not date_only:
+            ledger.mark(con, key(sha256), stage, SCHEMA_VERSION, "done", sha256, output_ref=f"{table}+={inserted}")
         con.commit()
     except BaseException:
         con.rollback()
