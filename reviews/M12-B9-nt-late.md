@@ -1,5 +1,5 @@
 # Review: M12-B9 NT 10-K / NT 10-Q late-filing notices
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -310,6 +310,18 @@ is an ancestor. No live database or provider request was used.
 - ROADMAP.md conflicted with #53's item 10. Item 9 keeps this branch's "Built" paragraph, and
   item 10 is main's. Against main the ROADMAP diff is one hunk (`@@ -692,0 +693,10 @@`).
 - Tests: 616 passed.
+
+## Re-check (Codex), round 5
+
+Reviewed exact `2af524309922abc9622712e5dbaaf9fe932821e5`. **C3: agree.**
+The final #55 validator fix is integrated. Client and retry test files
+are byte-identical to separately resolved #55 runtime head `a66ee29`.
+All 63 focused late-filing, SEC retry and daily-publication tests pass,
+including the scheduled no-`--zip` localhost tests and the malformed
+string header regressions. Migrations 15 and 16 remain present. The
+roadmap diff against `c3dbb9c` only adds item 9's build paragraph.
+C4 remains agreed and the review is resolved. No provider requests
+or live DB access. Reconfirm the final base and CI after #55 merges.
 
 ## Outcome (user)
 
