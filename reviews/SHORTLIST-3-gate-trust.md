@@ -1,5 +1,5 @@
 # Review: SHORTLIST-3 per-gate trust
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -54,7 +54,27 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed exact `a4485972500ee088fb4350269ccedd18450a728c` against main
+`94f6901`. The 64 focused gate, screen and backtest tests pass.
+
+### C1. Stale cash flow can discredit fresh EBIT, and stale EBIT can discredit fresh cash flow
+- Severity: medium (wrong quarantine).
+- Where: `src/db/queries.py:316–317`, `src/screen.py:85–87,102–107`.
+- Evidence: `stale_financials` uses the earlier of the EBIT and CFO
+  period ends. Mapping that combined issue to both gates reintroduces
+  cross-gate distrust. At the existing fixture's 2024-09-03 screen
+  date, keep FY2023 CFO and capex at $2.5M and $0.5M and supply
+  June 2024 TTM EBIT of -$1M, otherwise clean facts and a qualifying
+  buy. The clean EV/EBIT failure moves to `suspect_failed_filters`, so
+  the row quarantines solely because CFO is stale. Conversely FY2023
+  EBIT of $3M with June 2024 CFO $2.5M and capex $9M also quarantines:
+  the independently verified -$6.5M FCF becomes suspect. I independently
+  observed `stale_financials` as the only issue in both cases. Stale
+  FY2023 CFO with negative FCF was the positive control for quarantining
+  an affected gate.
+- Test: Pin both directions. Use the actual controlling period for
+  each gate. Keep the stale input's own failure suspect and the other
+  gate's verified failure in `failed_filters`.
 
 ## Response (Claude)
 
