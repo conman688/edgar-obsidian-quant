@@ -1,5 +1,5 @@
 # Review: SHORTLIST-4 debt resolver
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -59,7 +59,47 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed exact `55a995eb47c65d542376ef6544f4254e2c30ffe9` against main
+`94f6901`. The 65 focused debt, screen and metrics tests pass, including
+the AR and WMT controls.
+
+### C1. The new ladder can turn a known partial facility balance into trusted total debt
+- Severity: high (wrong shortlist in the reproduced case).
+- Where: `src/db/schema.py:670–671`, `src/db/queries.py:180,189,308–309`.
+- Evidence: The UPBD fixture intentionally clears `stale_debt` and
+  `missing_debt` on $911.25M. The filed balance sheet and Notes 6–7
+  establish that this is the gross facility amount, with a separate
+  $450M note principal. Consolidated carrying debt is $1,347.451M.
+  The real UPBD replay still excludes it. The gap is worse for a
+  passing row: place the reported $911.25M in a clean in-memory fixture
+  with $1B market cap, $800M cash, $200M EBIT, positive FCF and a
+  qualifying buy. Observed `status=shortlist`, no issues, EV/EBIT
+  5.55625 and net debt/mcap 11.125%. The full carrying figure under
+  identical synthetic inputs fails both gates (7.737255 and 54.7451%).
+  The branch newly admits this input as complete, without an
+  issue distinguishing the component from a consolidated balance.
+  UPBD filing: https://www.sec.gov/Archives/edgar/data/933036/000119312526438271/upbd-20260930.htm
+- Test: Use the new ladder tag on a passing fixture with unproved
+  obligation scope. A partial input must not pass a debt-dependent
+  gate as complete. Keep a verified equivalent total eligible and
+  keep independently proved failures decisive.
+
+### C2. The one-percent test still adds commercial paper twice with all three debt lines present
+- Severity: medium (wrong valuation and exclusion).
+- Where: `src/db/queries.py:169–180`.
+- Evidence: I reproduced a second branch of the AR overlap problem.
+  Same-period total $101M includes $5M current long-term debt,
+  $95M noncurrent debt and $1M commercial paper. The total matches the
+  split **with paper** exactly, but is also within one percent of the
+  split without it. The code assumes the total excludes paper and
+  returns $102M with no issue. With $136M equity, $67M cash and
+  $28.5M EBIT, this fails both debt and EV/EBIT. A $101M total yields
+  exactly 25% net debt/mcap and 5.964912x, passing both. The approximate
+  shortcut predates this PR, but the PR changes this same overlap
+  rule and the remaining failure is in the stated no-double-count scope.
+- Test: Pin this fixture alongside AR's absent-current-line case and
+  a WMT-style total that actually excludes paper. Distinguish a
+  positively reconciled inclusion from a merely approximate match.
 
 ## Response (Claude)
 
