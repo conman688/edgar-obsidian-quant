@@ -70,6 +70,11 @@ MIN_PRICE = 1.0               # below $1 a quote moves a tick at a time and cann
 # shares replaced under the same ticker, an unadjusted reverse split), not a market move.
 PRICE_BREAK = 10.0
 DEI_SHARES = "EntityCommonStockSharesOutstanding"
+# Below these a share count is a typo or a stub, not a listed company (QVCG reported 1 share).
+MIN_SHARES = 1_000
+MIN_MCAP = 1_000_000
+# Two binary32 units in the last place (2^-22): covers a quote's rounding and a later split's multiply.
+QUOTE_SNAP_REL = 2.0 ** -22
 
 _INSTANTS = {"sh": "shares_outstanding", "cash": "cash", "sti": "st_investments", "dt": "debt_total",
              "dc": "debt_current", "dn": "debt_noncurrent", "stb": "short_term_debt",
@@ -224,6 +229,9 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
                -- (NVDA: May 24 count, June 10 split) must scale them to the price's basis.
                px.close_raw * sh.value * split_factor(px.cik, sh.period_end)
                    / split_factor(px.cik, px.price_date) AS mcap,
+               -- The count on the price's split basis, for the share floor (review C1: dividing mcap
+               -- by the price again gives 999.9999999999999 for 1,000 shares at $1,048.63).
+               sh.value * split_factor(px.cik, sh.period_end) / split_factor(px.cik, px.price_date) AS shares_adj,
                sh.tag AS shares_tag, sh.period_end AS shares_period_end,
                datediff('day', sh.period_end, $as_of) AS shares_age_days,
                bs.bs_date,
@@ -340,6 +348,20 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
         list_filter([
             CASE WHEN mcap IS NULL THEN 'missing_shares'
                  WHEN shares_age_days > {STALE_DAYS} THEN 'stale_shares' END,
+            -- Sanity (shortlist review S1-S3): a typo count (QVCG: 1 share) or a balance-sheet count
+            -- of one class (MIR) makes a company look cheap; only a cover count prices all classes.
+            CASE WHEN round(mcap, 2) < {MIN_MCAP} OR round(shares_adj, 6) < {MIN_SHARES} THEN 'implausible_shares' END,
+            CASE WHEN mcap IS NOT NULL AND shares_tag IS DISTINCT FROM '{DEI_SHARES}' THEN 'one_class_shares' END,
+            -- EV at or below zero passes "EV/EBIT < 6" trivially; the 26 with positive EBIT on 11-13 were all data errors.
+            -- The same EV as the ev column, so NCI counts (equity and redeemable, at bs_date).
+            -- At cent precision on the printed quote (review C2, re-checks 1-2). Yahoo quotes arrive as
+            -- binary32 (SNAP's $5.26 is 5.260000228881836), and to_raw may multiply them by a later
+            -- split (x3: 15.780000686645508). The share count multiplies that error ($0.2289, $0.6866
+            -- on an exact zero). A close within {QUOTE_SNAP_REL} of a 4-decimal value is read as that
+            -- value; any other close (a real sub-cent quote included) is used as stored.
+            CASE WHEN round(CASE WHEN abs(close_raw - round(close_raw, 4)) <= {QUOTE_SNAP_REL} * abs(close_raw)
+                                 THEN round(close_raw, 4) ELSE close_raw END * shares_adj + debt - cash_like + nci + nci_redeemable, 2) <= 0
+                 THEN 'nonpositive_ev' END,
             CASE WHEN price_age_days > {STALE_PRICE_DAYS} THEN 'stale_price' END,
             CASE WHEN close_raw < {MIN_PRICE} THEN 'penny_price' END,
             CASE WHEN price_break THEN 'price_break' END,

@@ -250,15 +250,15 @@ def test_backtest_metrics_sql_is_unchanged_so_its_snapshot_cache_survives():
     # sha256 of metrics_sql(90, policy): the snapshot fingerprint hashes this SQL. Last moved on
     # purpose by the exact insider buy sum (cluster_buys_sql), one share-trend row per period_end
     # (share_trend_sql), the TTM bridge tiebreak (HOFT), finite lots only (_open_market_trade) and
-    # FCF less capitalized software, never from an older capex leg (shortlist fix 1) and
-    # noncontrolling interest in EV (PR #26):
+    # FCF less capitalized software, never from an older capex leg (shortlist fix 1), the
+    # share and EV sanity issues (shortlist fix 2) and noncontrolling interest in EV (PR #26):
     # every cached snapshot recomputes once.
     import hashlib
     from src.screen import metrics_sql
     assert hashlib.sha256(metrics_sql(90, "as_last_known").encode()).hexdigest() == \
-        "25bd5cc183db61768272f36fe351b41b10c0cf871143b067be5c3e5f8e578e1c"
+        "9e5ed2e4249a69fe8d9eb2c7c58fae1c966aa2d48743ca9c850d6d101eb38f1c"
     assert hashlib.sha256(metrics_sql(90, "as_first_reported").encode()).hexdigest() == \
-        "3632bb9ced2989700af7ea76fc29c0c2ebc6c92620def00bf63368a9630c9ebe"
+        "c036267eb13445ca8b876c0276db88dcf172d91eb9be1a64def7ad53e935fbde"
 
 
 def test_backtest_snapshot_cache_from_before_a1_is_reused(con, tmp_path):

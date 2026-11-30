@@ -174,3 +174,22 @@ def test_redeemable_class_sources_name_every_line_used(con):
     assert [(s["tag"], s["accns"]) for s in src] == [(
         "RedeemableNoncontrollingInterestEquityCommonCarryingAmount+"
         "RedeemableNoncontrollingInterestEquityPreferredCarryingAmount", ["q2", "q2b"])]
+
+
+# --- merge with shortlist fix 2 (nonpositive_ev) -------------------------------------
+
+CASH = (GAAP, "CashAndCashEquivalentsAtCarryingValue", "USD")
+
+
+def test_nonpositive_ev_reads_the_ev_with_nci(con):
+    """mcap 12M + debt 1M - cash 14M = -1M, but NCI 2M makes EV +1M: not a nonpositive EV."""
+    row = company_with(con, {CASH: [inst("2024-06-30", 14_000_000)], NCI: [inst("2024-06-30", 2_000_000)]})
+    assert row["ev"] == 1_000_000
+    assert "nonpositive_ev" not in row["issues"]
+
+
+def test_negative_nci_can_make_ev_nonpositive(con):
+    """mcap 12M + debt 1M - cash 6M = 7M, and NCI -8M makes EV -1M: nonpositive."""
+    row = company_with(con, {NCI: [inst("2024-06-30", -8_000_000)]})
+    assert row["ev"] == -1_000_000
+    assert "nonpositive_ev" in row["issues"]
