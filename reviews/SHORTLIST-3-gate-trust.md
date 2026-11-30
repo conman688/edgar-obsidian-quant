@@ -3,7 +3,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `fix/shortlist-gate-trust`  PR: not opened yet (`gh` API TLS failure; see LINE)
+- Branch: `fix/shortlist-gate-trust`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/58
 - Diff: `git diff 94f6901..HEAD` (branch head on LINE)
 - Tests: `uv run pytest` -> 721 passed
 - Approval: Conor, 2026-11-29. Fix 3 of 6 from `checks/claude-vs-codex-shortlist-2026-11-28.md`
