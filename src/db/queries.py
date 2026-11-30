@@ -93,6 +93,25 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
     WITH pit AS MATERIALIZED ({concepts_sql(policy, tuple(_INSTANTS.values()) + _FLOWS)}),
     {ctes},
     capsw_seen AS (SELECT cik, max(period_end) AS last_end FROM pit WHERE concept = 'capsw' GROUP BY cik),
+    gen_legs AS (
+        -- Each generic duration fact of the last 400 days to CFO's period, against the same period's
+        -- capex and tagged acquisitions (a missing acquisition fact explains only a zero leg).
+        SELECT g.cik,
+               bool_or(abs(g.value) >= 1 AND g.period_end >= cfo.period_end - INTERVAL 365 DAY) AS nonzero_recent,
+               -- coalesce: bool_and skips NULLs, so a leg with no matching fact must count as unexplained.
+               bool_and(coalesce(abs(g.value) < 1
+                                 OR abs(g.value - c.value) < 1
+                                 OR abs(g.value - a.value) < 1
+                                 OR abs(g.value - c.value - a.value) < 1, FALSE)) AS explained
+        FROM pit g JOIN cfo USING (cik)
+        LEFT JOIN pit c ON c.cik = g.cik AND c.concept = 'capex'
+             AND c.period_start = g.period_start AND c.period_end = g.period_end
+        LEFT JOIN pit a ON a.cik = g.cik AND a.concept = 'acquisitions_paid'
+             AND a.period_start = g.period_start AND a.period_end = g.period_end
+        WHERE g.concept = 'capex_generic' AND g.period_kind <> 'instant'
+          AND g.period_end > cfo.period_end - INTERVAL 400 DAY AND g.period_end <= cfo.period_end
+        GROUP BY g.cik
+    ),
     px AS (
         SELECT cik, close_raw, price_date FROM prices WHERE price_date <= $as_of
         QUALIFY row_number() OVER (PARTITION BY cik ORDER BY price_date DESC) = 1
@@ -231,17 +250,14 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
                cfo.same_tag AND capex.same_tag
                    AND (capsw.same_tag OR capsw.period_end IS DISTINCT FROM cfo.period_end
                         OR capex.tag IS NOT DISTINCT FROM '{_CAPEX_INCL_SOFTWARE}') AS fcf_same_tag,
-               -- Reported in the last year, nonzero (review C3, FLOC: a zero TTM leg), and not explained
-               -- by the same period's capex, tagged acquisitions, or both (NTWK's TTM falls back to an
-               -- FY value: no prior-year YTD). Never subtracted.
-               coalesce(capex_generic.period_end >= cfo.period_end - INTERVAL 365 DAY
-                        AND abs(capex_generic.value) >= 1
-                        AND NOT coalesce(capex_generic.period_end = capex.period_end
-                                 AND (abs(capex_generic.value - capex.value) < 1
-                                      OR (acquisitions_paid.period_end = capex_generic.period_end
-                                          AND (abs(capex_generic.value - acquisitions_paid.value) < 1
-                                               OR abs(capex_generic.value - capex.value - acquisitions_paid.value) < 1))),
-                                 FALSE), FALSE) AS capex_scope_unclear,
+               -- Generic investing purchases are never capex; their scope is unknown unless explained
+               -- (review C3 and re-check 1). With a TTM for CFO's period, a zero TTM is no unknown spend
+               -- (FLOC). Without one (NTWK's FY fallback; a current-only YTD), any nonzero leg in the
+               -- last year counts. Either way every recent leg must equal the same period's capex,
+               -- tagged acquisitions, or their sum; equal TTM totals alone prove nothing.
+               coalesce(CASE WHEN capex_generic.period_end = cfo.period_end THEN abs(capex_generic.value) >= 1
+                             ELSE gen_legs.nonzero_recent END
+                        AND NOT gen_legs.explained, FALSE) AS capex_scope_unclear,
                CASE WHEN gw.period_end = eq.period_end THEN gw.value / nullif(eq.value, 0) END AS goodwill_to_equity,
                hi.hi_52w,
                1 - px.close_raw / nullif(hi.hi_52w, 0) AS drawdown_52w,
@@ -264,7 +280,7 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
         LEFT JOIN gw USING (cik) LEFT JOIN eq USING (cik)
         LEFT JOIN ebit USING (cik) LEFT JOIN cfo USING (cik) LEFT JOIN capex USING (cik)
         LEFT JOIN capsw USING (cik) LEFT JOIN capex_generic USING (cik) LEFT JOIN acquisitions_paid USING (cik)
-        LEFT JOIN capsw_seen USING (cik)
+        LEFT JOIN capsw_seen USING (cik) LEFT JOIN gen_legs USING (cik)
         LEFT JOIN hi USING (cik) LEFT JOIN brk USING (cik) LEFT JOIN tkc USING (cik) LEFT JOIN held USING (cik)
     )
     SELECT *,

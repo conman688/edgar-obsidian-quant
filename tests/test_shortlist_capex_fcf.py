@@ -169,3 +169,53 @@ def test_c3_a_generic_flow_equal_to_capex_plus_acquisitions_is_not_a_scope_issue
     tags[(GAAP, "PaymentsToAcquireBusinessesNetOfCashAcquired", "USD")] = flow(3_000_000)
     add_company(con, CIK, "ACME", tags)
     assert "capex_scope_unclear" not in val_row(con)["issues"]
+
+
+# --- re-check round 1 (Codex, preliminary) --------------------------------------------
+
+ACQ = (GAAP, "PaymentsToAcquireBusinessesNetOfCashAcquired", "USD")
+
+
+def legs(fy_v, cur_v, prior_v):
+    fy, current, prior = flow(1)
+    return [dict(fy, val=fy_v), dict(current, val=cur_v), dict(prior, val=prior_v)]
+
+
+def test_r1_a_current_only_nonzero_generic_line_is_a_scope_issue(con):
+    tags = cheap_company()
+    _fy, current, _prior = flow(2_100_000)
+    tags[GENERIC] = [dict(current, val=2_100_000)]
+    add_company(con, CIK, "ACME", tags)
+    add_buy(con, CIK, "f4")
+    assert "capex_scope_unclear" in val_row(con)["issues"]
+    assert screen_rows(con)["ACME"]["status"] == "quarantine"
+
+
+def test_r1_a_current_only_zero_generic_line_is_not(con):
+    tags = cheap_company()
+    _fy, current, _prior = flow(2_100_000)
+    tags[GENERIC] = [dict(current, val=0)]
+    add_company(con, CIK, "ACME", tags)
+    add_buy(con, CIK, "f4")
+    assert screen_rows(con)["ACME"]["status"] == "shortlist"
+
+
+def test_r1_equal_ttms_with_disagreeing_legs_do_not_clear_scope(con):
+    """Generic (FY, current, prior) = (0, 2.1M, 0) and acquisitions (2.1M, 0, 0): both TTMs are
+    2.1M, but the latest interim reports 2.1M generic against zero acquisitions."""
+    tags = cheap_company()
+    tags[GENERIC] = legs(0, 2_100_000, 0)
+    tags[ACQ] = legs(2_100_000, 0, 0)
+    add_company(con, CIK, "ACME", tags)
+    add_buy(con, CIK, "f4")
+    assert "capex_scope_unclear" in val_row(con)["issues"]
+    assert screen_rows(con)["ACME"]["status"] == "quarantine"
+
+
+def test_r1_matching_legs_clear_scope(con):
+    tags = cheap_company()
+    tags[GENERIC] = legs(2_100_000, 1_050_000, 1_050_000)
+    tags[ACQ] = legs(2_100_000, 1_050_000, 1_050_000)
+    add_company(con, CIK, "ACME", tags)
+    add_buy(con, CIK, "f4")
+    assert screen_rows(con)["ACME"]["status"] == "shortlist"
