@@ -166,6 +166,7 @@ def load_dataset(con: duckdb.DuckDBPyConnection, zip_path: Path, quarter: str, s
             SELECT accn, issuer_cik, form_type, filed, ?, 'done', NULL, current_timestamp FROM ds_sub
         """, [f"dataset:{quarter}"])
         ledger.mark(con, key, "form4_dataset", SCHEMA_VERSION, "done", sha256)
+        con.execute("""INSERT OR REPLACE INTO form4_quarters VALUES (?, 'dataset', current_timestamp)""", [quarter])
         con.commit()
     except BaseException:
         con.rollback()
@@ -196,6 +197,10 @@ def load_index(con: duckdb.DuckDBPyConnection, quarter: str, text: str) -> int:
     try:
         con.execute("DELETE FROM form4_index WHERE quarter = ?", [quarter])
         con.executemany("INSERT OR IGNORE INTO form4_index VALUES (?, ?, ?, ?, ?, ?)", rows)
+        # When it was read (shortlist fix 5); a quarter already covered by its data set keeps that.
+        con.execute("""INSERT INTO form4_quarters VALUES (?, 'index', current_timestamp)
+                       ON CONFLICT (quarter) DO UPDATE SET indexed_at = excluded.indexed_at
+                       WHERE form4_quarters.source = 'index'""", [quarter])
         con.commit()
     except BaseException:
         con.rollback()

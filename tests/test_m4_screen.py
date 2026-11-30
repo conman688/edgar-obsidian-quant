@@ -64,7 +64,10 @@ def add_company(con, cik, ticker, tags, price_now=12.0, financial=False):
                 [cik, ticker, AS_OF])
     con.executemany("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, ?, ?, ?, 't')",
                     [(cik, ticker, date(2024, 1, 2), 30.0), (cik, ticker, date(2024, 8, 15), price_now),
-                     (cik, ticker, date(2024, 8, 30), price_now)])
+                     (cik, ticker, date(2024, 8, 30), price_now), (cik, ticker, AS_OF, price_now)])
+    # Form 4 complete for every quarter a fixture screens (shortlist fix 5); tests of a gap delete it.
+    con.execute("""INSERT OR IGNORE INTO form4_quarters SELECT '2024q' || q, 'dataset', TIMESTAMP '2099-01-01'
+                   FROM range(1, 5) t(q)""")
 
 
 def add_buy(con, cik, accn, filed=date(2024, 8, 16), price=12.0):

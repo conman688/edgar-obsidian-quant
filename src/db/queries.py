@@ -112,6 +112,14 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
           AND g.period_end > cfo.period_end - INTERVAL 400 DAY AND g.period_end <= cfo.period_end
         GROUP BY g.cik
     ),
+    feed AS (
+        -- The feed's newest close, and the session it should have: the latest weekday on or before
+        -- as_of that is not an NYSE holiday (shortlist fix 5; as_of is read after that day's close).
+        SELECT (SELECT max(price_date) FROM prices WHERE price_date <= $as_of) AS feed_last,
+               (SELECT max(d) FROM (SELECT CAST(unnest(generate_series(CAST($as_of AS DATE) - INTERVAL 14 DAY,
+                                                                      CAST($as_of AS DATE), INTERVAL 1 DAY)) AS DATE) AS d)
+                WHERE isodow(d) < 6 AND d NOT IN (SELECT day FROM market_holidays)) AS feed_expected
+    ),
     px AS (
         SELECT cik, close_raw, price_date FROM prices WHERE price_date <= $as_of
         QUALIFY row_number() OVER (PARTITION BY cik ORDER BY price_date DESC) = 1
@@ -211,6 +219,7 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
     base AS (
         SELECT px.cik, px.price_date, px.close_raw,
                datediff('day', px.price_date, $as_of) AS price_age_days,
+               feed.feed_last, feed.feed_expected,
                brk.cik IS NOT NULL AS price_break,
                tkc.cik IS NOT NULL AS ticker_change,
                held.cik IS NOT NULL AS held_source_action,
@@ -282,6 +291,7 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
         LEFT JOIN capsw USING (cik) LEFT JOIN capex_generic USING (cik) LEFT JOIN acquisitions_paid USING (cik)
         LEFT JOIN capsw_seen USING (cik) LEFT JOIN gen_legs USING (cik)
         LEFT JOIN hi USING (cik) LEFT JOIN brk USING (cik) LEFT JOIN tkc USING (cik) LEFT JOIN held USING (cik)
+        CROSS JOIN feed
     )
     SELECT *,
         -- An older capex or software leg is never used as current (review S2, LPG): FCF unknown.
@@ -298,6 +308,9 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
             CASE WHEN mcap IS NULL THEN 'missing_shares'
                  WHEN shares_age_days > {STALE_DAYS} THEN 'stale_shares' END,
             CASE WHEN price_age_days > {STALE_PRICE_DAYS} THEN 'stale_price' END,
+            -- The feed itself stopped (no priced company has a recent close), not one quiet stock
+            -- (shortlist fix 5, review S6).
+            CASE WHEN feed_last < feed_expected THEN 'price_feed_stale' END,
             CASE WHEN close_raw < {MIN_PRICE} THEN 'penny_price' END,
             CASE WHEN price_break THEN 'price_break' END,
             CASE WHEN ticker_change THEN 'ticker_change' END,
@@ -734,29 +747,36 @@ STAKE_MAX_AGE_DAYS = 3 * 365
 XML_13G_FROM = date(2024, 12, 18)       # structured 13D/13G required; legacy 13G is not loaded
 
 
-def index_known_sql(prefix: str, lookback_days: int = 0) -> str:
-    """A boolean SQL expression: whether a form.idx source (form_index: sched13, form144) is
-    complete for the dates from $as_of - lookback_days to $as_of (review C1, C3 of M12-B7; B8).
+def index_known_sql(prefix: str, lookback_days: int = 0, end_lag_days: int = 0, missing_in_window: bool = False) -> str:
+    """A boolean SQL expression: whether a form.idx source (form_index: sched13, form144; form4 also
+    from its quarterly data sets, which cover their whole quarter) is complete for the dates from
+    end - lookback_days to end, where end is $as_of - end_lag_days (review C1, C3 of M12-B7; B8).
     Every quarter those dates touch must be indexed, each read after the last date it covers
-    (the index read on a day lists the filings before it): as_of for its own quarter, the
-    quarter's end for an earlier one. And as_of must be before the oldest indexed filing naming
-    a priced company that is not loaded yet (a failed fetch, --limit or a stopped run).
+    (the index read on a day lists the filings before it): end for its own quarter, the
+    quarter's end for an earlier one. And end must be before the oldest indexed filing naming
+    a priced company that is not loaded yet (a failed fetch, --limit or a stopped run); with
+    missing_in_window, only such filings dated inside the window count, so one old failure does
+    not leave every later window unknown (shortlist fix 5).
     Outside, a count of 0 would pass a missing input as a good value."""
-    assert prefix in ("sched13", "form144"), prefix
+    assert prefix in ("sched13", "form144", "form4"), prefix
+    cik = "filer_cik" if prefix == "form4" else "cik"      # form4_index lists issuers and owners
+    end = f"(CAST($as_of AS DATE) - INTERVAL {int(end_lag_days)} DAY)"
+    window = (f"AND filed >= CAST({end} - INTERVAL {int(lookback_days)} DAY AS DATE)" if missing_in_window else "")
     return f"""(WITH q AS (SELECT make_date(CAST(left(quarter, 4) AS INTEGER), 3 * CAST(right(quarter, 1) AS INTEGER) - 2, 1)
                                AS q_start, CAST(indexed_at AS DATE) AS read_on
                     FROM {prefix}_quarters),
               need AS (SELECT CAST(unnest(generate_series(
-                                  CAST(date_trunc('quarter', CAST($as_of AS DATE) - INTERVAL {int(lookback_days)} DAY) AS DATE),
-                                  CAST(date_trunc('quarter', CAST($as_of AS DATE)) AS DATE), INTERVAL 3 MONTH)) AS DATE) AS q_start),
+                                  CAST(date_trunc('quarter', {end} - INTERVAL {int(lookback_days)} DAY) AS DATE),
+                                  CAST(date_trunc('quarter', {end}) AS DATE), INTERVAL 3 MONTH)) AS DATE) AS q_start),
               missing AS (SELECT min(filed) AS first_missing FROM {prefix}_index
-                          WHERE accn IN (SELECT accn FROM {prefix}_index WHERE cik IN (SELECT cik FROM price_status))
-                            AND accn NOT IN (SELECT accn FROM {prefix}_filings WHERE status IN ('done', 'skipped')))
+                          WHERE accn IN (SELECT accn FROM {prefix}_index WHERE {cik} IN (SELECT cik FROM price_status))
+                            AND accn NOT IN (SELECT accn FROM {prefix}_filings WHERE status IN ('done', 'skipped'))
+                            {window})
          SELECT coalesce(NOT EXISTS (SELECT 1 FROM need n WHERE NOT EXISTS (
                              SELECT 1 FROM q WHERE q.q_start = n.q_start
-                               AND least(CAST($as_of AS DATE),
+                               AND least(CAST({end} AS DATE),
                                          CAST(q.q_start + INTERVAL 3 MONTH - INTERVAL 1 DAY AS DATE)) < q.read_on))
-                         AND coalesce($as_of < (SELECT first_missing FROM missing), true), false))"""
+                         AND coalesce(CAST({end} AS DATE) < (SELECT first_missing FROM missing), true), false))"""
 
 
 def stakes_coverage_sql() -> str:

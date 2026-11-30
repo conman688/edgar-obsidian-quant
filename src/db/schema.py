@@ -611,6 +611,25 @@ CREATE TABLE IF NOT EXISTS going_concern_readings (
 );
 CREATE INDEX IF NOT EXISTS going_concern_cik ON going_concern (cik, filed);
 """),
+    (18, """
+-- Shortlist fix 5: when each Form 4 quarter was read, so "no cluster buy" is a verified failure only
+-- when the window is covered (index_known_sql). A data set covers its whole quarter; an index read
+-- on a day lists the filings before it.
+CREATE TABLE IF NOT EXISTS form4_quarters (
+    quarter     VARCHAR   PRIMARY KEY,      -- '2026q3'
+    source      VARCHAR   NOT NULL,         -- 'dataset' | 'index'
+    indexed_at  TIMESTAMP NOT NULL          -- when it was read
+);
+-- NYSE full-day holidays (src/db/calendar.py), synced at connect: the expected session for a date.
+CREATE TABLE IF NOT EXISTS market_holidays (day DATE PRIMARY KEY);
+-- Backfill: data sets from the ledger (their load time); index quarters from their newest listed
+-- filing, plus a day: the index was read no earlier than that (conservative).
+INSERT OR IGNORE INTO form4_quarters
+SELECT split_part(split_part(accn, ':', 2), '@', 1), 'dataset', max(updated_at)
+FROM ledger WHERE stage = 'form4_dataset' AND status = 'done' GROUP BY 1;
+INSERT OR IGNORE INTO form4_quarters
+SELECT quarter, 'index', CAST(max(filed) + INTERVAL 1 DAY AS TIMESTAMP) FROM form4_index GROUP BY quarter;
+"""),
 
 ]
 
@@ -759,6 +778,22 @@ def sync_concept_map(con: duckdb.DuckDBPyConnection) -> None:
         raise
 
 
+def sync_market_holidays(con: duckdb.DuckDBPyConnection) -> None:
+    """Make market_holidays equal the rule-based NYSE calendar (src/db/calendar.py)."""
+    from src.db.calendar import holidays
+    want = set(holidays())
+    if {r[0] for r in con.execute("SELECT day FROM market_holidays").fetchall()} == want:
+        return
+    con.begin()
+    try:
+        con.execute("DELETE FROM market_holidays")
+        con.executemany("INSERT INTO market_holidays VALUES (?)", [(d,) for d in sorted(want)])
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+
+
 def connect(path: str = str(config.DB_PATH)) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(path, config={
         "memory_limit": config.DB_MEMORY_LIMIT,
@@ -768,4 +803,5 @@ def connect(path: str = str(config.DB_PATH)) -> duckdb.DuckDBPyConnection:
     migrate(con)
     con.execute(MACROS)
     sync_concept_map(con)
+    sync_market_holidays(con)
     return con

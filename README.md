@@ -55,6 +55,10 @@ the backtest found it worked only after 2020. Every input is point-in-time. Each
 
 - `shortlist`: passes every filter on clean data. Ranked by EV/EBIT, cheapest first.
 - `quarantine`: no filter fails, but an input is missing or suspect (`issues`). Never ranked.
+- The insider filter fails only when Form 4 is complete for its 90-day window (`form4_known`): every
+  quarter read after the dates it covers, through the day before the screen date, and no indexed
+  filing of a priced company left unloaded in the window. Otherwise it is unknown and the row is
+  quarantined; a cluster buy found still passes.
 - `fail`: some filter fails on inputs with no issue (`failed_filters` says which). A filter that
   fails only on a suspect input of its own (a stale share count under the debt filter, a mixed
   capex bridge under FCF) is not a verified failure: it is listed in `suspect_failed_filters`, and
@@ -71,7 +75,7 @@ ladder tags), `debt_sources_disagree` (total and current + noncurrent differ by 
 the larger is used), `stale_debt` also when a debt line over 5% of debt, reported in the
 last 400 days, is missing from the newest balance sheet, `share_jump` (>40% share change in a
 year: missed split or M&A), `foreign_filer` (20-F/40-F: ADS price vs ordinary shares),
-`stale_price`, `ticker_change` (the last year's prices were priced under more than one ticker, which may be two securities; journal and backtest returns across a ticker change are unknown), `held_source_action` (a source dividend or split dated before a renamed symbol's first close, where history was already stored, is held in `price_actions_held` instead of being stored: it cannot be tied to either security; returns across it are unknown). Flags, shown but not blocking: `multi_class_risk` (no cover-page share
+`stale_price`, `price_feed_stale` (the newest close of any company is older than the expected session: the latest weekday on or before the screen date that is not an NYSE holiday, from `src/db/calendar.py`), `ticker_change` (the last year's prices were priced under more than one ticker, which may be two securities; journal and backtest returns across a ticker change are unknown), `held_source_action` (a source dividend or split dated before a renamed symbol's first close, where history was already stored, is held in `price_actions_held` instead of being stored: it cannot be tied to either security; returns across it are unknown). Flags, shown but not blocking: `multi_class_risk` (no cover-page share
 count, so a class count or nothing), `ebit_is_pretax` (pre-tax income stands in for EBIT).
 
 The terminal shows the shortlist and quarantine; `--trace` prints the tag, period and
@@ -328,6 +332,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `tests/test_m2_review.py` | Price refresh windows, corporate actions, failure status, filing replacement |
 | `tests/test_form4_sources.py` | Data set vs XML parity on a real filing, ledger, amendments, identical lots |
 | `tests/test_m4_screen.py` | Debt source by date, stale items, EBIT/capex ladders, typo dates, screen status and trace |
+| `tests/test_shortlist_coverage.py` | Form 4 coverage makes a no-buy insider failure verified or unknown; a stopped price feed is told apart from one quiet stock |
 | `tests/test_shortlist_gate_trust.py` | A failure resting on a suspect input quarantines; a verified failure stays a fail |
 | `tests/test_shortlist_capex_fcf.py` | FCF deducts capitalized software; generic asset purchases and older capex legs are never used as current capex |
 | `tests/test_m6_vault.py` | Frontmatter comments survive, idempotent sync, hand edits, renamed notes, one note per insider, name order |
