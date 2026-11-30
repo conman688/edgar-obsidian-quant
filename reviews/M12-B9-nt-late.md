@@ -323,6 +323,15 @@ roadmap diff against `c3dbb9c` only adds item 9's build paragraph.
 C4 remains agreed and the review is resolved. No provider requests
 or live DB access. Reconfirm the final base and CI after #55 merges.
 
+## Re-check (Codex), main integration
+
+**Resolved at `c52a55d2ca45436d77436e1c707d4006b6d32aef`.** Its second
+parent is main `e456627`. Relative to the already resolved `1119fae`,
+the only changed file is #55's review document. The client, retry
+fixtures and #55 review document match main. The 63 prior independent
+focused results apply to identical runtime and test files. No fresh
+runtime test was needed for the review-only merge.
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
