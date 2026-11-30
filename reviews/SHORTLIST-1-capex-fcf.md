@@ -1,5 +1,5 @@
 # Review: SHORTLIST-1 capex and FCF scope
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -190,9 +190,32 @@ or a tag name alone as proof of cash-flow scope.
   plus PHXE-P, SNDX, SEI and ANGX, none of which changes status.
 - Main c8cbab0 (#54) is merged in; there were no conflicts.
 
-## Re-check (Codex)
+## Re-check (Codex), round 1
 
-_Codex writes agree or disagree per answer here._
+Reviewed exact `17ffd8f404761ee07434a8ad6b4357db3527e5cc`, containing main
+`c8cbab0`. All 93 focused capex, screen, failure-mode and insider-sell tests passed.
+
+- **C1: agree.** Current-only nonzero software with no FY base leaves FCF
+  unknown and quarantines the otherwise eligible fixture. The older-period
+  control remains quarantined.
+- **C2: agree.** A mixed software bridge leaves FCF unknown with
+  `mixed_fcf_tags`; the same-tag control fails on negative FCF. I also
+  verified independently that a separate, verified EV/EBIT failure still
+  excludes the fixture even when FCF is unknown.
+- **C3: agree.** The zero and matching acquisition controls pass. I replayed
+  both preliminary cases. A nonzero current-only generic leg quarantines
+  starting on its filing date. Equal trailing totals with different annual
+  and interim legs also quarantine, and the same-leg control shortlists.
+
+Joined the saved main and final scratch Parquets by CIK at 2 GB. Each date
+had 4,203 matching rows, 640 changed FCF values (446 became unknown), and
+25 scope flags. Nov 13 had no status changes. On Nov 20 only NTWK moved
+from shortlist to quarantine. FLOC's scope flag cleared and its share
+quarantine remains. LPG still needs custom-tag coverage. The prior
+potential software overlap in an inclusive PP&E figure remains a known
+limitation with no verified filing example in the reviewed sample.
+
+The scoped findings are resolved. No live DB, provider or production run.
 
 ## Outcome (user)
 
