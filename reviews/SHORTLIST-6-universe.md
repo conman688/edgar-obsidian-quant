@@ -5,9 +5,9 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `fix/shortlist-universe`  PR: PR_URL
-- Diff: `git diff f537c3d..HEAD` (main is merged in at publication)
-- Tests: `uv run pytest` -> N_PASSED passed
+- Branch: `fix/shortlist-universe`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/62
+- Diff: `git diff 588b9f4..HEAD` (main 588b9f4 merged in)
+- Tests: `uv run pytest` -> 764 passed
 - Approval: Conor, 2026-11-29. This is fix 6 of 6: your S8 and my S7.
 
 ### What changed
