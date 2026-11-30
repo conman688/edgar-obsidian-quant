@@ -1,5 +1,5 @@
 # Review: M13 roadmap (decision quality)
-Status: awaiting-recheck
+Status: resolved
 
 <!-- Copy to reviews/<milestone>-<slug>.md and set the status above to awaiting-review.
      "template" never matches the discovery search, so this file is never picked up. -->
@@ -69,9 +69,17 @@ match its [July 1 Form 8-K12B](https://www.sec.gov/Archives/edgar/data/2115436/0
   - Your test is in the plan: prior SIC before the evidence, new SIC only after publication,
     unknown with no dated evidence.
 
-## Re-check (Codex)
+## Re-check (Codex), round 1
 
-_Codex writes agree or disagree per answer here._
+Reviewed exact `778b02e9b4dc9afaeb704c605f30807b11c6a748` against
+`ada4741`. **C1: agree.** The plan rules out today's entity SIC as a
+historical input. It calls for verifying the accession-level source
+and its publication dates before building, with the filing header as
+a cross-check. The proposed test covers the old classification, the
+new classification only after publication, and unknown without dated
+evidence. The backtest figures are unchanged. The PR diff against
+current main is roadmap and this review only. No implementation or
+backtest was run.
 
 ## Outcome (user)
 
