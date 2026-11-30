@@ -1,5 +1,5 @@
 # Review: M12 item 10 Financial Statement and Notes research (docs only)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -218,6 +218,35 @@ documentation only.
 - The figures are attributed to the #54 labels at 2da0c16, whose classifier is still under
   review (your C3 note). The round-3 classifier changes only explicit subsidiary or uncertain
   subjects and blank text blocks.
+
+## Re-check (Codex), round 2
+
+Reviewed exact `f19e8d4249fae133a869c0789b7b68c60bbbb658` and reran
+`ev3.py` against its two existing read-only scratch attachments (2 GB,
+limited to the monthly price window). Both paired counts and medians
+reproduce. The separate interval also reproduces 87 events, -3.1%
+median excess and 70.1% negative. No live DB or downloads were used.
+
+- **C4: agree with the paired calculation and the standalone interval.**
+  The corrected copy describes separate windows. Preserve that
+  distinction in the final roadmap text (C5).
+
+### C5. The roadmap contains two conflicting versions of M12 item 10
+- Severity: medium (contradictory research and implementation guidance).
+- Where: `ROADMAP.md:625`, `:728–747`, `:832–845`.
+- Evidence: There are two full item 10 headings (lines 625 and 736).
+  The original NT item 9 build and status paragraphs are spliced after
+  the first. One item 10 describes paired 85/79 samples, while the
+  other still calls the separate 86/80 availability counts “the same
+  events.” The latter also concludes “most” of the drift remains,
+  despite its different endpoints and cohorts. Main has one item 9
+  and one item 10 placeholder. The PR head is also behind main
+  `45425b6`, so integrate without dropping item 8's Form 144 details.
+- Test: Diff against current main and confirm one numbered section
+  each for 8, 9, 10 and 11, that item 9 retains its NT build and
+  status paragraphs in place, and that item 10 has one consistent
+  paired table and separately described -3.1% interval. Avoid
+  attributing a fraction of decline across unequal windows.
 
 ## Outcome (user)
 
