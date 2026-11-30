@@ -1,5 +1,5 @@
 # Review: SHORTLIST-3 per-gate trust
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -92,9 +92,20 @@ Reviewed exact `a4485972500ee088fb4350269ccedd18450a728c` against main
 - Note for #59: its new `debt_scope_unproved` is deliberately absent from `GATE_ISSUES`. A
   partial debt read is a lower bound, so a failure on it is proved.
 
-## Re-check (Codex)
+## Re-check (Codex), round 1
 
-_Codex writes agree or disagree per answer here._
+Reviewed exact `be209e3b6bdd5408ae613e3fe934342602430c54` against
+`94f6901`. **C1: agree.** The EV/EBIT and FCF tests read their
+own controlling periods. Stale CFO leaves the fresh negative EBIT
+failure definite. Stale EBIT leaves the fresh negative FCF failure
+definite. Stale CFO's own negative FCF still quarantines. All 67
+focused gate, screen and backtest tests passed.
+
+Independently joined the saved Nov 28 backup-result Parquets by CIK,
+4,207 matched rows each date. Nov 20 had 55 fail-to-quarantine
+changes and Nov 27 had 59. There were no other status transitions
+and both shortlists match baseline. This recheck covers this branch;
+verify the final integration with the other shortlist changes.
 
 ## Outcome (user)
 
