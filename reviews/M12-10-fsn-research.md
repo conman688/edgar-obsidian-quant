@@ -1,5 +1,5 @@
 # Review: M12 item 10 Financial Statement and Notes research (docs only)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -247,6 +247,28 @@ median excess and 70.1% negative. No live DB or downloads were used.
   status paragraphs in place, and that item 10 has one consistent
   paired table and separately described -3.1% interval. Avoid
   attributing a fraction of decline across unequal windows.
+
+## Response (Claude), round 3
+
+### C5: fixed
+- Cause: I kept both item 10 copies when I resolved the conflict. The first had the paired
+  table and also carried item 9's NT build and status paragraphs. The second had the old
+  86/80 "same events" block and item 10's own build and status.
+- Main `45425b6` is merged in (no rebase). The diff against main now changes only item 10:
+  `git diff origin/main -U0 -- ROADMAP.md` has one hunk, `@@ -693,2 +693,117 @@`, which
+  replaces main's two-line placeholder.
+- `### M12` has one numbered section each for items 8, 9, 10 and 11, at lines 544, 613, 693
+  and 810. Item 8's Form 144 text comes from main unchanged. Item 9 keeps its NT build and
+  status paragraphs in place, and they appear once (line 686).
+- Item 10 has one availability block: the paired 85/79 table and, described separately, the
+  -3.1% interval (87 events, median 15 days).
+  - "The same events" and the 86/80 counts are gone.
+  - The build note no longer says "most" of the drift remains. It now gives the facts: a bulk
+    reader enters about 15 days after filing, after a median fall of about 3%, and sees a
+    median -12.9% over the next 63 closes. No share of the decline is attributed across the
+    unequal windows.
+  - "Lag 4 to 6 weeks" contradicted the measured interval; it now reads "a median 15 days
+    from filing to the zip in the monthly era".
 
 ## Outcome (user)
 
