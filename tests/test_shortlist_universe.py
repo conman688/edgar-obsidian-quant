@@ -8,7 +8,7 @@ as_of is a financial and is not screened.
 from datetime import date
 
 from tests.test_failure_modes import CIK
-from tests.test_m4_screen import GAAP, add_buy, add_company, cheap_company, con, inst, screen_rows  # noqa: F401
+from tests.test_m4_screen import AS_OF, GAAP, add_buy, add_company, cheap_company, con, inst, screen_rows  # noqa: F401
 
 NAV = (GAAP, "NetAssetValuePerShare", "USD/shares")
 
@@ -61,3 +61,28 @@ def test_the_investment_company_evidence_is_point_in_time(con):
     add_buy(con, CIK, "f4")
     assert "NEWB" in screen_rows(con)
     assert "NEWB" not in screen_rows(con, date(2024, 11, 6))
+
+
+# --- Codex preflight ---------------------------------------------------------------------------
+
+def test_p1_a_nav_fact_failing_the_pit_guards_is_not_evidence(con):
+    """NAV per share with period_end 2024-09-30 filed 2024-08-15: after as_of and more than 7 days
+    after filing. The project's PIT guards reject it as evidence at 2024-09-03."""
+    from tests.test_failure_modes import fact
+    tags = cheap_company()
+    tags[NAV] = [fact(None, "2024-09-30", 15.2, "2024-08-15", "bad", form="10-Q", fp="Q2")]
+    add_company(con, CIK, "ACME", tags)
+    no_sic(con)
+    add_buy(con, CIK, "f4")
+    assert "ACME" in screen_rows(con)
+
+
+def test_p1_a_sic_change_reaches_the_backtest_cache(con, tmp_path):
+    from src.backtest import snapshots
+    tags = cheap_company()
+    tags[NAV] = [inst("2024-06-30", 15.2)]
+    add_company(con, CIK, "ACME", tags)
+    con.execute("UPDATE companies SET sic = 3825 WHERE cik = ?", [CIK])
+    assert snapshots(con, [AS_OF], "as_first_reported", tmp_path) == 1
+    no_sic(con)
+    assert snapshots(con, [AS_OF], "as_first_reported", tmp_path) == 1        # recomputed, not kept

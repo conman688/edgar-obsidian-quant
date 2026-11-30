@@ -77,7 +77,9 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known")
       -- (shortlist fix 6). An issuer with a SIC code is judged by it.
       AND NOT (c.sic IS NULL AND v.cik IN (SELECT cik FROM xbrl_facts
                                            WHERE taxonomy = 'us-gaap' AND tag IN {INVESTMENT_COMPANY_TAGS}
-                                             AND filed <= $as_of))
+                                             AND filed <= $as_of
+                                             -- the project's PIT guards (db/pit.py), as for any fact
+                                             AND period_end <= $as_of AND period_end <= filed + INTERVAL 7 DAY))
     """
 
 
