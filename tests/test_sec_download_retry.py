@@ -5,7 +5,6 @@ dropped connections only while waiting for headers, so a stall in the body kille
 """
 import http.server
 import threading
-import time
 
 import pytest
 
@@ -33,7 +32,9 @@ def serve(fail_first: int, mode: str):
                 self.wfile.write(BODY[: len(BODY) // 2])
                 self.wfile.flush()
                 if mode == "stall":
-                    time.sleep(1.5)            # longer than the client's read timeout
+                    # Longer than the client's read timeout. Not time.sleep: no_backoff patches
+                    # the shared time module, which would end the stall at once (review C1).
+                    threading.Event().wait(1.5)
                 self.close_connection = True
                 return
             self.wfile.write(BODY)
@@ -90,5 +91,41 @@ def test_get_body_failure_is_retried(mode):
         c = client()
         assert c.get(url) == BODY
         assert state["n"] == 2 and c.dropped == 1
+    finally:
+        srv.shutdown()
+
+
+def test_stall_is_a_read_timeout_and_hangup_is_not(tmp_path):
+    """Review C1: the stall mode must really stall. A read timeout and a hangup are different
+    errors, so each branch of the retry is exercised on its own."""
+    import requests
+    for mode, want in (("stall", "Read timed out"), ("hangup", "IncompleteRead")):
+        srv, state, url = serve(fail_first=99, mode=mode)
+        try:
+            with pytest.raises(requests.RequestException) as e:
+                client().download(url, tmp_path / mode / "sub.zip")
+            assert want in str(e.value), (mode, repr(e.value))
+            assert isinstance(e.value, requests.ConnectionError) == (mode == "stall")
+            with pytest.raises(requests.RequestException) as e:
+                client().get(url)
+            assert want in str(e.value), (mode, repr(e.value))
+        finally:
+            srv.shutdown()
+
+
+@pytest.mark.parametrize("cached", ["[]", "{unterminated", '"text"', '{"etag": 5, "last_modified": []}', ""])
+def test_unusable_cached_metadata_is_ignored(tmp_path, cached):
+    """#51 re-check C3: a malformed .meta.json must not stop the scheduled fetch. The cache is
+    only a hint for the conditional GET; the full response writes fresh metadata."""
+    import json
+    srv, state, url = serve(fail_first=0, mode="hangup")
+    try:
+        dest = tmp_path / "raw" / "sub.zip"
+        dest.parent.mkdir(parents=True)
+        dest.with_name("sub.zip.meta.json").write_text(cached)
+        got = client().download(url, dest)
+        assert got["changed"] and dest.read_bytes() == BODY and state["n"] == 1
+        meta = json.loads(dest.with_name("sub.zip.meta.json").read_text())
+        assert meta["sha256"] == got["sha256"] and meta["last_modified"] == "Mon, 02 Nov 2026 10:00:00 GMT"
     finally:
         srv.shutdown()

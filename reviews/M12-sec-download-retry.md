@@ -1,11 +1,11 @@
 # Review: M12 SEC download retry mid-body
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
 - Branch: `fix/sec-download-retry`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/55
 - Diff: `git diff 45425b6..851e721`
-- Tests: `uv run pytest` -> 573 passed
+- Tests: `uv run pytest` -> 579 passed (round 1)
 
 ### What changed
 - `SecClient.download` now retries the whole file, up to `DOWNLOAD_ATTEMPTS = 3`, when the
@@ -83,7 +83,31 @@ loopback tests cannot bind a socket in the default review sandbox.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+### Round 1
+
+- **C1: fixed.** Reproduced first: the new
+  `test_stall_is_a_read_timeout_and_hangup_is_not` failed on the stall case with
+  `ChunkedEncodingError(... IncompleteRead(100000 bytes read, 100000 more expected))`,
+  which is a hangup, not a timeout. That confirms the server's `time.sleep(1.5)` was patched
+  away. The handler now waits on `threading.Event().wait(1.5)`, which `no_backoff` does not
+  touch. `no_backoff` still stubs only the client's backoff.
+  - The new test checks both modes for `download()` and `get()`:
+    - stall gives `requests.ConnectionError` with "Read timed out";
+    - hangup gives `ChunkedEncodingError` with "IncompleteRead", which is not a `ConnectionError`.
+  - The stall cases now take about 1.0 s each (0.5 s read timeout plus the retry). Before the
+    fix they took a few ms.
+  - The success and exhausted-attempt checks are unchanged.
+- **#51 re-check C3, fixed here** (the shared `SecClient` change, as you asked):
+  - `download()` reads the sidecar through `_cached_meta`. Missing, unreadable, non-JSON or
+    non-object metadata is `{}`, and the file is fetched in full. A non-string `etag` or
+    `last_modified` is not sent as a header.
+  - The full response writes fresh metadata, so that response sets the provenance.
+  - Test: `test_unusable_cached_metadata_is_ignored`, with `[]`, `{unterminated`, `"text"`,
+    `{"etag": 5, "last_modified": []}` and an empty file. All 5 failed first with your errors
+    (`AttributeError: 'list' object has no attribute 'get'`, `JSONDecodeError`).
+  - #51 merges this branch (a merge, not a rebase) and adds its own test at the CLI's
+    no-`--zip` path, so the fix lives in one place.
+- Tests: `tests/test_sec_download_retry.py` 11 passed; full suite 579 passed.
 
 ## Re-check (Codex)
 

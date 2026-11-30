@@ -76,11 +76,11 @@ class SecClient:
         `force` skips the conditional headers, for when the local copy is gone.
         """
         meta_path = dest.with_name(dest.name + ".meta.json")
-        old = {} if force else json.loads(meta_path.read_text()) if meta_path.exists() else {}
+        old = {} if force else _cached_meta(meta_path)
         headers = {}
-        if old.get("etag"):
+        if isinstance(old.get("etag"), str) and old["etag"]:
             headers["If-None-Match"] = old["etag"]
-        if old.get("last_modified"):
+        if isinstance(old.get("last_modified"), str) and old["last_modified"]:
             headers["If-Modified-Since"] = old["last_modified"]
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(dest.name + ".part")
@@ -112,6 +112,19 @@ class SecClient:
                 "sha256": sha.hexdigest(), "bytes": n}
         meta_path.write_text(json.dumps(meta, indent=2))
         return {**meta, "changed": True, "path": str(dest)}
+
+
+def _cached_meta(meta_path: Path) -> dict:
+    """The last download's metadata, or {} when it is missing or unusable (review M12-B9 C3).
+
+    It is only a hint for the conditional GET: without it the file is fetched in full and the
+    response writes fresh metadata, so a damaged sidecar cannot stop a scheduled run.
+    """
+    try:
+        meta = json.loads(meta_path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return meta if isinstance(meta, dict) else {}
 
 
 def sha256_file(path: Path) -> str:
