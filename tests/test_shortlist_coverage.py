@@ -191,3 +191,22 @@ def test_p2_the_backtest_cache_sees_new_coverage(con, tmp_path):
     covered(con)
     assert snapshots(con, [AS_OF], "as_first_reported", tmp_path) == 1          # recomputed, not kept
     assert read() == [True]
+
+
+def test_p3_a_ledger_row_with_no_filed_date_does_not_break_the_cache(con, tmp_path):
+    """tests/test_m9_ops.py's legal fixture: a failed fetch with filed NULL."""
+    from src.backtest import snapshots
+    add_company(con, CIK, "ACME", cheap_company())
+    con.execute("INSERT INTO form4_filings VALUES ('x', NULL, NULL, NULL, 'xml', 'failed', 'boom', now())")
+    assert snapshots(con, [AS_OF], "as_first_reported", tmp_path) == 1
+
+
+def test_p3_a_status_change_reaches_the_cache_through_its_index_date(con, tmp_path):
+    from src.backtest import snapshots
+    add_company(con, CIK, "ACME", cheap_company())
+    covered(con)
+    con.execute("INSERT INTO form4_index VALUES ('2024q3', 'p1', ?, '4', DATE '2024-08-20', 'p')", [CIK])
+    con.execute("INSERT INTO form4_filings VALUES ('p1', ?, '4', NULL, 'xml', 'failed', 'boom', now())", [CIK])
+    assert snapshots(con, [AS_OF], "as_first_reported", tmp_path) == 1
+    con.execute("UPDATE form4_filings SET status = 'done' WHERE accn = 'p1'")
+    assert snapshots(con, [AS_OF], "as_first_reported", tmp_path) == 1

@@ -79,8 +79,11 @@ _DATED_INPUTS = {
     "prices": ("prices", "price_date", "cik, price_date, close_raw"),
     # Form 4 coverage inputs (shortlist fix 5): what was indexed, what was read, and when each quarter
     # was read (dated by quarter start: a read changes coverage from that quarter on).
-    "form4_index": ("form4_index", "filed", "quarter, accn, filer_cik, filed"),
-    "form4_filings": ("form4_filings", "filed", "accn, filed, status"),
+    # Each indexed accession with its read status, dated by the index's own filed date: a status
+    # counts through the index entry, and form4_filings.filed may be NULL (a failed fetch).
+    "form4_index": ("(SELECT i.quarter, i.accn, i.filer_cik, i.filed, f.status FROM form4_index i "
+                    "LEFT JOIN form4_filings f USING (accn))",
+                    "filed", "quarter, accn, filer_cik, filed, status"),
     "form4_quarters": ("form4_quarters",
                        "make_date(CAST(left(quarter, 4) AS INTEGER), 3 * CAST(right(quarter, 1) AS INTEGER) - 2, 1)",
                        "quarter, source, indexed_at"),
