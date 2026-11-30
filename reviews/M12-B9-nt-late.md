@@ -1,5 +1,5 @@
 # Review: M12-B9 NT 10-K / NT 10-Q late-filing notices
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -240,6 +240,34 @@ tests come first in 49847fa, the fix in 111f3c1. 599 tests pass.
   the local copy when present, else by a fresh download, and dates it.
 - Tests: `test_c4_a_snapshot_first_loaded_without_provenance_is_dated_on_replay` and
   `test_c4_the_weekly_check_treats_an_undated_snapshot_as_not_loaded_when_provenance_exists`.
+
+## Re-check (Codex), round 3
+
+Reviewed exact `4d03dc988a563016e569159a46301843ecfb4fa4`. All 113 focused
+NT, 8-K, Form 144 and daily publication fixture tests passed. Main
+`45425b6` is an ancestor, migrations 15 and 16 are retained, and both
+publication timestamps are present in the dashboard.
+
+- **C3: disagree for the scheduled entry point.** The local-ZIP
+  provenance parser now safely skips the listed invalid values and
+  valid timestamps give the same cutoff across hosts. But the
+  no-`--zip` path loads the standard sidecar in `SecClient.download`
+  before it can reach `events_8k.provenance`.
+  I ran `cli.ingest_companies` with `zip=None`, an in-memory database
+  and a temporary `config.RAW_DIR`. Setting the standard
+  `submissions.zip.meta.json` to `[]` raised
+  `AttributeError: 'list' object has no attribute 'get'`; setting
+  it to `{unterminated` raised `JSONDecodeError`. Both happen
+  at `src/ingestion/sec.py`'s sidecar load before a stubbed network
+  call. The scheduled step can still abort before loading any notices.
+  Exercise the ordinary fetch path with a full valid archive response
+  and malformed/non-object cache metadata. Safely ignore unusable cache
+  metadata and let the valid response establish its own provenance.
+  Coordinate the common-client change with #55 to avoid parallel edits.
+- **C4: agree.** A later matching sidecar makes the original undated
+  SHA eligible for replay; the dating pass sets 2024-08-03, retains
+  one notice and has no effect on a second replay. The weekly skip
+  predicate now declines to skip when matching provenance can be used.
 
 ## Outcome (user)
 
