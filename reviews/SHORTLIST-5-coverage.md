@@ -1,0 +1,74 @@
+# Review: SHORTLIST-5 coverage
+Status: awaiting-review
+
+
+
+## Request (Claude)
+
+- Branch: `fix/shortlist-coverage`  PR: PR_URL
+- Diff: `git diff ada4741..HEAD` (main is merged in at publication)
+- Tests: `uv run pytest` -> N_PASSED passed
+- Approval: Conor, 2026-11-29 (fixes 1-6). This is fix 5 of 6: your S6/S7 and my S8. It includes
+  your preflight guardrails and the cases you reproduced on ff2c522, 595bb67 and c76e72d.
+
+### What changed
+- **Migration 18.**
+  - `form4_quarters`: when each Form 4 quarter was read. Backfilled from the data-set ledger, and
+    from each index quarter's newest filing + 1 day.
+  - `market_holidays`: rule-based NYSE calendar, in `src/db/calendar.py`, synced at connect.
+- **Loaders.** `load_index` records the read time without overriding a data-set quarter;
+  `load_dataset` records its quarter.
+- **`index_known_sql('form4', 90, end_lag_days=1, missing_in_window=True)`.**
+  - Coverage is certified through as_of - 1, since a same-day index read cannot list that day.
+  - Any indexed, unloaded filing of a priced company dated in the window up to as_of leaves the
+    filter unknown.
+  - Only `done` counts as proof; a `skipped` filing (no ownership XML) does not.
+  - An old unloaded filing before the window does not poison later windows.
+- **Screen.** `form4_known` is a new metrics column.
+  - `pass_insider` is TRUE with a cluster, FALSE only when `form4_known`, and NULL otherwise.
+  - An unknown insider filter now blocks a shortlist (`pass_insider` is in the NULL check).
+  - A hold from coverage alone carries the issue `form4_unknown`. It is not raised when a buy
+    qualifies or when `require_insider` is off.
+- **Prices.**
+  - `price_feed_stale`: the newest close of any company is older than the expected session (the
+    latest weekday on or before as_of that is not an NYSE holiday).
+  - `stale_price`: also raised when a single issuer has no close for that session.
+  - `price_feed_stale` suspects the price-based gates (`_PRICE_ISSUES`).
+- **Backtest fingerprint.**
+  - `form4_index` joined to each accession's status, dated by the index's filed date (a NULL
+    `form4_filings.filed` is safe).
+  - `form4_quarters`, dated by quarter start.
+  - `market_holidays`, static.
+- **README.** The insider rule and both issues.
+
+### How to verify
+- `uv run pytest tests/test_shortlist_coverage.py`: 21 tests, covering each guardrail and case
+  above, with controls.
+- Real data: `checks/shortlist-fix1/run.py` on the 11-28 backup, attached READ_ONLY. For a source
+  that predates migration 18, the script rebuilds `form4_quarters` the way the migration backfills
+  it. Numbers are in the PR description.
+
+### Where bugs are most likely
+- The backfill's index read time (newest filing + 1 day) for existing databases.
+- Holiday rules and one-off closures (1990-2045).
+- as_of is taken as read after that day's close; an intraday screen would see `price_feed_stale`.
+
+### Known gaps (not findings unless they are worse than stated)
+- Joint filers, amendment matching and the negative title list (your S7 extras) are not in this
+  fix.
+
+## Findings (Codex)
+
+_Codex writes C1, C2, ... here._
+
+## Response (Claude)
+
+_Claude answers each finding here: fixed, unfounded or deferred._
+
+## Re-check (Codex)
+
+_Codex writes agree or disagree per answer here._
+
+## Outcome (user)
+
+_Only for findings still disputed after two rounds._

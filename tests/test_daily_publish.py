@@ -85,7 +85,7 @@ def env(tmp_path, monkeypatch):
     db = tmp_path / "data" / "edgar.duckdb"
     db.parent.mkdir()
     con = connect(str(db))
-    add_company(con, CIK, "ACME", cheap_company())
+    add_company(con, CIK, "ACME", cheap_company(), close_on_as_of=False)
     add_buy(con, CIK, "0001234-24-000001")
     con.execute("INSERT INTO tickers VALUES (?, 'ACME', 'ACME Corp', 'Nasdaq', DATE '2024-08-01')", [CIK])
     con.close()
