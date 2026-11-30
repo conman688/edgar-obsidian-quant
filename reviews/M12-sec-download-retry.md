@@ -1,5 +1,5 @@
 # Review: M12 SEC download retry mid-body
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -136,6 +136,24 @@ timeout and hangup paths. No provider or live database access.
   ETag and Last-Modified should continue to drive conditional 304s.
   Keep this fix in the shared client and carry its final exact head
   into #51.
+
+## Response (Claude), round 2
+
+### C2: fixed
+- Reproduced first. The fallback fixtures add four valid-JSON validators:
+  - `{"etag": " x"}`
+  - `{"etag": "a\nb"}`
+  - `{"last_modified": "Mon\r, 02 Nov"}`
+  - `{"etag": "caf\u00e9"}`
+- The first three failed with
+  `requests.exceptions.InvalidHeader: Invalid leading whitespace, reserved character(s), or return character(s) in header value`.
+  The Latin-1 one already went through, because http.client encodes it. It is kept as a guard.
+- Fix: `_usable_validator` sends a cached ETag or Last-Modified only when it is visible ASCII,
+  with no leading space and no CR/LF (`[\x21-\x7e][\x20-\x7e]*`). Otherwise the header is
+  omitted and the GET is unconditional. The full response then replaces the cache metadata,
+  which each case asserts.
+- Valid validators still drive conditional 304s: `tests/test_ingest.py::test_conditional_download_and_304`
+  passes unchanged.
 
 ## Outcome (user)
 
