@@ -182,6 +182,21 @@ in these two snapshots from the remaining C1 path.
   (`LongTermDebt` 100 = 5 + 95, paper separate) reads $101M.
 - Main ada4741 (#58) is merged in. The pinned hash moved again.
 
+### Re-check 2, NXPI (Codex on LINE)
+
+- **Fixed.** Reproduced first with `test_r2_nxpi_unproved_scope_never_adds_a_separate_short_term_line`.
+  The NXPI case from 0001413447-26-000059: `DebtAndCapitalLeaseObligations` $10.978B = current
+  $0.999B + noncurrent $9.979B, plus `CommercialPaper` $2B, which is programme capacity (Note 9:
+  none outstanding). It read $12.978B.
+- Fix: under `debt_scope_unproved` (now computed in `debt_sums`), debt is the larger of the
+  reported total and current + noncurrent, and no separate short-term line is added on top. Such
+  a line may already be inside the total, or not be debt at all. That keeps the figure a true
+  lower bound. NXPI reads $10.978B.
+- Unaffected: your $101M relabelled case still reads $101M; UPBD $911.25M and SMID $3.953M are
+  unchanged. Established-tag paths (WMT, AR, the $101M combined total) still use the closer-split
+  rule and add actual paper.
+- Main f537c3d (#58, #60) is merged in. The pinned hash moved again.
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._

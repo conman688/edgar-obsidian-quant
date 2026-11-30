@@ -184,3 +184,18 @@ def test_r2_a_long_term_total_equal_to_the_split_without_paper_still_adds_it(con
     tags[(GAAP, "CommercialPaper", "USD")] = [inst("2024-06-30", 1_000_000)]
     add_company(con, CIK, "ACME", tags)
     assert val_row(con)["debt"] == 101_000_000
+
+
+def test_r2_nxpi_unproved_scope_never_adds_a_separate_short_term_line(con):
+    """NXPI 0001413447-26-000059 (2026-09-27): DebtAndCapitalLeaseObligations $10.978B = current
+    $0.999B + noncurrent $9.979B; CommercialPaper $2B is programme capacity (Note 9: none outstanding).
+    An unproved-scope read is a lower bound only if no separate line is added on top: $10.978B,
+    not $12.978B."""
+    tags = debt_free()
+    tags[(GAAP, "DebtAndCapitalLeaseObligations", "USD")] = [inst("2024-06-30", 10_978_000_000)]
+    tags[(GAAP, "LongTermDebtCurrent", "USD")] = [inst("2024-06-30", 999_000_000)]
+    tags[(GAAP, "LongTermDebtNoncurrent", "USD")] = [inst("2024-06-30", 9_979_000_000)]
+    tags[(GAAP, "CommercialPaper", "USD")] = [inst("2024-06-30", 2_000_000_000)]
+    add_company(con, CIK, "NXPI", tags)
+    r = val_row(con)
+    assert r["debt"] == 10_978_000_000 and "debt_scope_unproved" in r["issues"]
