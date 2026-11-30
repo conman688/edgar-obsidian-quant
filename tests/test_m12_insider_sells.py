@@ -249,14 +249,15 @@ def test_company_note_lists_sells_and_a_second_sync_writes_nothing(con, tmp_path
 def test_backtest_metrics_sql_is_unchanged_so_its_snapshot_cache_survives():
     # sha256 of metrics_sql(90, policy): the snapshot fingerprint hashes this SQL. Last moved on
     # purpose by the exact insider buy sum (cluster_buys_sql), one share-trend row per period_end
-    # (share_trend_sql), the TTM bridge tiebreak (HOFT) and finite lots only (_open_market_trade):
+    # (share_trend_sql), the TTM bridge tiebreak (HOFT), finite lots only (_open_market_trade) and
+    # the share and EV sanity issues (shortlist fix 2):
     # every cached snapshot recomputes once.
     import hashlib
     from src.screen import metrics_sql
     assert hashlib.sha256(metrics_sql(90, "as_last_known").encode()).hexdigest() == \
-        "1c61a106e3e2c070970e986b036c1eda06b36ad30e4c0e5a7b0771a821760901"
+        "85b66aa07be690129ba526aac4c264a3e1e99be24e82967bda3b413b0d9589fc"
     assert hashlib.sha256(metrics_sql(90, "as_first_reported").encode()).hexdigest() == \
-        "ba408b7535190e226bbb1263d565d6067c6a0772af41642becb200d0b5723629"
+        "f27e1a00c4d5a97071595256c1ba675739afd1197f99eb282db90532d3804ebe"
 
 
 def test_backtest_snapshot_cache_from_before_a1_is_reused(con, tmp_path):
