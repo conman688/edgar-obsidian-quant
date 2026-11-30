@@ -5,7 +5,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `fix/shortlist-security`  PR: PR_URL
+- Branch: `fix/shortlist-security`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/63
 - Diff: `git diff 588b9f4..HEAD`
 - Tests: `uv run pytest` -> 805 passed
 - Approval: Conor, 2026-11-29 (fixes 1-6). This is fix 6, part b, kept inside fix 6 as you asked
