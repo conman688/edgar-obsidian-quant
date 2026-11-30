@@ -27,7 +27,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from src.db.pit import Policy
-from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, LATE_FILING_DAYS, UNTRUSTED_SHARE_ISSUES,
+from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, LATE_FILING_DAYS, STALE_DAYS, UNTRUSTED_SHARE_ISSUES,
                              cluster_buys_sql, events_8k_sql, form144_coverage_sql, form144_sql,
                              going_concern_coverage_sql, going_concern_sql, insider_flow_sql,
                              institutional_sql, last_results_8k_sql, late_filings_coverage_sql,
@@ -71,6 +71,29 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known")
     """
 
 
+# Shortlist fix 3 (per-gate trust): the issues that make each filter's own input suspect. A filter
+# that fails on a suspect input is not a verified failure: the row is quarantined and the filter is
+# listed in suspect_failed_filters. A failure on a clean input stays a fail. penny_price is a rule,
+# not doubt about the data, so it suspects nothing. The insider filter has no data issue yet.
+_PRICE_ISSUES = ("stale_price", "price_break", "ticker_change", "held_source_action")
+_MCAP_ISSUES = _PRICE_ISSUES + ("missing_shares", "stale_shares", "share_jump", "foreign_filer",
+                                "implausible_shares", "one_class_shares")
+_BALANCE_ISSUES = ("missing_cash", "stale_cash", "missing_debt", "stale_debt", "debt_sources_disagree",
+                   "stale_balance_sheet")
+GATE_ISSUES = {
+    "drawdown": _PRICE_ISSUES,
+    "fcf": ("missing_fcf", "fcf_period_mismatch", "mixed_fcf_tags", "capex_scope_unclear"),
+    # EBIT <= 0 fails EV/EBIT for any EV: price, share and balance issues suspect it only when EBIT > 0.
+    "ev_ebit": ("missing_ebit", "mixed_ebit_tags"),
+    "debt": _MCAP_ISSUES + _BALANCE_ISSUES,
+    "insider": (),
+}
+_EV_ISSUES = _MCAP_ISSUES + _BALANCE_ISSUES + ("nonpositive_ev",)   # suspect EV/EBIT only when EBIT > 0
+# stale_financials is one issue for the older of EBIT and CFO; each gate reads its own period
+# instead, so a stale CFO never discredits a fresh EBIT failure, nor the reverse (review C1).
+_STALE_OWN = {"ev_ebit": "ebit_period_end", "fcf": "cfo_period_end"}
+
+
 def rank_sql(filters: Filters, source: str) -> str:
     """Filters, status and rank over metrics rows in `source` (a table or subquery).
     Works on many as_of dates at once: ranks are per date."""
@@ -79,6 +102,18 @@ def rank_sql(filters: Filters, source: str) -> str:
     def on(cond: str, enabled: bool) -> str:
         return cond if enabled else "TRUE"
 
+    def suspect(gate: str) -> str:
+        issues = GATE_ISSUES[gate]
+        own = f"list_has_any(issues, {list(issues)})" if issues else "FALSE"
+        if gate in _STALE_OWN:
+            own = f"({own} OR coalesce(datediff('day', {_STALE_OWN[gate]}, as_of) > {STALE_DAYS}, FALSE))"
+        if gate == "ev_ebit":
+            return f"({own} OR (ebit_ttm > 0 AND list_has_any(issues, {list(_EV_ISSUES)})))"
+        return own
+
+    gates = ("drawdown", "fcf", "ev_ebit", "debt", "insider")
+    trusted_fails = ", ".join(f"CASE WHEN NOT pass_{g} AND NOT {suspect(g)} THEN '{g}' END" for g in gates)
+    suspect_fails = ", ".join(f"CASE WHEN NOT pass_{g} AND {suspect(g)} THEN '{g}' END" for g in gates)
     return f"""
     WITH j AS (
         SELECT *,
@@ -93,9 +128,8 @@ def rank_sql(filters: Filters, source: str) -> str:
     ),
     s AS (
         SELECT *,
-               list_filter([CASE WHEN NOT pass_drawdown THEN 'drawdown' END, CASE WHEN NOT pass_fcf THEN 'fcf' END,
-                            CASE WHEN NOT pass_ev_ebit THEN 'ev_ebit' END, CASE WHEN NOT pass_debt THEN 'debt' END,
-                            CASE WHEN NOT pass_insider THEN 'insider' END], lambda x: x IS NOT NULL) AS failed_filters,
+               list_filter([{trusted_fails}], lambda x: x IS NOT NULL) AS failed_filters,
+               list_filter([{suspect_fails}], lambda x: x IS NOT NULL) AS suspect_failed_filters,
                list_filter([CASE WHEN multi_class_risk THEN 'multi_class_risk' END,
                             CASE WHEN ebit_tag <> 'OperatingIncomeLoss' THEN 'ebit_is_pretax' END],
                            lambda x: x IS NOT NULL) AS flags
