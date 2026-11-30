@@ -4,11 +4,22 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import threading
 import time
 from pathlib import Path
 
 import requests
+
+# Whole-file attempts in download(). A break mid-body restarts the file from byte 0.
+DOWNLOAD_ATTEMPTS = 3
+# Failures while reading a streamed body: urllib3 read timeouts surface as ConnectionError,
+# a peer hanging up mid-file as ChunkedEncodingError.
+_BODY_ERRORS = (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError)
+
+
+class TruncatedDownload(IOError):
+    """The body ended before its Content-Length."""
 
 
 class SecClient:
@@ -24,6 +35,7 @@ class SecClient:
         self._next = 0.0
         self.throttled = 0          # 403/429/503 responses, for the health report
         self.dropped = 0            # connections SEC closed or that timed out, also retried
+        self.timeout = 60           # seconds, for the connect and for each read
 
     def _send(self, url: str, headers: dict | None = None, stream: bool = False,
               retries: int = 5) -> requests.Response:
@@ -34,9 +46,10 @@ class SecClient:
                     time.sleep(wait)
                 self._next = max(self._next, time.monotonic()) + self._interval
             try:
-                r = self._session.get(url, headers=headers, stream=stream, timeout=60)
-            except (requests.ConnectionError, requests.Timeout):
+                r = self._session.get(url, headers=headers, stream=stream, timeout=self.timeout)
+            except _BODY_ERRORS:
                 # One dropped connection killed the first live weekly run (RemoteDisconnected).
+                # Without stream=True the body is read here too, so a mid-body hangup lands here.
                 self.dropped += 1
                 if attempt == retries - 1:
                     raise
@@ -64,34 +77,65 @@ class SecClient:
         `force` skips the conditional headers, for when the local copy is gone.
         """
         meta_path = dest.with_name(dest.name + ".meta.json")
-        old = {} if force else json.loads(meta_path.read_text()) if meta_path.exists() else {}
+        old = {} if force else _cached_meta(meta_path)
         headers = {}
-        if old.get("etag"):
+        if _usable_validator(old.get("etag")):
             headers["If-None-Match"] = old["etag"]
-        if old.get("last_modified"):
+        if _usable_validator(old.get("last_modified")):
             headers["If-Modified-Since"] = old["last_modified"]
-        r = self._send(url, headers=headers, stream=True)
-        if r.status_code == 304:
-            r.close()
-            return {**old, "changed": False, "path": None}
-
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(dest.name + ".part")
-        sha, n = hashlib.sha256(), 0
-        with r, open(tmp, "wb") as f:
-            for chunk in r.iter_content(chunk_size=1 << 20):
-                f.write(chunk)
-                sha.update(chunk)
-                n += len(chunk)
-        expected = r.headers.get("Content-Length")
-        if expected and not r.headers.get("Content-Encoding") and int(expected) != n:
-            tmp.unlink(missing_ok=True)
-            raise IOError(f"truncated download {url}: {n} of {expected} bytes")
+        for attempt in range(DOWNLOAD_ATTEMPTS):
+            r = self._send(url, headers=headers, stream=True)
+            if r.status_code == 304:
+                r.close()
+                return {**old, "changed": False, "path": None}
+            sha, n = hashlib.sha256(), 0
+            try:
+                with r, open(tmp, "wb") as f:
+                    for chunk in r.iter_content(chunk_size=1 << 20):
+                        f.write(chunk)
+                        sha.update(chunk)
+                        n += len(chunk)
+                expected = r.headers.get("Content-Length")
+                if expected and not r.headers.get("Content-Encoding") and int(expected) != n:
+                    raise TruncatedDownload(f"truncated download {url}: {n} of {expected} bytes")
+                break
+            except (*_BODY_ERRORS, TruncatedDownload):
+                # A stalled or broken body (the 2026-11-29 FSN ReadTimeout) is fetched again.
+                tmp.unlink(missing_ok=True)
+                self.dropped += 1
+                if attempt == DOWNLOAD_ATTEMPTS - 1:
+                    raise
+                time.sleep(min(60, 2 ** attempt * 5))
         os.replace(tmp, dest)
         meta = {"url": url, "etag": r.headers.get("ETag"), "last_modified": r.headers.get("Last-Modified"),
                 "sha256": sha.hexdigest(), "bytes": n}
         meta_path.write_text(json.dumps(meta, indent=2))
         return {**meta, "changed": True, "path": str(dest)}
+
+
+def _cached_meta(meta_path: Path) -> dict:
+    """The last download's metadata, or {} when it is missing or unusable (review M12-B9 C3).
+
+    It is only a hint for the conditional GET: without it the file is fetched in full and the
+    response writes fresh metadata, so a damaged sidecar cannot stop a scheduled run.
+    """
+    try:
+        meta = json.loads(meta_path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return meta if isinstance(meta, dict) else {}
+
+
+# An ETag or HTTP-date as SEC sends them: visible ASCII and spaces, no leading space, no CR/LF.
+_VALIDATOR = re.compile(r"[\x21-\x7e][\x20-\x7e]*")
+
+
+def _usable_validator(v) -> bool:
+    """A cached ETag/Last-Modified that is safe to send back (re-check C2): requests raises
+    InvalidHeader on leading whitespace or CR/LF before any request goes out."""
+    return isinstance(v, str) and _VALIDATOR.fullmatch(v) is not None
 
 
 def sha256_file(path: Path) -> str:

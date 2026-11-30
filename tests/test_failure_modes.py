@@ -84,6 +84,29 @@ def test_ttm_ytd_bridge_june_fiscal_year(con):
     assert v[1] == 400.0 and v[3] == "fy"
 
 
+@pytest.mark.parametrize("restated_first", [True, False])
+def test_ttm_bridge_tie_follows_policy_not_row_order(con, restated_first):
+    # HOFT (CIK 1077688): the 2026 10-Q restates prior-year H1 as continuing operations and
+    # dates it from Feb 2, the 2025 10-Q dated it from Feb 3. Both end Aug 3 and both match
+    # the bridge window, so `period_end DESC` alone left the pick (value and same_tag) to
+    # row order. The policy must pick the filing, as it does in _resolve_sql.
+    co = ("us-gaap", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations", "USD")
+    plain = ("us-gaap", "NetCashProvidedByUsedInOperatingActivities", "USD")
+    restated = fact("2025-02-02", "2025-08-03", 20924.0, "2026-09-11", "q26", "10-Q", fp="Q2")
+    original = fact("2025-02-03", "2025-08-03", 18107.0, "2025-09-12", "q25", "10-Q", fp="Q2")
+    fy_and_ytd = [fact("2025-02-03", "2026-02-01", 18302.0, "2026-04-17", "k26"),
+                  fact("2026-02-01", "2026-08-02", 24037.0, "2026-09-11", "q26", "10-Q", fp="Q2")]
+    docs = [doc({co: fy_and_ytd + [restated]}), doc({plain: [original]})]
+    load_docs(con, docs if restated_first else docs[::-1])
+    for threads in (1, 4):
+        con.execute(f"SET threads = {threads}")
+        for policy, value, same_tag, prior in [("as_last_known", 21415.0, True, "q26"),
+                                               ("as_first_reported", 24232.0, False, "q25")]:
+            sql = f"SELECT value, same_tag, accns FROM ({ttm_flow_sql(policy)})"
+            got = con.sql(sql, params={"as_of": date(2026, 11, 20), "concept": "cfo"}).fetchall()
+            assert got == [(value, same_tag, ["k26", "q26", prior])], (policy, threads)
+
+
 def test_reverse_split_not_a_buyback(con):
     tag = ("us-gaap", "WeightedAverageNumberOfDilutedSharesOutstanding", "shares")
     rows = [fact(f"{y}-01-01", f"{y}-12-31", v, f"{y+1}-02-15", f"a{y}")
@@ -98,6 +121,28 @@ def test_reverse_split_not_a_buyback(con):
     con.execute("DELETE FROM splits")
     row = dict(zip(cols, share_count_trend(con, date(2024, 6, 1)).fetchall()[0]))
     assert row["quarantine"] is True                           # missing split gets caught
+
+
+@pytest.mark.parametrize("amended_first", [True, False])
+def test_share_trend_tie_is_one_year_picked_by_policy(con, amended_first):
+    # 82 annual diluted-share periods on the 2026-11-21 database are reported twice with a
+    # period_start a day apart (52/53-week years, restatements; CIK 49754 2023: 15,200,000
+    # from Jan 2, 15,242,000 from Jan 1). Ranked on period_end alone, the twin took rank 2:
+    # "a year ago" was the same year, and which twin was "now" depended on row order.
+    tag = ("us-gaap", "WeightedAverageNumberOfDilutedSharesOutstanding", "shares")
+    years = [fact(f"{y}-01-01", f"{y}-12-31", 1_000_000, f"{y+1}-02-15", f"a{y}") for y in (2021, 2022, 2023)]
+    original = fact("2024-01-01", "2024-12-31", 1_100_000, "2025-02-15", "a2024")
+    amended = fact("2023-12-31", "2024-12-31", 1_200_000, "2025-04-01", "a2024b", form="10-K/A")
+    docs = [doc({tag: years + [original]}), doc({tag: [amended]})]
+    load_docs(con, docs[::-1] if amended_first else docs)
+    for threads in (1, 4):
+        con.execute(f"SET threads = {threads}")
+        for policy, now in [("as_last_known", 1_200_000), ("as_first_reported", 1_100_000)]:
+            rel = share_count_trend(con, date(2025, 6, 1), policy)
+            rows = [dict(zip(rel.columns, r)) for r in rel.fetchall()]
+            assert [(r["sh_now"], r["end_1y"], r["sh_1y"], r["end_3y"]) for r in rows] == \
+                [(now, date(2023, 12, 31), 1_000_000, date(2021, 12, 31))], (policy, threads)
+            assert rows[0]["cagr_1y"] == pytest.approx(now / 1_000_000 - 1, abs=0.002)
 
 
 def form4_xml(owner_cik, name, title, txns, doc_flag=None, footnote=""):

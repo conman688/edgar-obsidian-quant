@@ -15,20 +15,24 @@
 from __future__ import annotations
 
 import argparse
+import email.utils
 import functools
+import json
 import shutil
 import sys
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
 from src import backtest, config, ops
 from src.db.pit import concept_sql
 from src.db.schema import connect
-from src.ingestion import companyfacts, form4_sources, prices, reference
+from src.ingestion import (companyfacts, events_8k, factors, form4_sources, form13f, form144, form_index,
+                           going_concern, macro, prices, reference, sched13, short_interest)
 from src.ingestion.sec import SecClient, sha256_file
 from src.ingestion.filing_text import fetch_sections
+from src.ingestion.related_party import fetch_related_party
 from src.journal import REVIEW_DAYS
 from src.obsidian.sync import sync_vault, vault_ciks, write_journal
 from src.obsidian.writer import upsert_note
@@ -104,7 +108,18 @@ def ingest_companies(con, args) -> None:
         return
     n = reference.load_companies_zip(con, path, sha)
     print(f"companies: {n:,} profiles loaded" if n else "companies: this version is already loaded")
+    n = events_8k.load_8k_zip(con, path, sha)
+    print(f"8-K: {n:,} new filings stored" if n else "8-K: no new filings in this version")
+    n = events_8k.load_nt_zip(con, path, sha, _published(path, sha))
+    print(f"NT 10-K/10-Q: {n:,} new notices stored" if n else "NT 10-K/10-Q: no new notices in this version")
     _finish(path, delete, args.keep_raw)
+
+
+def _published(path: Path, sha: str) -> datetime | None:
+    """SEC's Last-Modified for exactly these bytes, from the download's `.meta.json` beside the zip
+    or the standard one (review M12-B9 C2, re-check C3)."""
+    return events_8k.provenance((path.with_name(path.name + ".meta.json"),
+                                 config.RAW_DIR / "submissions.zip.meta.json"), sha)
 
 
 def ingest_tickers(con, args) -> None:
@@ -119,9 +134,20 @@ def ingest_prices(con, args) -> None:
         print(f"  {s.priced + s.no_data + s.errors:,}/{s.companies:,} companies, "
               f"{s.price_rows:,} rows", flush=True)
 
-    s = prices.load(con, exchanges, args.ticker, progress=progress)
+    # Strict (the publishing daily): a provider outage ends the step after a few failed batches
+    # instead of backing off through every batch while the run holds the lock.
+    s = prices.load(con, exchanges, args.ticker, progress=progress,
+                    stop_after_failed_batches=prices.OUTAGE_BATCHES if args.strict else None)
     print(f"prices: {s.priced:,} of {s.companies:,} companies priced, {s.price_rows:,} rows, "
-          f"{s.splits:,} splits, {s.no_data:,} with no data, {s.errors:,} errors in {s.seconds:,.0f}s")
+          f"{s.splits:,} splits, {s.no_data:,} with no data, {s.errors:,} errors"
+          + (f", {s.not_attempted:,} not attempted after {prices.OUTAGE_BATCHES} failed batches in a row"
+             if s.not_attempted else "") + f" in {s.seconds:,.0f}s")
+    if (s.errors or s.not_attempted) and args.strict:
+        # Failed companies keep their stored closes (price_status 'error'), skipped ones their
+        # status too; all are retried next run. Failing the step stops the daily before it
+        # publishes a mix of old and new closes.
+        sys.exit(f"{s.errors:,} companies failed their price refresh, {s.not_attempted:,} not attempted "
+                 "(retried next run)")
 
 
 def ingest_form4(con, args) -> None:
@@ -151,14 +177,94 @@ def ingest_form4(con, args) -> None:
     s = form4_sources.fetch_filings(con, client.get, args.xml_limit, progress=progress)
     print(f"form4 xml: {s.done:,} filings loaded, {s.skipped:,} without XML, {s.failed:,} failed, "
           f"{s.rows:,} rows in {s.seconds:,.0f}s")
+    if s.failed and args.strict:
+        # The failed rows are committed in the ledger and retried next run; failing the step
+        # stops the daily before it publishes a dashboard missing them.
+        sys.exit(f"{s.failed:,} Form 4 filings failed (retried next run)")
+
+
+def ingest_short_interest(con, args) -> None:
+    """FINRA short interest (M12-A3). A FINRA failure warns and is retried next run: it never
+    stops the weekly refresh, and the strict daily does not run this step."""
+    s = short_interest.load(con, short_interest.FinraClient())
+    print(f"short interest: {s.files:,} files, {s.rows:,} rows"
+          + (f"; {s.failed:,} failed (retried next run): {s.errors[0]}" if s.failed else ""))
+
+
+def ingest_macro(con, args) -> None:
+    """FRED/ALFRED series and Cboe volatility indexes (M12-A4). A failure, a missing FRED key
+    included, warns and is retried next run: it never stops the weekly refresh, and the strict
+    daily does not run it."""
+    try:
+        s = macro.load_fred(con, macro.FredClient())
+        print(f"macro: FRED {s.rows:,} rows" + (f"; {', '.join(s.failed)} failed (retried next run): {s.errors[0]}"
+                                                if s.failed else ""))
+    except macro.FredError as e:
+        print(f"macro: FRED failed (retried next run): {e}")
+    c = macro.load_cboe(con, macro.CboeClient())
+    print(f"macro: Cboe {c.rows:,} rows" + (f"; {', '.join(c.failed)} failed (retried next run): {c.errors[0]}"
+                                            if c.failed else ""))
+
+
+def ingest_13f(con, args) -> None:
+    """13F holdings per quarter (M12-B6): fails-to-deliver files for the CUSIP map, then each
+    data-set zip not loaded yet. Manual: not part of `ingest all` or any schedule."""
+    s = form13f.load(con, form13f.Form13fClient(), config.DATA_DIR / "13f")
+    print(f"13f: {s.ftd_files:,} FTD files, {s.windows:,} windows, {s.cusip_rows:,} CUSIP-symbol pairs"
+          + (f"; {s.failed:,} failed (retried next run): {s.errors[0]}" if s.failed else ""))
+
+
+def _ingest_indexed(con, args, mod, label: str, first: str) -> None:
+    """Index each quarter from --since (default `first`) not read yet, plus the recent ones (they
+    still grow), then fetch every listed filing naming a priced company (form_index)."""
+    today = date.today()
+    current = form4_sources.quarter_of(today)
+    recent = set(form4_sources.quarters(form4_sources.quarter_of(today - timedelta(days=95)), current))
+    have = mod.indexed_quarters(con)
+    client = _client()
+    for q in form4_sources.quarters(args.since or first, args.until or current):
+        if q in have and q not in recent:
+            continue
+        text = client.get(form_index.INDEX_URL.format(year=q[:4], n=q[-1])).decode("latin-1")
+        print(f"{label} {q}: index, {mod.load_index(con, q, text):,} lines")
+
+    def progress(s: form_index.FetchStats) -> None:
+        print(f"  {s.done + s.skipped + s.failed:,}/{s.pending:,} filings", flush=True)
+
+    s = mod.fetch_filings(con, client.get, args.limit, progress=progress)
+    print(f"{label}: {s.done:,} filings loaded, {s.skipped:,} skipped, {s.failed:,} failed in {s.seconds:,.0f}s")
+
+
+def ingest_13dg(con, args) -> None:
+    """Schedule 13D/13G stakes (M12-B7). Manual: not part of `ingest all` or any schedule."""
+    _ingest_indexed(con, args, sched13, "13dg", "2001q1")
+
+
+def ingest_144(con, args) -> None:
+    """Form 144 notices (M12-B8), XML era from 2023q2. Manual: not part of `ingest all` or any
+    schedule."""
+    _ingest_indexed(con, args, form144, "144", form144.FIRST_QUARTER)
+
+
+def ingest_fsn(con, args) -> None:
+    """Going-concern doubt in 10-Ks (M12 item 10) from SEC's Financial Statement and Notes zips:
+    each zip not loaded yet, and the newest two again. The first run reads about 28 GB (half an
+    hour); later runs one new monthly zip. Manual: not part of `ingest all` or any schedule."""
+    s = going_concern.ingest(con, _client(), config.RAW_DIR / "fsn", limit=args.limit, keep_raw=args.keep_raw)
+    print(f"fsn: {s.loaded:,} zips loaded, {s.skipped:,} already loaded, {s.tenk:,} new 10-Ks")
+
+
+INGEST_JOBS = {"tickers": [ingest_tickers], "companies": [ingest_companies], "facts": [ingest_facts],
+               "prices": [ingest_prices], "form4": [ingest_form4], "short-interest": [ingest_short_interest],
+               "macro": [ingest_macro], "13f": [ingest_13f], "13dg": [ingest_13dg], "144": [ingest_144], "fsn": [ingest_fsn],
+               "all": [ingest_tickers, ingest_companies, ingest_facts, ingest_prices, ingest_form4,
+                       ingest_short_interest, ingest_macro]}
 
 
 def cmd_ingest(args, con=None) -> None:
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
     con = _db(con)
-    jobs = {"tickers": [ingest_tickers], "companies": [ingest_companies], "facts": [ingest_facts],
-            "prices": [ingest_prices], "form4": [ingest_form4],
-            "all": [ingest_tickers, ingest_companies, ingest_facts, ingest_prices, ingest_form4]}[args.what]
+    jobs = INGEST_JOBS[args.what]
     if args.zip and args.what == "all":
         sys.exit("--zip works with a single source, not 'all'")
     for job in jobs:
@@ -281,12 +387,25 @@ def cmd_backtest(args, con=None) -> None:
         if computed:
             print(f"  {policy} {d}: snapshot ({time.perf_counter() - t0:,.0f}s)", flush=True)
 
+    snap = Path(args.factors) if args.factors else factors.latest(config.DATA_DIR / "factors")
+    snap = factors.load(snap) if snap else None
+    print(f"factor snapshot: {snap.path if snap else 'none (run fetch-factors for the attribution section)'}")
     md, _ = backtest.run(con, args.start, args.end, Path(args.cache), args.cost_bps,
-                         leak_check=not args.no_leak_check, progress=progress)
+                         leak_check=not args.no_leak_check, progress=progress, factors=snap)
     path, note = backtest.write_report(md, date.today(), Path(args.reports), config.VAULT_DIR)
     print(md)
     print(f"wrote {path}" + (f" and {note}" if note else " (EOQ_VAULT_DIR not set: no vault note)"))
     print(f"total {time.perf_counter() - t0:,.0f}s")
+
+
+def cmd_fetch_factors(args, con=None) -> None:
+    """Factor returns for the backtest's attribution section (M12-A5). Touches no database."""
+    root, today = Path(args.dir), date.today()
+    kept = (root / today.isoformat() / "manifest.json").exists()
+    snap = factors.load(factors.fetch(factors.FactorClient(), root, today))
+    print(f"factors: snapshot {snap.path}" + (" (kept: already fetched today)" if kept else ""))
+    for name, f in snap.files.items():
+        print(f"  {name}: {f['months']:,} months, {f['first_month']} to {f['newest_month']}, sha256 {f['sha256'][:12]}")
 
 
 def cmd_fetch_text(args, con=None) -> None:
@@ -297,6 +416,10 @@ def cmd_fetch_text(args, con=None) -> None:
     got = fetch_sections(con, _client(), ciks, args.as_of)
     print(f"10-K risk factors for {len(ciks)} companies as of {args.as_of}: "
           f"{got['ok']} found, {got['not_found']} not found, in {time.perf_counter() - t0:.0f}s")
+    t0 = time.perf_counter()
+    rp = fetch_related_party(con, _client(), ciks, args.as_of)
+    print(f"10-K related-party notes: {rp['ok']} found, {rp['not_found']} not tagged, {rp['ambiguous']} ambiguous, "
+          f"{rp['error']} could not be read (retried next run), in {time.perf_counter() - t0:.0f}s")
 
 
 def cmd_sync_vault(args, con=None) -> None:
@@ -327,8 +450,13 @@ def cmd_journal(args, con=None) -> None:
     print(f"wrote {path}; review due {args.as_of + timedelta(days=args.review_days)}")
 
 
+# Weekly (Saturday) is the full refresh: tickers, companies, facts, prices, Form 4, the screen
+# Parquet and 10-K text. Daily (weekdays) imports Form 4 and the day's closes, then syncs the
+# vault, which recomputes the screen on them and the stored fundamentals. A failed step leaves
+# the rest not run, and --strict fails an import if any filing or company failed, so the daily
+# publishes only after both imports are complete.
 RUN_STEPS = {"weekly": [["ingest", "all"], ["screen"], ["fetch-text"], ["sync-vault"]],
-             "daily": [["ingest", "form4"]]}
+             "daily": [["ingest", "form4", "--strict"], ["ingest", "prices", "--strict"], ["sync-vault"]]}
 
 
 def cmd_run(args) -> None:
@@ -343,7 +471,14 @@ def cmd_run(args) -> None:
                 print(f"backup {b['status']}: {b['message']}", flush=True)
             con = connect(str(config.DB_PATH))
             parser = build_parser()
-            steps = [(" ".join(a), functools.partial(_step, parser, a, con)) for a in RUN_STEPS[args.job]]
+            argvs = RUN_STEPS[args.job]
+            if args.job == "daily" and config.VAULT_DIR is None:
+                # Nothing to publish: the daily as it was before it published, the Form 4 import
+                # alone (no price fetch, no --strict), which warns on failed filings and retries
+                # them next run.
+                argvs = [[x for x in a if x != "--strict"] for a in argvs
+                         if a != ["sync-vault"] and a[:2] != ["ingest", "prices"]]
+            steps = [(" ".join(a), functools.partial(_step, parser, a, con)) for a in argvs]
             r = ops.run_steps(con, args.job, steps, today, backup=b,
                               throttled=lambda: _client().throttled if _client.cache_info().currsize else 0,
                               dropped=lambda: _client().dropped if _client.cache_info().currsize else 0)
@@ -399,14 +534,19 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     ing = sub.add_parser("ingest", help="download and load SEC data")
-    ing.add_argument("what", choices=["tickers", "companies", "facts", "prices", "form4", "all"])
+    ing.add_argument("what", choices=["tickers", "companies", "facts", "prices", "form4", "short-interest", "macro", "13f", "13dg", "144", "fsn", "all"])
     ing.add_argument("--zip", help="use an already-downloaded zip instead of fetching")
     ing.add_argument("--cik", type=int, action="append", help="load only these CIKs (repeatable)")
     ing.add_argument("--keep-raw", action="store_true", help="keep downloaded zips after loading")
     ing.add_argument("--ticker", action="append", help="prices: only these tickers (repeatable)")
     ing.add_argument("--include-otc", action="store_true", help="prices: also OTC-traded companies")
-    ing.add_argument("--since", help="form4: first quarter to load, e.g. 2024q4 (default: 2 years back)")
+    ing.add_argument("--since", help="form4: first quarter to load, e.g. 2024q4 (default: 2 years back); "
+                                     "13dg: first quarter to index (default 2001q1); 144: (default 2023q2)")
+    ing.add_argument("--until", help="13dg, 144: last quarter to index (default: the current one)")
+    ing.add_argument("--limit", type=int, help="13dg, 144: fetch at most this many filings; fsn: load at most this many zips")
     ing.add_argument("--xml-limit", type=int, help="form4: fetch at most this many filings as XML")
+    ing.add_argument("--strict", action="store_true",
+                     help="form4, prices: exit 1 if any filing or company failed (retried next run)")
     ing.set_defaults(func=cmd_ingest)
 
     f = sub.add_parser("facts", help="show point-in-time facts for one company")
@@ -437,9 +577,16 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--cache", default=str(config.DATA_DIR / "backtest"), help="snapshot cache folder")
     b.add_argument("--reports", default="reports")
     b.add_argument("--no-leak-check", action="store_true", help="skip the look-ahead control run")
+    b.add_argument("--factors", help="factor snapshot folder (default: the newest under data/factors)")
     b.set_defaults(func=cmd_backtest)
 
-    ft = sub.add_parser("fetch-text", help="fetch Item 1A of the latest two 10-Ks of the vault's companies")
+    ff = sub.add_parser("fetch-factors", help="download French, q5 and AQR factor returns as a dated snapshot "
+                                              "for the backtest's attribution (no database)")
+    ff.add_argument("--dir", default=str(config.DATA_DIR / "factors"), help="snapshot root folder")
+    ff.set_defaults(func=cmd_fetch_factors)
+
+    ft = sub.add_parser("fetch-text", help="fetch Item 1A and the related-party note of the latest two 10-Ks "
+                                           "of the vault's companies")
     ft.add_argument("--as-of", type=date.fromisoformat, default=date.today())
     ft.add_argument("--vault", help="vault folder (default: EOQ_VAULT_DIR); its companies are included")
     ft.add_argument("--cik", type=int, action="append", help="only these CIKs (repeatable)")

@@ -47,18 +47,26 @@ uv run python -m src.cli screen --as-of 2026-11-02            # default filters
 uv run python -m src.cli screen --min-drawdown 0.3 --max-ev-ebit 10 --trace
 ```
 
-Ranks priced, non-financial companies on four filters: trailing FCF > 0, EV/EBIT < 6, net
+Ranks priced, non-financial companies on four filters: trailing FCF > 0 (operating cash flow less
+capex and capitalized software), EV/EBIT < 6, net
 debt <= 25% of market cap, and a cluster buy by insiders known within 90 days. A drawdown rule
 (`--min-drawdown 0.5`: at least 50% below the 52-week high) is available but off by default;
 the backtest found it worked only after 2020. Every input is point-in-time. Each company gets a status:
 
 - `shortlist`: passes every filter on clean data. Ranked by EV/EBIT, cheapest first.
 - `quarantine`: no filter fails, but an input is missing or suspect (`issues`). Never ranked.
-- `fail`: some filter fails (`failed_filters` says which).
+- `fail`: some filter fails on inputs with no issue (`failed_filters` says which). A filter that
+  fails only on a suspect input of its own (a stale share count under the debt filter, a mixed
+  capex bridge under FCF) is not a verified failure: it is listed in `suspect_failed_filters`, and
+  without another verified failure the row is quarantined. EBIT at or below zero fails EV/EBIT
+  whatever the market value, so only EBIT's own issues make that failure suspect.
 
 Issues: `missing_*` / `stale_*` (shares, cash, debt, balance sheet, financials older than
 200 days or older than the newest balance-sheet item), `fcf_period_mismatch` (cash flow and
-capex from different periods), `mixed_ebit_tags` / `mixed_fcf_tags` (a TTM bridge mixing
+capex, or capitalized software reported in the last year, from different periods: FCF is then
+unknown, never priced from the older leg), `capex_scope_unclear` (`PaymentsToAcquireAssetsInvestingActivities`
+reported in the last year, other than equal to the capex line for the same period: some filers tag software or acquisitions
+with it, so it is never capex, but the FCF scope is unknown), `mixed_ebit_tags` / `mixed_fcf_tags` (a TTM bridge mixing
 ladder tags), `debt_sources_disagree` (total and current + noncurrent differ by over 10%;
 the larger is used), `stale_debt` also when a debt line over 5% of debt, reported in the
 last 400 days, is missing from the newest balance sheet, `share_jump` (>40% share change in a
@@ -89,6 +97,18 @@ Monthly snapshots are cached in `data/backtest/` with a fingerprint of the data 
 rerun recomputes only what changed. The report goes to `reports/backtest-<date>.md` and to the
 vault's `Reports/` folder.
 
+Factor attribution (M12):
+
+```bash
+uv run python -m src.cli fetch-factors        # French, q5 and AQR files to data/factors/<today>/
+```
+
+The report then regresses each variant's monthly strategy (after costs) on CAPM, FF3,
+FF5+momentum, q5 and FF5+momentum+QMJ+BAB, using the newest snapshot (`--factors` picks another).
+An April 30 entry is explained by May's factors. It shows alpha and loadings for strategy minus
+RF (invested months only) and for strategy minus universe. The factor files only explain past
+returns; they never feed the screen.
+
 Safeguards and limits:
 - Leak check: the whole run is repeated with numbers visible from their period end, weeks
   before filing. That version must score better, or the harness cannot tell look-ahead from skill.
@@ -109,7 +129,42 @@ company that already has a note), `Executives/` (one note per insider, by SEC ow
 spellings as aliases), `Events/` (one note per Form 4 purchase), `Filings/` (every filing a
 number came from, with an EDGAR link), `Journal/` (decision notes, below; never written by a
 sync), and `Dashboard.md` with Dataview tables (shortlist, quarantine, new insider buys, reviews
-due; needs the Dataview plugin) and a then-vs-now table of decisions.
+due; needs the Dataview plugin) and a then-vs-now table of decisions. Each company note also
+lists a year of officer and director sales (10b5-1 plan, discretionary or routine, with EDGAR
+links), the window's net insider flow, and `signals` (`cluster_sell`: two or more discretionary
+sellers; `buy_while_peers_sell`: a cluster buy while another insider sells). These are for
+reading only and never change status or rank. A section "8-K events" lists Forms 8-K and
+8-K/A with Item 4.02 (non-reliance), 4.01 (auditor change), 2.06 (impairment) or 3.01 (listing
+notice) in the last year and 5.02 (any director or officer change) in the last 90 days, each a
+signal too, plus the date of the last results 8-K (Item 2.02). `ingest companies` stores them
+from the same `submissions.zip`, so they refresh on Saturdays. The same section gives the NT 10-K
+/ NT 10-Q late-filing notices of the last 2 years (signal `late_filing` for one in the last 90
+days), from the same archive. A "Short interest" line gives
+FINRA's newest known cycle: short shares as a share of shares outstanding (signal
+`high_short_interest` at 10% or more) and days to cover. An "Institutional holders (13F)" line
+gives the newest quarter past its filing deadline: managers reporting a position, their shares as
+a share of shares outstanding, and how many managers that filed both quarters started or stopped
+reporting one. `ingest 13f` loads it by hand; it is not scheduled. A "5% holders (13D/13G)" line
+counts the filers whose latest Schedule 13D or 13G, filed by the sync date, reports 5% or more,
+with the largest 13D holder (signal `new_13d` for an initial 13D in the last 90 days). `ingest 13dg`
+loads it by hand (XML schedules from 2024-12-18, legacy 13D text from 2001); it is not scheduled.
+A "Form 144 notices" line sums the notices of proposed sales filed in the 90 days to the sync
+date: sellers, proposed value, the part under a 10b5-1 plan, and (signal `form144_pending`) the
+part filed in the last 10 days, outside a plan, with no Form 4 sale by that seller yet. A notice
+whose value is more than 10 times (or under a tenth of) its units at the last close in the 30 days
+to its filing, or with no such close, is left out of every amount and named as left out (about 1%
+of notices; one states $4.1B for 12,000 shares). `ingest 144` loads it by hand (XML notices from
+2023q2); it is not scheduled.
+A "Going concern" section reads the latest 10-K or 10-KT filed in the 450 days to the sync date
+(signal `going_concern` when a sentence says substantial doubt exists about the company's ability
+to continue as a going concern, quoted in the note), from SEC's Financial Statement and Notes
+zips. `ingest fsn` loads them by hand (about 28 GB the first time, then one zip a month); it is
+not scheduled.
+`Sources/` holds one note per added
+data source with its terms and known-at rule. The dashboard's "Macro" line gives the 10y-2y
+Treasury spread, NFCI, VIX, VIX9D/VIX and VVIX as known on the sync date, with regime labels
+`curve_inverted` (spread < 0), `tight_financial_conditions` (NFCI > 0) and `vol_backwardation`
+(VIX9D/VIX > 1 on the same trade date); it never changes the screen.
 
 Notes are found by the `cik` in their frontmatter, so renaming one is safe. Only the
 `AUTO-GENERATED` block and the auto frontmatter keys change; your own keys, comments and text
@@ -127,6 +182,17 @@ masked, below 0.8 similarity counts as new), and forensics from facts already lo
 acquisitions and impairments of the latest fiscal year, the debt maturity schedule, and flags
 `debt_wall` (due within 2 years above cash), `acquisitive` (10% of market cap),
 `impairment` (5% of market cap). Flags are for checking by hand; they do not change the screen.
+
+`fetch-text` also reads each of those 10-Ks' related-party note
+(`us-gaap:RelatedPartyTransactionsDisclosureTextBlock`) from its XBRL instance: `index.json`
+to find the one `*_htm.xml`, then the instance (section `fn_related_party`, its own ledger). Only
+the filer's own, non-dimensional block ending on `dei:DocumentPeriodEndDate` counts. The company
+note's "Related parties" section shows it (10-K only), the new and removed sentences against the
+prior 10-K as candidates to read, and the full text folded; frontmatter `related_party_new`. A
+10-K without the tag is "no related-party note tagged", never "no dealings"; a note found only in
+other contexts, or two different current notes, is shown as not uniquely identified; an
+instance that could not be read is retried next run and listed in the health warnings.
+Informational only: it never changes status, rank or the shortlist.
 
 ### Decision journal
 
@@ -161,7 +227,7 @@ Without the file, notes say the lists are not installed.
 
 ```bash
 uv run --env-file .env python -m src.cli run weekly    # backup, ingest all, screen, fetch-text, sync-vault
-uv run --env-file .env python -m src.cli run daily     # Form 4 only
+uv run --env-file .env python -m src.cli run daily     # Form 4, prices (both strict), then sync-vault
 uv run --env-file .env python -m src.cli backup        # the backup step alone
 uv run python -m src.cli schedule                      # launchd files in data/launchd (not installed)
 ```
@@ -171,9 +237,26 @@ that fails. Every load keeps a ledger, so the next run picks up where it stopped
 mid-way refetches at most the batch it was writing. Each run adds a row to `run_log` and writes
 a health report (stdout, and `Reports/Health.md` in the vault). The report lists step results,
 row counts against the previous run, and warnings for: a step that failed, a table that shrank,
-failed Form 4 or price ledger entries, a stale latest price (more than 4 days old on the weekly, which
-refreshes prices; more than 8 on a daily), SEC throttling, and a
+failed Form 4 or price ledger entries, a stale latest price (more than 4 days old after a run
+that refreshed prices; more than 8 on a daily without a vault, which does not), SEC throttling, and a
 backup that did not happen.
+
+The weekday daily republishes the dashboard on that day's closes. It runs `ingest form4
+--strict`, then `ingest prices --strict`. Each fails its step if any filing or company failed;
+the failures stay in their ledger (`form4_filings`, `price_status`) and are retried next run.
+A provider outage ends the daily's price step after 3 batches in a row fail whole (each after
+its own retries, about 10 minutes in all); the rest are not attempted and keep their stored
+closes. The weekly and a standalone `ingest prices` still try every batch.
+Only after both are complete does it run `sync-vault`, which recomputes the screen. A failed step
+stops the run, so the vault keeps the previous dashboard. On a market holiday the provider has no
+new close and the dashboard uses the last one. Without `EOQ_VAULT_DIR` the daily is what it
+was before it published: `ingest form4` alone, without `--strict` (failures warn and are retried)
+and without a price fetch. Tickers, company profiles, XBRL facts, 10-K text and the dated screen Parquet
+(`data/screens/`) refresh only on Saturday's weekly. The dashboard shows the newest dated close,
+Form 4 and XBRL fact in the database (across all companies, not a coverage claim), and each
+company note keeps its own close date (`price_date`) and sources. The screen's freshness rules
+apply as on any day: a close more than 7 days old quarantines the company (`stale_price`).
+Journal notes are never rewritten.
 
 Backups: set `EOQ_BACKUP_DIR` to a folder on another disk, for example
 `/Volumes/External/edgar-obsidian-quant-backups`. The weekly run copies the database there as
@@ -229,7 +312,8 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/llm/schemas.py` | Optional quote-anchored extraction guard (only if an LLM is added) |
 | `src/obsidian/writer.py` | Atomic note writer, AUTO-block merge (comments kept), CIK-keyed person registry |
 | `src/ingestion/filing_text.py` | `fetch-text`: 10-K primary document to text, Item 1A cut, `filing_sections` ledger |
-| `src/redline.py` | Risk Factors redline: sentences, number/date masking, new and removed sentences |
+| `src/ingestion/related_party.py` | `fetch-text` (M10): 10-K XBRL instance, current related-party block, `fn_related_party` rows |
+| `src/redline.py` | Risk Factors and related-party redline: sentences, number/date masking, new and removed sentences |
 | `src/tone.py` | Loughran-McDonald word lists (current words only) and word-share tone |
 | `src/forensics.py` | Buybacks, acquisitions, impairments, debt maturities of the latest fiscal year; flags |
 | `src/obsidian/sync.py`, `src/obsidian/templates/` | `sync-vault`: companies, insiders, purchases, filings, dashboard (Jinja); `journal` notes |
@@ -244,6 +328,8 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `tests/test_m2_review.py` | Price refresh windows, corporate actions, failure status, filing replacement |
 | `tests/test_form4_sources.py` | Data set vs XML parity on a real filing, ledger, amendments, identical lots |
 | `tests/test_m4_screen.py` | Debt source by date, stale items, EBIT/capex ladders, typo dates, screen status and trace |
+| `tests/test_shortlist_gate_trust.py` | A failure resting on a suspect input quarantines; a verified failure stays a fail |
+| `tests/test_shortlist_capex_fcf.py` | FCF deducts capitalized software; generic asset purchases and older capex legs are never used as current capex |
 | `tests/test_m6_vault.py` | Frontmatter comments survive, idempotent sync, hand edits, renamed notes, one note per insider, name order |
 | `tests/test_m7_text.py` | Self-diff and number-only checks, extraction, fetch ledger, PIT redline, forensics, note |
 | `tests/test_m9_ops.py` | Backup checks and retention, run log and health warnings, run lock, killed Form 4 fetch resumes, launchd files |
@@ -262,6 +348,57 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 - A price refresh replaces prices, splits and dividends only inside windows that returned data.
 - Market cap = raw close on `as_of` x cover-page shares. Historical share trends are split-adjusted.
 - Conviction buys = non-derivative, code `P`, acquired `A`, price > 0, not a 10b5-1 plan.
+- Insider sells (M12) = the same row rules with code `S`, disposed `D`; discretionary only when
+  outside a 10b5-1 plan and not routine (same month in each of the 3 prior years). They and
+  `signals` are informational: they never change a filter, status, rank or the shortlist.
+- 8-K events (M12) are known from their SEC filing date (`filed <= as_of`), never the acceptance
+  time. Items are SEC's raw string, matched as whole tokens; the legacy numbers used before
+  2004-08-23 are not mapped to the current ones.
+- NT 10-K / NT 10-Q notices (M12) are known from their filing date. Their report date is SEC
+  metadata that can name the wrong period, so it is stored but never read: the screen does not
+  infer whether the late report came. Counts are NULL until a snapshot's notices are loaded, and
+  run only to the day the loaded snapshots are complete through, shown as `nt_known_through`:
+  the day before the earlier of the archive's 20-company filing horizon and SEC's Last-Modified
+  for those bytes. Without that provenance the count is unknown.
+- FINRA short interest (M12) is known at the later of 9 weekdays after its settlement date
+  (FINRA publishes after 7 business days) and the day it was first fetched, because rows are
+  revised in place; it is matched to companies by current ticker. FINRA requests use a
+  generic User-Agent, never the SEC one.
+- 13F holdings (M12) are known from the quarter's filing deadline (quarter end + 45 days, the next
+  business day). A quarter counts only reports filed by then, so it never changes; it is never
+  dated by the quarter end. CUSIPs are matched by SEC fails-to-deliver symbols to the current
+  ticker: under one symbol they take turns by first sighting, and a CUSIP that later trades under
+  another symbol for more than 92 days only borrowed the ticker. New and exited managers are
+  counted per company across its CUSIPs, so a CUSIP change is not a change of holders.
+- Schedule 13D/13G stakes (M12) are known from the filing date, never the event date (a quarter
+  of sampled initial 13Ds came more than 20 business days after the event). Each filer's latest
+  filing stands; one below 5% ends the stake, and one last filed more than 3 years ago is not
+  counted (filers often stop filing without an exit). Group members repeat the same shares, so a
+  filing counts its largest reporting person, never the sum.
+  Counts are NULL (unknown) outside the indexed quarters, and 13G counts before 2024-12-18.
+- Form 144 notices (M12) are known from the filing date. A 144/A replaces the notice it names from
+  its own filing date. Sums are NULL (unknown) unless the whole 90-day window is indexed and
+  loaded, and before 2023-07-30 (electronic filing in full from 2023-05-01). The seller is the
+  header's reporting owner, never the XML filer, which can be a filing agent. A notice's value counts
+  only against a close dated on or before its filing; the frontmatter total is NULL when a notice
+  was left out of it.
+- Going-concern readings (M12) are known from the day SEC published the Financial Statement and
+  Notes zip that holds the 10-K (its Last-Modified for those bytes), never the filing date: a
+  monthly zip comes weeks later. Each zip's bytes give each 10-K its own reading from their own
+  date, and the newest reading public by `as_of` counts, so a republished zip that reads a 10-K
+  differently never takes an earlier date. Readings are NULL (unknown) unless loaded zips cover
+  every month of the 450 days to `as_of`, so a missing zip never reads as "no doubt", and NULL
+  for a 10-K with no readable consolidated text block. Only original 10-K and 10-KT, the
+  consolidated entity's facts, and fixed sentence rules (tags alone miss 78% of such 10-Ks); a
+  doubt about another entity (a subsidiary, a tenant) is not the issuer's. 10-K/A and 20-F/40-F
+  are not read.
+- FRED macro series (M12) are known at their ALFRED vintage date (`realtime_start`), so a revised
+  value is read as it was published on or before `as_of`. The FRED key (`FRED_API_KEY`) goes only
+  to api.stlouisfed.org, with redirects refused. Cboe closes (M12) are known at the later of the
+  trade date and the first fetch, because Cboe backdated the modern VIX to 1990.
+- Factor files (M12) are recomputed in full by their publishers, so they are kept as dated
+  snapshots with a sha256 manifest; a report names the snapshot it used, and a same-date fetch
+  keeps the first one. They explain backtest returns only and never feed the screen.
 - Notes are written atomically. Only the `AUTO-GENERATED` block and auto frontmatter keys change.
 - A journal note is written once, on its decision date, and never rewritten; its snapshot is the
   screen as it was then.
@@ -279,7 +416,8 @@ Done: schema with migrations, PIT layer, screens, Obsidian writer, M1 ingestion 
 M2 prices/splits/dividends, M3 insider trades, M4 screener, M5 backtest, M6 vault sync,
 M7 Risk Factors redline and forensics, M8 decision journal, M9 operations (run, backup, health,
 launchd files, CI), CLI.
-Not done: M7 executive pay and footnote text (deferred; footnotes first, after the M9 check);
+M10 related-party footnotes: merged 2026-11-22; first live weekly run pending (ROADMAP M10, Status).
+Not done: M7 executive pay (deferred); footnotes other than related-party (out of M10's scope);
 two unattended weeks of the installed launchd agents (M9 check, to about 2026-11-19).
 
 See [ROADMAP.md](ROADMAP.md) for goals, milestones and acceptance checks.
