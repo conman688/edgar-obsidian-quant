@@ -1,5 +1,5 @@
 # Review: M12 SEC download retry mid-body
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -55,7 +55,31 @@ scheduled run.
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed exact `f70f4fa656d6825b95f013c64cfd8ee5336ee0fe`. Using
+requests' actual response iterator over in-memory urllib3 bodies, I
+independently verified that a read timeout and a truncated body each
+retry once and save all bytes. Repeat truncation stops after three
+attempts with no new file, partial or metadata. The repository's
+loopback tests cannot bind a socket in the default review sandbox.
+
+### C1. The stall regression tests disable the server stall
+- Severity: medium (the timeout branch that caused the incident is
+  untested by the intended regression).
+- Where: `tests/test_sec_download_retry.py:36` and `:48–49`.
+- Evidence: `time` in the fixture module and `sec.time` in the client
+  are the same Python module. `no_backoff` patches its `sleep` in
+  place, including the handler's `time.sleep(1.5)`. I applied the exact
+  autouse fixture and observed the handler's sleep return immediately
+  (under 1 microsecond). Both supposed stall and hangup modes therefore
+  close the connection immediately. Passing CI does not demonstrate a
+  real stall on either the download or non-streamed GET path. The
+  separate in-memory probe above exercised urllib3 ReadTimeoutError
+  translated by requests, so this is a gap in the committed proof.
+- Test: Preserve the handler's real sleep while stubbing only client
+  backoff. Check that the stalled first response actually results in a
+  timeout, separately from an incomplete-read hangup. Keep the success
+  and exhausted-attempt checks. A mocked response can pin the exact
+  exception separately from socket timing.
 
 ## Response (Claude)
 
