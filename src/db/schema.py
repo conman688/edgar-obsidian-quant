@@ -548,6 +548,70 @@ CREATE TABLE IF NOT EXISTS form144_notices (
     acquired_how      VARCHAR                 -- distinct natures of acquisition, '; '-joined
 );
 """),
+    (16, """
+-- M12-B9: NT 10-K / NT 10-Q late-filing notices (Form 12b-25) from submissions.zip, loaded beside
+-- the 8-Ks. Known at the filing date. report_date is SEC's metadata and can be wrong.
+CREATE TABLE IF NOT EXISTS filings_nt (
+    accn         VARCHAR   NOT NULL,
+    cik          INTEGER   NOT NULL,
+    form         VARCHAR   NOT NULL,     -- 'NT 10-K' | 'NT 10-K/A' | 'NT 10-Q' | 'NT 10-Q/A'
+    filed        DATE      NOT NULL,
+    accepted     TIMESTAMP,
+    report_date  DATE,
+    items        VARCHAR,                -- always NULL: the 8-K row layout, shared by the loader
+    primary_doc  VARCHAR,
+    PRIMARY KEY (accn, cik)
+);
+-- Each snapshot with a trustworthy date, and the last day it is complete through: the day before
+-- the earlier of its quorum horizon (the newest day 20 company files had filed by) and SEC's
+-- Last-Modified for those exact bytes. No provenance: no row, so counts stay unknown.
+CREATE TABLE IF NOT EXISTS filings_nt_snapshots (
+    sha256            VARCHAR   PRIMARY KEY,
+    complete_through  DATE      NOT NULL,
+    published_et      TIMESTAMP NOT NULL,   -- SEC's Last-Modified, Eastern time
+    loaded_at         TIMESTAMP NOT NULL
+);
+"""),
+    (17, """
+-- M12 item 10: going-concern doubt in 10-Ks from SEC's Financial Statement and Notes zips.
+-- One row per zip loaded: the filing dates it covers (from its name) and the day its rows are
+-- public (SEC's Last-Modified for the first bytes loaded, UTC date; else the load day).
+CREATE TABLE IF NOT EXISTS fsn_files (
+    name           VARCHAR   PRIMARY KEY,   -- '2026_10_notes', '2025q1_notes'
+    filed_from     DATE      NOT NULL,
+    filed_through  DATE      NOT NULL,
+    sha256         VARCHAR   NOT NULL,      -- the bytes loaded last
+    last_modified  TIMESTAMP,               -- SEC's Last-Modified for those bytes, UTC
+    known_date     DATE      NOT NULL,      -- earliest date any loaded bytes of this zip were public
+    parser         INTEGER   NOT NULL,
+    tenk           INTEGER   NOT NULL,      -- original 10-K / 10-KT submissions in the bytes loaded last
+    loaded_at      TIMESTAMP NOT NULL
+);
+-- One row per original 10-K / 10-KT seen in any zip.
+CREATE TABLE IF NOT EXISTS going_concern (
+    adsh      VARCHAR PRIMARY KEY,
+    cik       INTEGER NOT NULL,
+    form      VARCHAR NOT NULL,             -- '10-K' | '10-KT'
+    period    DATE,
+    filed     DATE    NOT NULL
+);
+-- One reading per 10-K per publication of zip bytes: public from that publication's date (max(filed, SEC Last-Modified)),
+-- never the filing date alone. At as_of the newest reading public by then counts, so a changed
+-- reading never inherits an earlier publication (review C1).
+CREATE TABLE IF NOT EXISTS going_concern_readings (
+    adsh      VARCHAR NOT NULL,
+    sha256    VARCHAR NOT NULL,             -- the zip bytes read
+    published_at TIMESTAMP NOT NULL,        -- SEC's Last-Modified for this publication (UTC); load time if none
+    fsn_file  VARCHAR NOT NULL,
+    parser    INTEGER NOT NULL,
+    label     VARCHAR NOT NULL,             -- 'gc' | 'alleviated' | 'mention' | 'none' | 'unreadable'
+    sentence  VARCHAR,                      -- the deciding sentence, at most 400 characters
+    known_at  DATE    NOT NULL,
+    PRIMARY KEY (adsh, sha256, published_at)
+);
+CREATE INDEX IF NOT EXISTS going_concern_cik ON going_concern (cik, filed);
+"""),
+
 ]
 
 # Macros and views are code, not data: recreated on every connect so edits take effect.

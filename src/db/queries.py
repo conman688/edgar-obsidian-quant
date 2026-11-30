@@ -538,6 +538,45 @@ def last_results_8k_sql() -> str:
     """
 
 
+# M12-B9: NT 10-K / NT 10-Q late-filing notices.
+LATE_FILING_DAYS = 90                   # signal window
+NT_HISTORY_DAYS = 730                   # the count shown beside it
+NT_NOTICE_FORMS = ("NT 10-K", "NT 10-Q")   # amendments of a notice are not new notices
+
+
+def late_filings_sql() -> str:
+    """Per company, NT 10-K / NT 10-Q notices known by as_of (filed <= as_of, the SEC filing date).
+    nt_count_2y counts those in the NT_HISTORY_DAYS to the day the loaded snapshots are complete
+    through (late_filings_coverage_sql), never past it: an old snapshot cannot vouch for later
+    days (review C1). The newest loaded notice and its form are shown whatever its date (on a
+    tie, the later form name, so the pick is fixed). Binds $as_of. Informational (M12-B9). The
+    notice's report date is not used: SEC's metadata can name the wrong period (ROADMAP item 9)."""
+    forms = ", ".join(f"'{f}'" for f in NT_NOTICE_FORMS)
+    return f"""
+    WITH k AS ({late_filings_coverage_sql()})
+    SELECT cik,
+           count(*) FILTER (WHERE filed <= k.nt_known_through
+                              AND filed > k.nt_known_through - INTERVAL {NT_HISTORY_DAYS} DAY) AS nt_count_2y,
+           max(filed) AS nt_last_filed, arg_max(form, CAST(filed AS VARCHAR) || form) AS nt_last_form
+    FROM filings_nt CROSS JOIN k
+    WHERE form IN ({forms}) AND filed <= $as_of
+      AND filed > least(k.nt_known_through, CAST($as_of AS DATE)) - INTERVAL {NT_HISTORY_DAYS} DAY
+    GROUP BY cik
+    """
+
+
+def late_filings_coverage_sql() -> str:
+    """One row: whether a dated NT snapshot is loaded (one with provenance; review C2), and the
+    last day the notices are complete through at as_of: the newest loaded snapshot's complete_through, or as_of if earlier. A weekday screen
+    after the Saturday snapshot is complete only through the day before that snapshot's newest
+    filing (review C1)."""
+    # least() skips NULLs in DuckDB: with no dated snapshot it would return as_of.
+    return """SELECT max(complete_through) IS NOT NULL AS has_nt,
+                     CASE WHEN max(complete_through) IS NOT NULL
+                          THEN least(CAST($as_of AS DATE), max(complete_through)) END AS nt_known_through
+              FROM filings_nt_snapshots"""
+
+
 # M12-A3: short interest as a share of shares outstanding that counts as high, and how old the
 # newest cycle may be (3 cycles) before a company is treated as having none.
 HIGH_SHORT_INTEREST = 0.10
@@ -777,4 +816,47 @@ def form144_sql() -> str:
                       FROM p GROUP BY issuer_cik) pp
       USING (issuer_cik)
     GROUP BY n.issuer_cik
+    """
+
+
+# M12 item 10: going-concern doubt in 10-Ks, from SEC's Financial Statement and Notes zips.
+GOING_CONCERN_DAYS = 450                # a 10-K older than this is no reading (a missed year)
+
+
+def going_concern_coverage_sql() -> str:
+    """One row: fsn_through, the last filing day SEC's loaded zips cover at $as_of (zips whose rows
+    were public by then), capped at as_of. NULL, so every reading is unknown, unless loaded zips
+    cover each month of the GOING_CONCERN_DAYS to it: a missing zip must not read as "no 10-K"."""
+    return f"""
+    WITH f AS (SELECT filed_from, filed_through FROM fsn_files WHERE known_date <= $as_of),
+         h AS (SELECT least(max(filed_through), CAST($as_of AS DATE)) AS horizon FROM f),
+         m AS (SELECT CAST(unnest(generate_series(
+                          date_trunc('month', CAST($as_of AS DATE) - INTERVAL {GOING_CONCERN_DAYS} DAY),
+                          date_trunc('month', h.horizon), INTERVAL 1 MONTH)) AS DATE) AS month
+               FROM h WHERE h.horizon IS NOT NULL)
+    SELECT CASE WHEN h.horizon >= CAST($as_of AS DATE) - INTERVAL {GOING_CONCERN_DAYS} DAY
+                 AND NOT EXISTS (SELECT 1 FROM m WHERE NOT EXISTS (
+                         SELECT 1 FROM f WHERE f.filed_from <= m.month AND f.filed_through >= m.month))
+                THEN h.horizon END AS fsn_through
+    FROM h
+    """
+
+
+def going_concern_sql() -> str:
+    """Per company, the latest original 10-K / 10-KT filed in the GOING_CONCERN_DAYS to $as_of
+    that has a reading public by as_of, and that reading: the newest one public by then (one per
+    zip bytes, current PARSER; review C1). Only where coverage is complete
+    (going_concern_coverage_sql). Informational (M12 item 10)."""
+    from src.ingestion.going_concern import PARSER
+    return f"""
+    WITH r AS (
+        SELECT adsh, label, sentence FROM going_concern_readings
+        WHERE parser = {PARSER} AND known_at <= $as_of
+        QUALIFY row_number() OVER (PARTITION BY adsh ORDER BY known_at DESC, published_at DESC, sha256 DESC) = 1
+    )
+    SELECT g.cik, r.label AS gc_label, g.filed AS gc_10k_filed, g.adsh AS gc_10k_accn, r.sentence AS gc_sentence
+    FROM going_concern g JOIN r USING (adsh) CROSS JOIN ({going_concern_coverage_sql()}) k
+    WHERE k.fsn_through IS NOT NULL AND g.filed <= k.fsn_through
+      AND g.filed > CAST($as_of AS DATE) - INTERVAL {GOING_CONCERN_DAYS} DAY
+    QUALIFY row_number() OVER (PARTITION BY g.cik ORDER BY g.filed DESC, g.adsh DESC) = 1
     """

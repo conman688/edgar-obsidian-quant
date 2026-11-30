@@ -79,12 +79,29 @@ Shown for reading only: it never changes status or rank. A notice is an intentio
 Red-flag items from Forms 8-K and 8-K/A filed by {{ c.as_of }}: 4.02, 4.01, 2.06 and 3.01 over the last year, 5.02 (any director or officer change, including appointments) over the last 90 days. Shown for reading only: they never change status or rank. SEC's item list is refreshed on Saturdays.
 {% if c.last_results_8k %}Last results 8-K (Item 2.02): {{ c.last_results_8k }}.
 {% endif %}
+{% if c.nt_count_2y is none %}The count of late-filing notices (NT 10-K, NT 10-Q) is unknown: no dated SEC list is loaded.{% if c.nt_last_filed %} The latest loaded, an {{ c.nt_last_form }}, was filed {{ c.nt_last_filed }}.{% endif %}
+{% elif c.nt_count_2y %}Late-filing notices (NT 10-K, NT 10-Q) filed in the 2 years to {{ c.nt_known_through }}: {{ c.nt_count_2y }}, the latest an {{ c.nt_last_form }} filed {{ c.nt_last_filed }}.{% if c.nt_known_through < c.as_of %} SEC's list is complete through {{ c.nt_known_through }}.{% endif %}
+{% else %}No late-filing notice (NT 10-K, NT 10-Q) in the 2 years to {{ c.nt_known_through }}{% if c.nt_last_filed %}; the latest, an {{ c.nt_last_form }}, was filed {{ c.nt_last_filed }}{% endif %}.{% if c.nt_known_through < c.as_of %} SEC's list is complete through {{ c.nt_known_through }}.{% endif %}
+{% endif %}
 
 {% if events_8k %}| Filed | Form | Items | Filing |
 |---|---|---|---|
 {% for e in events_8k %}| {{ e.filed }} | {{ e.form }} | {{ e.labels }} | [EDGAR]({{ e.url }}) |
 {% endfor %}{% else %}None found.
 {% endif %}
+
+## Going concern
+
+{% if c.fsn_through is none %}Going-concern reading unknown: SEC's Financial Statement and Notes text is not loaded for every month of the 450 days to {{ c.as_of }}.
+{% elif c.gc_label is none %}No 10-K or 10-KT filed in the 450 days to {{ c.fsn_through }} is in SEC's Financial Statement and Notes text, so there is no going-concern reading.
+{% elif c.gc_label == "unreadable" %}The 10-K filed {{ c.gc_10k_filed }} has no readable text for the consolidated company in SEC's Financial Statement and Notes data, so there is no going-concern reading.
+{% elif c.gc_label == "gc" %}The 10-K filed {{ c.gc_10k_filed }} says substantial doubt exists about the company's ability to continue as a going concern: "{{ c.gc_sentence }}"
+{% elif c.gc_label == "alleviated" %}The 10-K filed {{ c.gc_10k_filed }} says an earlier substantial doubt about the company's ability to continue as a going concern was alleviated: "{{ c.gc_sentence }}"
+{% else %}The 10-K filed {{ c.gc_10k_filed }} does not state that substantial doubt exists about the company's ability to continue as a going concern.
+{% endif %}
+{% if c.fsn_through is not none and c.fsn_through < c.as_of %}SEC's text covers 10-Ks filed through {{ c.fsn_through }}; a later 10-K is not read yet.
+{% endif %}
+Read by fixed rules from the 10-K's text, not by a person, and from SEC's bulk zip, weeks after filing. Shown for reading only: it never changes status or rank. See [[SEC Financial Statement and Notes data sets]].
 
 ## Where the numbers come from
 

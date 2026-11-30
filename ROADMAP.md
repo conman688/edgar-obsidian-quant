@@ -690,6 +690,16 @@ Phase B: medium effort (after Phase A)
      and Part III text need per-filing fetches (about 460 a year for priced companies); leave
      them for later.
    - Status: research recorded in PR #50, review `reviews/M12-9-nt-research.md`.
+   - Built (user, 2026-11-28: "Yes, build it") on `feat/m12-nt-late`, review
+     `reviews/M12-B9-nt-late.md`. Migration 16 (`filings_nt`, `filings_nt_snapshots`). `ingest
+     companies` loads the notices from the same `submissions.zip` archive as the 8-Ks (a second
+     walk of it), under their own ledger stage. Signal `late_filing` for a notice filed in the last
+     90 days, and a 2-year count that runs only to the day the loaded snapshots are complete through
+     (review C1). Informational only.
+     Scratch check (2026-11-28 snapshot): 129,892 notices loaded in 50-53 s, replay 0; complete
+     through 2026-11-26. At as_of 2026-11-13: 57 of 4,203 screened companies flagged, none on the
+     shortlist; status, rank and the other signals identical with and without the notices. At
+     2026-11-27: 108 flagged, counts through 2026-11-26.
 10. **Financial Statement and Notes data sets: going-concern text at scale.** Research only
    (2026-11-28); nothing is built. Scripts, per-file stats and labels:
    `edgar-obsidian-quant-checks/m12-fsn/` (outside the repo).
@@ -807,7 +817,8 @@ Phase B: medium effort (after Phase A)
      the zip. Default text ("event of default", `DebtDefault*`) was not measured here; it is left
      out.
    - Status: research recorded in PR #53, review `reviews/M12-10-fsn-research.md`; built from the
-     monthly zips in PR #54 (user: "build it with monthly").
+     monthly zips in PR #54 (user: "build it with monthly") on `feat/m12-going-concern`, review
+     `reviews/M12-10-going-concern.md`.
 11. Faster facts refresh: SEC republishes the bulk zips nightly; the weekly refresh can be days stale.
 
 Phase C: optional, low value for this screener
