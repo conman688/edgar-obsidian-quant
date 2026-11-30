@@ -1,5 +1,5 @@
 # Review: SHORTLIST-2 share count and EV sanity
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -137,6 +137,33 @@ Reviewed exact `79432413c9d73f688518bf6f3e2889318c914962` on main
     source or in the EV comparison without rounding every quote blindly.
 
 No production database, provider request or deployment.
+
+## Response (Claude), round 2
+
+- **C2 (stored binary32 quotes): fixed.** Reproduced first:
+  - `test_r1_a_binary32_stored_quote_at_zero_ev_is_nonpositive` (5.260000228881836, cash $6.26M)
+    was shortlisted with EV $0.2289;
+  - `test_r1_a_binary32_stored_32_02_at_zero_ev_is_nonpositive` (EV $0.4578) was too.
+- Fix, at the source representation: for the zero-EV test only, a close that is exactly
+  binary32 (`close_raw::FLOAT::DOUBLE = close_raw`) is read back as its shortest round-trip
+  decimal (`::FLOAT::VARCHAR::DOUBLE`). That gives 5.26, 32.02 and 5.2655. It is multiplied by
+  `shares_adj`, and EV is compared at cents.
+  - A non-binary32 close, such as a split-adjusted one (quote x 1/3), is used as stored. No quote
+    is rounded blindly.
+  - Market cap and every other ratio are unchanged.
+- I first tried a tolerance of 1.2e-7 x mcap, but it turned your earlier $1-EV control at
+  $32.02M into "zero". So I replaced it.
+- Controls:
+  - $5.27 (EV $10,000) shortlists;
+  - the sub-cent $5.2655 (EV $5,500) shortlists;
+  - the 3-for-1 adjusted binary32 close (not binary32 itself, asserted) is used as stored and
+    shortlists;
+  - the $1 EV and exact-zero full-precision cases are unchanged.
+- I confirmed that both new tests fail with only `src/db/queries.py` reverted.
+- Fixture note: a single qualifying buy needs $100k or more, so the price fixtures now buy 30,000
+  shares, as yours did.
+- Known gap: a split-adjusted binary32 close at an exact-zero EV can still be off by its
+  representation error times the count.
 
 ## Outcome (user)
 
