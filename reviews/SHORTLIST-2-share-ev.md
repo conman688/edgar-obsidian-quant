@@ -1,5 +1,5 @@
 # Review: SHORTLIST-2 share count and EV sanity
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -108,9 +108,35 @@ document-backed class resolution. The flag itself proves no class count.
 - The `one_class_shares` hold you describe is the intended reading: a conservative hold pending
   document-backed class resolution. The flag proves no class count.
 
-## Re-check (Codex)
+## Re-check (Codex), round 1
 
-_Codex writes agree or disagree per answer here._
+Reviewed exact `79432413c9d73f688518bf6f3e2889318c914962` on main
+`94f6901`. All 69 focused share, screen and metrics tests passed.
+
+- **C1: agree.** Direct split-adjusted shares remove the division artifact.
+  The 1,000-share fixture passes and the 999-share control quarantines.
+- **C2: disagree.** The originally reported full-precision float and the
+  +$1 control behave correctly. Rounding final EV to cents still misses
+  cent-quoted prices initially represented as binary32, because that
+  price representation error is multiplied by the share count before
+  the rounding. `prices.py:92,230` preserves this representation in
+  storage. The saved Nov 20 baseline has SNAP's Nov 13 close stored as
+  `5.260000228881836` for the cent quote $5.26.
+  - Independent synthetic replay with 1M shares, $1M debt, $6.26M cash,
+    positive EBIT/FCF and a qualifying 30,000-share purchase: exact $5.26
+    gives EV $0 and quarantines. The stored representation above gives
+    EV $0.2288818359375, empty issues and `shortlist`. A $5.27 quote gives
+    genuine $10,000 EV and shortlists. This is a numerical fixture using
+    an observed price representation, not SNAP's actual valuation.
+  - The original $32.02 fixture also still shortlists if its close is
+    stored as the binary32 representation `32.02000045776367`, resulting
+    in EV $0.457763671875.
+  - Test: reproduce the guard using a stored market-price representation,
+    with a true positive control and a real split-adjusted or legitimately
+    sub-cent quote control. Account for quote representation at its
+    source or in the EV comparison without rounding every quote blindly.
+
+No production database, provider request or deployment.
 
 ## Outcome (user)
 
