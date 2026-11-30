@@ -667,13 +667,17 @@ CONCEPT_SEED: list[tuple[str, str, str, str, int]] = [
     ("st_investments", "us-gaap", "MarketableSecuritiesCurrent", "USD", 2),
     ("debt_total", "us-gaap", "DebtLongtermAndShorttermCombinedAmount", "USD", 1),
     ("debt_total", "us-gaap", "LongTermDebt", "USD", 2),
+    # A debt plus finance-lease total (UPBD); last, so a filer's own total tag wins (shortlist fix 4).
+    ("debt_total", "us-gaap", "DebtAndCapitalLeaseObligations", "USD", 3),
     # Balance-sheet debt lines. Many 10-Qs (KO, HD, PM, VZ) tag only the *AndCapitalLease*
     # pair; DebtCurrent already includes short-term borrowings, the others do not.
     ("debt_noncurrent", "us-gaap", "LongTermDebtNoncurrent", "USD", 1),
     ("debt_noncurrent", "us-gaap", "LongTermDebtAndCapitalLeaseObligations", "USD", 2),
+    ("debt_noncurrent", "us-gaap", "LongTermNotesPayable", "USD", 3),        # small filers (SMID)
     ("debt_current", "us-gaap", "LongTermDebtCurrent", "USD", 1),
     ("debt_current", "us-gaap", "LongTermDebtAndCapitalLeaseObligationsCurrent", "USD", 2),
     ("debt_current", "us-gaap", "DebtCurrent", "USD", 3),
+    ("debt_current", "us-gaap", "NotesPayableCurrent", "USD", 4),
     ("short_term_debt", "us-gaap", "ShortTermBorrowings", "USD", 1),
     ("short_term_debt", "us-gaap", "CommercialPaper", "USD", 2),
     ("cfo", "us-gaap", "NetCashProvidedByUsedInOperatingActivities", "USD", 1),

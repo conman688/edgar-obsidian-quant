@@ -69,7 +69,9 @@ unknown, never priced from the older leg), `capex_scope_unclear` (`PaymentsToAcq
 reported in the last year, other than equal to the capex line for the same period: some filers tag software or acquisitions
 with it, so it is never capex, but the FCF scope is unknown), `mixed_ebit_tags` / `mixed_fcf_tags` (a TTM bridge mixing
 ladder tags), `debt_sources_disagree` (total and current + noncurrent differ by over 10%;
-the larger is used), `stale_debt` also when a debt line over 5% of debt, reported in the
+the larger is used), `debt_scope_unproved` (debt read through `DebtAndCapitalLeaseObligations`,
+`LongTermNotesPayable` or `NotesPayableCurrent`, whose scope a filer may not match: UPBD's is
+its facilities only; it blocks a pass, never a failure, since a partial read is a lower bound), `stale_debt` also when a debt line over 5% of debt, reported in the
 last 400 days, is missing from the newest balance sheet, `stale_nci` (nonzero noncontrolling
 interest reported in the last 400 days, missing from the newest balance sheet; a redeemable
 class line counts unless the redeemable total is current), `share_jump` (>40% share change in a
@@ -332,6 +334,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `tests/test_form4_sources.py` | Data set vs XML parity on a real filing, ledger, amendments, identical lots |
 | `tests/test_m4_screen.py` | Debt source by date, stale items, EBIT/capex ladders, typo dates, screen status and trace |
 | `tests/test_shortlist_gate_trust.py` | A failure resting on a suspect input quarantines; a verified failure stays a fail |
+| `tests/test_shortlist_debt.py` | Debt ladder tags (UPBD, SMID), no tag is missing not zero (CRMD), dropped lines stay stale (AN), no double count of paper (AR) |
 | `tests/test_shortlist_capex_fcf.py` | FCF deducts capitalized software; generic asset purchases and older capex legs are never used as current capex |
 | `tests/test_shortlist_share_ev.py` | Implausible share counts, one-class balance-sheet counts and EV at or below zero quarantine |
 | `tests/test_m6_vault.py` | Frontmatter comments survive, idempotent sync, hand edits, renamed notes, one note per insider, name order |
