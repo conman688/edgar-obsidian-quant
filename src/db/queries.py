@@ -73,6 +73,8 @@ DEI_SHARES = "EntityCommonStockSharesOutstanding"
 # Below these a share count is a typo or a stub, not a listed company (QVCG reported 1 share).
 MIN_SHARES = 1_000
 MIN_MCAP = 1_000_000
+# Two binary32 units in the last place (2^-22): covers a quote's rounding and a later split's multiply.
+QUOTE_SNAP_REL = 2.0 ** -22
 
 _INSTANTS = {"sh": "shares_outstanding", "cash": "cash", "sti": "st_investments", "dt": "debt_total",
              "dc": "debt_current", "dn": "debt_noncurrent", "stb": "short_term_debt",
@@ -308,12 +310,14 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
             CASE WHEN round(mcap, 2) < {MIN_MCAP} OR round(shares_adj, 6) < {MIN_SHARES} THEN 'implausible_shares' END,
             CASE WHEN mcap IS NOT NULL AND shares_tag IS DISTINCT FROM '{DEI_SHARES}' THEN 'one_class_shares' END,
             -- EV at or below zero passes "EV/EBIT < 6" trivially; the 26 with positive EBIT on 11-13 were all data errors.
-            -- At cent precision on the printed quote (review C2, re-check 1). Closes stored as binary32
-            -- (SNAP's $5.26 is 5.260000228881836) are read back as the shortest decimal that round-trips,
-            -- so the share count does not multiply the representation error ($0.2289 on an exact zero).
-            -- A split-adjusted or other non-binary32 close is used as stored.
-            CASE WHEN round(CASE WHEN close_raw::FLOAT::DOUBLE = close_raw THEN close_raw::FLOAT::VARCHAR::DOUBLE
-                                 ELSE close_raw END * shares_adj + debt - cash_like, 2) <= 0 THEN 'nonpositive_ev' END,
+            -- At cent precision on the printed quote (review C2, re-checks 1-2). Yahoo quotes arrive as
+            -- binary32 (SNAP's $5.26 is 5.260000228881836), and to_raw may multiply them by a later
+            -- split (x3: 15.780000686645508). The share count multiplies that error ($0.2289, $0.6866
+            -- on an exact zero). A close within {QUOTE_SNAP_REL} of a 4-decimal value is read as that
+            -- value; any other close (a real sub-cent quote included) is used as stored.
+            CASE WHEN round(CASE WHEN abs(close_raw - round(close_raw, 4)) <= {QUOTE_SNAP_REL} * abs(close_raw)
+                                 THEN round(close_raw, 4) ELSE close_raw END * shares_adj + debt - cash_like, 2) <= 0
+                 THEN 'nonpositive_ev' END,
             CASE WHEN price_age_days > {STALE_PRICE_DAYS} THEN 'stale_price' END,
             CASE WHEN close_raw < {MIN_PRICE} THEN 'penny_price' END,
             CASE WHEN price_break THEN 'price_break' END,

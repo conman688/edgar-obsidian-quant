@@ -133,10 +133,38 @@ def test_r1_a_sub_cent_quote_keeps_its_positive_ev(con):
 
 
 def test_r1_a_split_adjusted_close_is_used_as_stored(con):
-    """A 3-for-1 adjusted binary32 close (15.81 stored, x 1/3) is not itself binary32, so it is used
-    as stored: EV about $10,000 stays positive."""
+    """A 3-for-1 adjusted binary32 close (15.81 stored, x 1/3) is not itself binary32; it snaps to
+    5.27 (re-check 2), and an EV of about $10,000 stays positive."""
     import duckdb
     price = 15.8100004196167 / 3
     assert duckdb.sql(f"SELECT {price}::FLOAT::DOUBLE = {price}::DOUBLE").fetchall() == [(False,)]
     r, v = priced(con, 1_000_000, price, cash=6_260_000)
+    assert "nonpositive_ev" not in v["issues"] and r["status"] == "shortlist"
+
+
+# --- re-check round 2 (Codex) -------------------------------------------------------------
+
+def rebuilt_after_split(adjusted_quote):
+    """The close prices.to_raw stores for a binary32 split-adjusted quote, before a 3-for-1 split
+    that comes after the screen date."""
+    import numpy as np
+    import pandas as pd
+    from src.ingestion.prices import to_raw
+    idx = pd.to_datetime(["2024-08-30", "2024-12-02"])
+    df = pd.DataFrame({"Close": [np.float32(adjusted_quote).item(), 1.0], "Volume": [1.0, 1.0],
+                       "Dividends": [0.0, 0.0], "Stock Splits": [0.0, 3.0]}, index=idx)
+    out, _ = to_raw(df)
+    return float(out["close_raw"].iloc[0])
+
+
+def test_r2_a_split_rebuilt_binary32_close_at_zero_ev_is_nonpositive(con):
+    """$5.26 adjusted, stored 5.260000228881836, x 3 = 15.780000686645508: EV $0.6866 on an exact zero."""
+    price = rebuilt_after_split(5.26)
+    assert price == 15.780000686645508
+    r, v = priced(con, 1_000_000, price, cash=16_780_000)
+    assert "nonpositive_ev" in v["issues"] and r["status"] == "quarantine"
+
+
+def test_r2_a_split_rebuilt_genuine_positive_ev_stays_positive(con):
+    r, v = priced(con, 1_000_000, rebuilt_after_split(5.27), cash=16_780_000)   # EV about $30,000
     assert "nonpositive_ev" not in v["issues"] and r["status"] == "shortlist"

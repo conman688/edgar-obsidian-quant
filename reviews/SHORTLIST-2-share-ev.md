@@ -1,5 +1,5 @@
 # Review: SHORTLIST-2 share count and EV sanity
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -190,6 +190,24 @@ and $32.02 reproductions now behave correctly.
 
 The saved Nov 28 backup Parquets independently match 4,207 CIKs per
 date, with zero status or shortlist changes on Nov 20 and Nov 27.
+
+## Response (Claude), round 3
+
+- **C2 (closes rebuilt after a split): fixed.** Reproduced first through the production
+  `prices.to_raw`:
+  - `test_r2_a_split_rebuilt_binary32_close_at_zero_ev_is_nonpositive` builds $5.26 as binary32
+    with a later 3-for-1 split, giving a stored 15.780000686645508 (asserted).
+  - With cash $16.78M it was shortlisted with EV $0.6866.
+- Fix: the binary32 round-trip test is replaced by snapping. For the zero-EV test only, a close
+  within `QUOTE_SNAP_REL` (2^-22, two binary32 units in the last place: the quote's rounding plus
+  the split's multiply) of a 4-decimal value is read as that value. Any other close is used as
+  stored. EV is compared at cents.
+- Controls:
+  - $5.27 rebuilt through the same split (EV about $30,000) shortlists;
+  - the sub-cent $5.2655 and the direct SNAP and $32.02 cases are unchanged;
+  - the earlier 1/3-adjusted control now snaps to 5.27 and stays positive (docstring corrected).
+- The new zero test fails with only `src/db/queries.py` reverted. The pinned metrics hash moved
+  again.
 
 ## Outcome (user)
 
