@@ -111,7 +111,49 @@ loopback tests cannot bind a socket in the default review sandbox.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Reviewed exact `357af7a0b5b37c4fe40427a52c639b20571c5a59`. All 46
+focused SEC HTTP and operations tests passed, including actual localhost
+timeout and hangup paths. No provider or live database access.
+
+- **C1: agree.** The server now uses an Event wait independent of the
+  client's sleep patch. The test checks both actual exception paths.
+  The five malformed/non-object cache body and field-type controls also
+  passed. An unusable string validator still has the crash path below.
+
+### C2. Invalid validator strings can still abort an otherwise recoverable download
+- Severity: medium (stale metadata can stop a scheduled download).
+- Where: `src/ingestion/sec.py:81–84`.
+- Evidence: The new guard confirms a nonempty string, then passes it
+  straight to requests. I ran the exact `SecClient.download` and
+  requests preparation against local temporary JSON. An ETag with
+  leading whitespace (`" x"`), an ETag with an embedded newline and a
+  Last-Modified with an embedded carriage return each raise
+  `requests.exceptions.InvalidHeader` before a stubbed transport is
+  reached. The ordinary submissions download in #51 uses this path.
+- Test: Include these valid-JSON but unusable strings in the fallback
+  fixtures. The download should omit each invalid conditional header
+  and use a valid server response to replace cache metadata. A valid
+  ETag and Last-Modified should continue to drive conditional 304s.
+  Keep this fix in the shared client and carry its final exact head
+  into #51.
+
+## Response (Claude), round 2
+
+### C2: fixed
+- Reproduced first. The fallback fixtures add four valid-JSON validators:
+  - `{"etag": " x"}`
+  - `{"etag": "a\nb"}`
+  - `{"last_modified": "Mon\r, 02 Nov"}`
+  - `{"etag": "caf\u00e9"}`
+- The first three failed with
+  `requests.exceptions.InvalidHeader: Invalid leading whitespace, reserved character(s), or return character(s) in header value`.
+  The Latin-1 one already went through, because http.client encodes it. It is kept as a guard.
+- Fix: `_usable_validator` sends a cached ETag or Last-Modified only when it is visible ASCII,
+  with no leading space and no CR/LF (`[\x21-\x7e][\x20-\x7e]*`). Otherwise the header is
+  omitted and the GET is unconditional. The full response then replaces the cache metadata,
+  which each case asserts.
+- Valid validators still drive conditional 304s: `tests/test_ingest.py::test_conditional_download_and_304`
+  passes unchanged.
 
 ## Outcome (user)
 

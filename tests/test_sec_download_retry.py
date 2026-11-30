@@ -113,7 +113,10 @@ def test_stall_is_a_read_timeout_and_hangup_is_not(tmp_path):
             srv.shutdown()
 
 
-@pytest.mark.parametrize("cached", ["[]", "{unterminated", '"text"', '{"etag": 5, "last_modified": []}', ""])
+@pytest.mark.parametrize("cached", ["[]", "{unterminated", '"text"', '{"etag": 5, "last_modified": []}', "",
+                                    # re-check C2: valid JSON strings that are not valid header values
+                                    '{"etag": " x"}', '{"etag": "a\\nb"}', '{"last_modified": "Mon\\r, 02 Nov"}',
+                                    '{"etag": "caf\\u00e9"}'])
 def test_unusable_cached_metadata_is_ignored(tmp_path, cached):
     """#51 re-check C3: a malformed .meta.json must not stop the scheduled fetch. The cache is
     only a hint for the conditional GET; the full response writes fresh metadata."""

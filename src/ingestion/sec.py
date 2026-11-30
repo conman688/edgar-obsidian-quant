@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -78,9 +79,9 @@ class SecClient:
         meta_path = dest.with_name(dest.name + ".meta.json")
         old = {} if force else _cached_meta(meta_path)
         headers = {}
-        if isinstance(old.get("etag"), str) and old["etag"]:
+        if _usable_validator(old.get("etag")):
             headers["If-None-Match"] = old["etag"]
-        if isinstance(old.get("last_modified"), str) and old["last_modified"]:
+        if _usable_validator(old.get("last_modified")):
             headers["If-Modified-Since"] = old["last_modified"]
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(dest.name + ".part")
@@ -125,6 +126,16 @@ def _cached_meta(meta_path: Path) -> dict:
     except (OSError, ValueError):
         return {}
     return meta if isinstance(meta, dict) else {}
+
+
+# An ETag or HTTP-date as SEC sends them: visible ASCII and spaces, no leading space, no CR/LF.
+_VALIDATOR = re.compile(r"[\x21-\x7e][\x20-\x7e]*")
+
+
+def _usable_validator(v) -> bool:
+    """A cached ETag/Last-Modified that is safe to send back (re-check C2): requests raises
+    InvalidHeader on leading whitespace or CR/LF before any request goes out."""
+    return isinstance(v, str) and _VALIDATOR.fullmatch(v) is not None
 
 
 def sha256_file(path: Path) -> str:
