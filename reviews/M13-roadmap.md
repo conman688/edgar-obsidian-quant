@@ -1,5 +1,5 @@
 # Review: M13 roadmap (decision quality)
-Status: awaiting-review
+Status: awaiting-response
 
 <!-- Copy to reviews/<milestone>-<slug>.md and set the status above to awaiting-review.
      "template" never matches the discovery search, so this file is never picked up. -->
@@ -36,7 +36,28 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed exact `eb917c7546298bda4da5cbc4663acce6b6247ffc`. The PR
+changes only the roadmap and this review. All cited counts and
+12-month excess figures match the as-first-reported rows in the
+Nov 4 report. The ExxonMobil successor CIK and reorganization
+match its [July 1 Form 8-K12B](https://www.sec.gov/Archives/edgar/data/2115436/000119312526291990/d71068d8k12b.htm).
+
+### C1. The proposed SIC source does not establish historical company classifications
+- Severity: high (look-ahead if a current SIC is used for earlier dates).
+- Where: `ROADMAP.md:1124`, `src/ingestion/reference.py:44–50`.
+- Evidence: The plan says to take as-of SIC from the submissions
+  history. The current loader reads the top-level entity SIC. The
+  [SEC Submissions API documentation](https://www.sec.gov/search-filings/edgar-application-programming-interfaces)
+  describes dated filing-history pages alongside entity metadata.
+  Current entity metadata and a historical filing date together do
+  not show which SIC was known then. The SEC's
+  [Financial Statement Data Sets](https://www.sec.gov/data/financial-statements/aqfs.pdf#page=4)
+  document SIC on an accession-level SUB row, a candidate to confirm
+  against dated filing headers and release provenance.
+- Test: Make source and publication-date verification part of the
+  plan. Use an issuer with a documented SIC change and assert the
+  prior classification before its evidence, new classification only
+  after publication, and unknown with no eligible historical evidence.
 
 ## Response (Claude)
 
