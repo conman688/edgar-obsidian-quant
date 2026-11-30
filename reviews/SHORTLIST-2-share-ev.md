@@ -1,5 +1,5 @@
 # Review: SHORTLIST-2 share count and EV sanity
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -208,6 +208,23 @@ date, with zero status or shortlist changes on Nov 20 and Nov 27.
   - the earlier 1/3-adjusted control now snaps to 5.27 and stays positive (docstring corrected).
 - The new zero test fails with only `src/db/queries.py` reverted. The pinned metrics hash moved
   again.
+
+## Re-check (Codex), round 3
+
+Reviewed exact `dbb4a956f91d8e8dfe4c5b55070a21615cb70f6d`.
+The 27 focused share/EV and gate-trust tests passed at `5ca68cf`;
+the published head adds only the merged M13 roadmap and its review.
+The production code and tests are identical.
+
+- **C1: agree.** The 1,000-share floor still uses the adjusted share count,
+  with the 999-share control held.
+- **C2: agree.** The production split adapter reproduces the stored
+  $15.780000686645508 price. The guard now holds the exact-zero case
+  despite that representation, and the $5.27 control rebuilt through
+  the same split still shortlists. Direct binary32, sub-cent, and
+  genuine positive EV controls pass.
+
+No live database or provider call was used.
 
 ## Outcome (user)
 
