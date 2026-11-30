@@ -1090,6 +1090,46 @@ Open questions:
    second case.
 3. Ship Phase 1 on its own first (no network, no screen change)? Recommendation: yes.
 
+### M13 Decision quality (size: M, planned; after shortlist fixes 2-6)
+
+Request (user, 2026-11-29): add these three from an outside review (Google's model, read by Claude).
+Nothing is built. Order: 1, then 2 and 3 in either order.
+
+1. **Backtest power and signal ablation.** `reports/backtest-2026-11-04.md`: the default variant
+   picks on 99 of 177 months, 1.8 names on average, for a 15.2% 12-month excess
+   (as_first_reported). The wider variants already exist and show almost none: `value` (13.4
+   picks) 0.4% and `insider_fcf` (60.5 picks) 2.2%. So more picks is not the aim. The aim is to
+   know how far the default's number can be trusted, and to test M12 signals without fooling
+   ourselves.
+   - A confidence interval for the default's excess: a block bootstrap over months, and the
+     hit-rate interval.
+   - The ablation fixed before any run, in a dated note committed first: which signals
+     (`going_concern`, `late_filing`, cluster sells, 8-K items, `new_13d`), which variants (the
+     default plus a top-N by EV/EBIT, N chosen in the note), and a hold-out period never looked at
+     until the end.
+   - Report every variant tried, not the best one. The survivorship gap stays in every number.
+2. **S-3 / 424B dilution flags.** `submissions.zip` already lists `S-3`, `S-3/A`, `S-3ASR` and
+   `424B*` filings with their dates, so this costs no new download (the same pattern as the NT
+   notices, item 9).
+   - An informational signal for a shelf registration or prospectus supplement in the last 90
+     days, known from its filing date.
+   - First measure volume for priced companies, and the return after a 424B for small caps, as
+     for item 9. Leave out what the form type cannot tell (an ATM programme against a one-off
+     offering) unless a per-filing read is justified.
+3. **CIK lineage and as-of SIC.** XOM moved to holding-company CIK 2115436 with 10-Qs only, so its
+   EBIT and FCF history sits under the old CIK. `companies` holds today's SIC.
+   - A lineage table, predecessor -> successor with the date, filled only from filings that state
+     it: an 8-K12B or 8-K12G3 succession, and the successor's cover page. History is never joined
+     on a name or ticker match.
+   - SIC as of the date, from the submissions history, for the financial exclusion in backtests.
+   - Test on XOM and one other known reorganization; replay the backtest and report what changes.
+
+Also from the same review, already planned: company-specific tags from the FSN `num` table (M11,
+the LPG row; it would also cover CRMD's convertible and UPBD's notes), and weekday freshness (M12
+item 11). Later, when no fix PR is open: split `src/db/queries.py` into a few modules without any
+change in behaviour (an identical scratch screen is the test). The pinned metrics hash still moves
+with every real SQL change; that is by design.
+
 ### Research R1: suggested repositories (from 2026-11-06)
 
 GitHub's AI suggested 11 repositories to study (SEC/XBRL parsing, Form 4, DuckDB ingestion,
@@ -1116,6 +1156,7 @@ M10 after M7, once the M9 two-week check passes
 M12 HIGH PRIORITY: Phase A right after M10's first live weekly run
 M11 after M12 Phase A (reuses M10's instance fetcher and ledger)
 M12 Phase B after M11, Phase C optional
+M13 after shortlist fixes 2-6
 ```
 
 M1 and M3 can run in parallel. M5 (backtest) should finish before trusting M4's defaults.
