@@ -79,7 +79,9 @@ _INSTANTS = {"sh": "shares_outstanding", "cash": "cash", "sti": "st_investments"
              "gw": "goodwill", "eq": "equity"}
 # Debt tags that already include short-term borrowings, so those are not added again.
 _DEBT_INCL_SHORT_TERM = ("DebtLongtermAndShorttermCombinedAmount", "DebtCurrent")
-_FLOWS = ("ebit", "cfo", "capex")
+_FLOWS = ("ebit", "cfo", "capex", "capsw", "capex_generic", "acquisitions_paid")
+# A capex total that can already include capitalized software: software is not deducted again.
+_CAPEX_INCL_SOFTWARE = "PaymentsToAcquireProductiveAssets"
 
 
 def valuation_sql(policy: Policy = "as_last_known") -> str:
@@ -93,6 +95,26 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
     return f"""
     WITH pit AS MATERIALIZED ({concepts_sql(policy, tuple(_INSTANTS.values()) + _FLOWS)}),
     {ctes},
+    capsw_seen AS (SELECT cik, max(period_end) AS last_end FROM pit WHERE concept = 'capsw' GROUP BY cik),
+    gen_legs AS (
+        -- Each generic duration fact of the last 400 days to CFO's period, against the same period's
+        -- capex and tagged acquisitions (a missing acquisition fact explains only a zero leg).
+        SELECT g.cik,
+               bool_or(abs(g.value) >= 1 AND g.period_end >= cfo.period_end - INTERVAL 365 DAY) AS nonzero_recent,
+               -- coalesce: bool_and skips NULLs, so a leg with no matching fact must count as unexplained.
+               bool_and(coalesce(abs(g.value) < 1
+                                 OR abs(g.value - c.value) < 1
+                                 OR abs(g.value - a.value) < 1
+                                 OR abs(g.value - c.value - a.value) < 1, FALSE)) AS explained
+        FROM pit g JOIN cfo USING (cik)
+        LEFT JOIN pit c ON c.cik = g.cik AND c.concept = 'capex'
+             AND c.period_start = g.period_start AND c.period_end = g.period_end
+        LEFT JOIN pit a ON a.cik = g.cik AND a.concept = 'acquisitions_paid'
+             AND a.period_start = g.period_start AND a.period_end = g.period_end
+        WHERE g.concept = 'capex_generic' AND g.period_kind <> 'instant'
+          AND g.period_end > cfo.period_end - INTERVAL 400 DAY AND g.period_end <= cfo.period_end
+        GROUP BY g.cik
+    ),
     px AS (
         SELECT cik, close_raw, price_date FROM prices WHERE price_date <= $as_of
         QUALIFY row_number() OVER (PARTITION BY cik ORDER BY price_date DESC) = 1
@@ -214,9 +236,31 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
                         OR (debt.dropped_recent > 0 AND debt.debt <= 0), FALSE) AS debt_line_dropped,
                ebit.value AS ebit_ttm, ebit.basis AS ebit_basis, ebit.tag AS ebit_tag,
                ebit.period_end AS ebit_period_end, ebit.same_tag AS ebit_same_tag,
-               cfo.value AS cfo_ttm, capex.value AS capex_ttm, cfo.value - capex.value AS fcf_ttm,
+               cfo.value AS cfo_ttm, capex.value AS capex_ttm,
                cfo.period_end AS cfo_period_end, capex.period_end AS capex_period_end,
-               cfo.same_tag AND capex.same_tag AS fcf_same_tag,
+               -- Capitalized software counts only for CFO's own period, and never on top of a
+               -- capex total that may already hold it (review S1, NTWK).
+               CASE WHEN capsw.period_end = cfo.period_end
+                         AND capex.tag IS DISTINCT FROM '{_CAPEX_INCL_SOFTWARE}' THEN capsw.value END AS capsw_ttm,
+               -- Software reported in the last year (any period, review C1: a current YTD with no
+               -- annual base has no TTM) but with no TTM for CFO's period is a missing leg.
+               coalesce(capsw_seen.last_end >= cfo.period_end - INTERVAL 365 DAY
+                        AND capsw.period_end IS DISTINCT FROM cfo.period_end
+                        AND capex.tag IS DISTINCT FROM '{_CAPEX_INCL_SOFTWARE}', FALSE) AS capsw_stale,
+               -- A software bridge mixing ladder tags is untrusted: it may not decide FCF (review C2).
+               coalesce(capsw.period_end = cfo.period_end AND NOT capsw.same_tag
+                        AND capex.tag IS DISTINCT FROM '{_CAPEX_INCL_SOFTWARE}', FALSE) AS capsw_mixed,
+               cfo.same_tag AND capex.same_tag
+                   AND (capsw.same_tag OR capsw.period_end IS DISTINCT FROM cfo.period_end
+                        OR capex.tag IS NOT DISTINCT FROM '{_CAPEX_INCL_SOFTWARE}') AS fcf_same_tag,
+               -- Generic investing purchases are never capex; their scope is unknown unless explained
+               -- (review C3 and re-check 1). With a TTM for CFO's period, a zero TTM is no unknown spend
+               -- (FLOC). Without one (NTWK's FY fallback; a current-only YTD), any nonzero leg in the
+               -- last year counts. Either way every recent leg must equal the same period's capex,
+               -- tagged acquisitions, or their sum; equal TTM totals alone prove nothing.
+               coalesce(CASE WHEN capex_generic.period_end = cfo.period_end THEN abs(capex_generic.value) >= 1
+                             ELSE gen_legs.nonzero_recent END
+                        AND NOT gen_legs.explained, FALSE) AS capex_scope_unclear,
                CASE WHEN gw.period_end = eq.period_end THEN gw.value / nullif(eq.value, 0) END AS goodwill_to_equity,
                hi.hi_52w,
                1 - px.close_raw / nullif(hi.hi_52w, 0) AS drawdown_52w,
@@ -228,16 +272,24 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
                    {{'item': 'debt', 'tag': debt.debt_tag, 'period_end': debt.debt_period_end, 'accns': debt.debt_accns}},
                    {{'item': 'ebit', 'tag': ebit.tag, 'period_end': ebit.period_end, 'accns': ebit.accns}},
                    {{'item': 'cfo', 'tag': cfo.tag, 'period_end': cfo.period_end, 'accns': cfo.accns}},
-                   {{'item': 'capex', 'tag': capex.tag, 'period_end': capex.period_end, 'accns': capex.accns}}
+                   {{'item': 'capex', 'tag': capex.tag, 'period_end': capex.period_end, 'accns': capex.accns}},
+                   {{'item': 'capitalized_software', 'tag': capsw.tag, 'period_end': capsw.period_end,
+                     'accns': CASE WHEN capsw.period_end = cfo.period_end
+                                        AND capex.tag IS DISTINCT FROM '{_CAPEX_INCL_SOFTWARE}' THEN capsw.accns END}}
                ], lambda s: s.accns[1] IS NOT NULL) AS sources
         FROM px
         LEFT JOIN sh USING (cik) LEFT JOIN bs USING (cik)
         LEFT JOIN cash USING (cik) LEFT JOIN sti USING (cik) LEFT JOIN debt USING (cik)
         LEFT JOIN gw USING (cik) LEFT JOIN eq USING (cik)
         LEFT JOIN ebit USING (cik) LEFT JOIN cfo USING (cik) LEFT JOIN capex USING (cik)
+        LEFT JOIN capsw USING (cik) LEFT JOIN capex_generic USING (cik) LEFT JOIN acquisitions_paid USING (cik)
+        LEFT JOIN capsw_seen USING (cik) LEFT JOIN gen_legs USING (cik)
         LEFT JOIN hi USING (cik) LEFT JOIN brk USING (cik) LEFT JOIN tkc USING (cik) LEFT JOIN held USING (cik)
     )
     SELECT *,
+        -- An older capex or software leg is never used as current (review S2, LPG): FCF unknown.
+        CASE WHEN capex_period_end = cfo_period_end AND NOT capsw_stale AND NOT capsw_mixed
+             THEN cfo_ttm - capex_ttm - coalesce(capsw_ttm, 0) END AS fcf_ttm,
         mcap + debt - cash_like AS ev,
         CASE WHEN ebit_ttm > 0 THEN (mcap + debt - cash_like) / ebit_ttm END AS ev_ebit,
         (cash_like - debt) / nullif(mcap, 0) AS net_cash_to_mcap,
@@ -266,9 +318,10 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
             CASE WHEN debt_sources_disagree THEN 'debt_sources_disagree' END,
             CASE WHEN datediff('day', bs_date, $as_of) > {STALE_DAYS} THEN 'stale_balance_sheet' END,
             CASE WHEN ebit_ttm IS NULL THEN 'missing_ebit' WHEN NOT ebit_same_tag THEN 'mixed_ebit_tags' END,
-            CASE WHEN fcf_ttm IS NULL THEN 'missing_fcf'
-                 WHEN cfo_period_end <> capex_period_end THEN 'fcf_period_mismatch'
+            CASE WHEN cfo_ttm IS NULL OR capex_ttm IS NULL THEN 'missing_fcf'
+                 WHEN cfo_period_end <> capex_period_end OR capsw_stale THEN 'fcf_period_mismatch'
                  WHEN NOT fcf_same_tag THEN 'mixed_fcf_tags' END,
+            CASE WHEN capex_scope_unclear THEN 'capex_scope_unclear' END,
             CASE WHEN datediff('day', least(ebit_period_end, cfo_period_end), $as_of) > {STALE_DAYS}
                  THEN 'stale_financials' END
         ], lambda x: x IS NOT NULL) AS issues
