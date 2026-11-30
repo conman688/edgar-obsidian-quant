@@ -5,9 +5,9 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `fix/shortlist-coverage`  PR: PR_URL
-- Diff: `git diff ada4741..HEAD` (main is merged in at publication)
-- Tests: `uv run pytest` -> N_PASSED passed
+- Branch: `fix/shortlist-coverage`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/61
+- Diff: `git diff 588b9f4..HEAD` (main 588b9f4 merged in)
+- Tests: `uv run pytest` -> 778 passed
 - Approval: Conor, 2026-11-29 (fixes 1-6). This is fix 5 of 6: your S6/S7 and my S8. It includes
   your preflight guardrails and the cases you reproduced on ff2c522, 595bb67 and c76e72d.
 
