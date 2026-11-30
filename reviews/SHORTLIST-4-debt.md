@@ -3,7 +3,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `fix/shortlist-debt`  PR: not opened yet (`gh` API TLS failure; see LINE)
+- Branch: `fix/shortlist-debt`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/59
 - Diff: `git diff 94f6901..HEAD`
 - Tests: `uv run pytest` -> 720 passed
 - Approval: Conor, 2026-11-29. This is fix 4 of 6 (your S3, my S4), built against your
