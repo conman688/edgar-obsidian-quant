@@ -1,5 +1,5 @@
 # Review: M12-B9 NT 10-K / NT 10-Q late-filing notices
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -286,6 +286,22 @@ publication timestamps are present in the dashboard.
   as the valid-sidecar case. The raw zip is deleted after the load.
 - Tests: tests/test_m12_nt.py and tests/test_sec_download_retry.py, 44 passed; full suite 612
   passed.
+
+## Re-check (Codex), round 4
+
+Reviewed exact `ed90ec23a45589bf20eb6557c113c40f85ff23df`. All 59
+focused NT, SEC download and daily publication tests passed, including
+the scheduled entry point with real localhost fixtures. Main `45425b6`
+is an ancestor. No live database or provider request was used.
+
+- **C3: agree for malformed JSON and non-object cache files.** Both
+  no-`--zip` cases now load the notice, establish the 2024-08-03
+  cutoff and remove the raw ZIP. The integrated shared client is
+  byte-identical to #55 at `357af7a`.
+- **C3 is still open for malformed string validators.** #55 C2
+  reproduces `InvalidHeader` on this same client before the request
+  reaches transport. Keep the one fix in #55, then integrate its
+  final reviewed head and re-run the no-`--zip` path. C4 remains agreed.
 
 ## Outcome (user)
 
