@@ -73,7 +73,7 @@ the larger is used), `debt_scope_unproved` (debt read through `DebtAndCapitalLea
 its facilities only; it blocks a pass, never a failure, since a partial read is a lower bound), `stale_debt` also when a debt line over 5% of debt, reported in the
 last 400 days, is missing from the newest balance sheet, `share_jump` (>40% share change in a
 year: missed split or M&A), `foreign_filer` (20-F/40-F: ADS price vs ordinary shares),
-`stale_price`, `ticker_change` (the last year's prices were priced under more than one ticker, which may be two securities; journal and backtest returns across a ticker change are unknown), `held_source_action` (a source dividend or split dated before a renamed symbol's first close, where history was already stored, is held in `price_actions_held` instead of being stored: it cannot be tied to either security; returns across it are unknown). Flags, shown but not blocking: `multi_class_risk` (no cover-page share
+`implausible_shares` (under 1,000 shares or a market cap under $1M: a typo or stub count), `one_class_shares` (market cap from a balance-sheet count, not the cover count: one class of a multi-class filer can price the company far too low), `nonpositive_ev` (EV at or below zero, which would pass EV/EBIT trivially), `stale_price`, `ticker_change` (the last year's prices were priced under more than one ticker, which may be two securities; journal and backtest returns across a ticker change are unknown), `held_source_action` (a source dividend or split dated before a renamed symbol's first close, where history was already stored, is held in `price_actions_held` instead of being stored: it cannot be tied to either security; returns across it are unknown). Flags, shown but not blocking: `multi_class_risk` (no cover-page share
 count, so a class count or nothing), `ebit_is_pretax` (pre-tax income stands in for EBIT).
 
 The terminal shows the shortlist and quarantine; `--trace` prints the tag, period and
@@ -333,6 +333,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `tests/test_shortlist_gate_trust.py` | A failure resting on a suspect input quarantines; a verified failure stays a fail |
 | `tests/test_shortlist_debt.py` | Debt ladder tags (UPBD, SMID), no tag is missing not zero (CRMD), dropped lines stay stale (AN), no double count of paper (AR) |
 | `tests/test_shortlist_capex_fcf.py` | FCF deducts capitalized software; generic asset purchases and older capex legs are never used as current capex |
+| `tests/test_shortlist_share_ev.py` | Implausible share counts, one-class balance-sheet counts and EV at or below zero quarantine |
 | `tests/test_m6_vault.py` | Frontmatter comments survive, idempotent sync, hand edits, renamed notes, one note per insider, name order |
 | `tests/test_m7_text.py` | Self-diff and number-only checks, extraction, fetch ledger, PIT redline, forensics, note |
 | `tests/test_m9_ops.py` | Backup checks and retention, run log and health warnings, run lock, killed Form 4 fetch resumes, launchd files |
