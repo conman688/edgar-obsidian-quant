@@ -221,6 +221,9 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
                -- (NVDA: May 24 count, June 10 split) must scale them to the price's basis.
                px.close_raw * sh.value * split_factor(px.cik, sh.period_end)
                    / split_factor(px.cik, px.price_date) AS mcap,
+               -- The count on the price's split basis, for the share floor (review C1: dividing mcap
+               -- by the price again gives 999.9999999999999 for 1,000 shares at $1,048.63).
+               sh.value * split_factor(px.cik, sh.period_end) / split_factor(px.cik, px.price_date) AS shares_adj,
                sh.tag AS shares_tag, sh.period_end AS shares_period_end,
                datediff('day', sh.period_end, $as_of) AS shares_age_days,
                bs.bs_date,
@@ -302,10 +305,11 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
                  WHEN shares_age_days > {STALE_DAYS} THEN 'stale_shares' END,
             -- Sanity (shortlist review S1-S3): a typo count (QVCG: 1 share) or a balance-sheet count
             -- of one class (MIR) makes a company look cheap; only a cover count prices all classes.
-            CASE WHEN mcap < {MIN_MCAP} OR mcap / nullif(close_raw, 0) < {MIN_SHARES} THEN 'implausible_shares' END,
+            CASE WHEN round(mcap, 2) < {MIN_MCAP} OR round(shares_adj, 6) < {MIN_SHARES} THEN 'implausible_shares' END,
             CASE WHEN mcap IS NOT NULL AND shares_tag IS DISTINCT FROM '{DEI_SHARES}' THEN 'one_class_shares' END,
             -- EV at or below zero passes "EV/EBIT < 6" trivially; the 26 with positive EBIT on 11-13 were all data errors.
-            CASE WHEN mcap + debt - cash_like <= 0 THEN 'nonpositive_ev' END,
+            -- At cent precision (review C2: an exact zero floats to 3.7e-09 and passed as positive).
+            CASE WHEN round(mcap + debt - cash_like, 2) <= 0 THEN 'nonpositive_ev' END,
             CASE WHEN price_age_days > {STALE_PRICE_DAYS} THEN 'stale_price' END,
             CASE WHEN close_raw < {MIN_PRICE} THEN 'penny_price' END,
             CASE WHEN price_break THEN 'price_break' END,

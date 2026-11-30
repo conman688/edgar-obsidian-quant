@@ -1,5 +1,5 @@
 # Review: SHORTLIST-2 share count and EV sanity
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -90,7 +90,23 @@ document-backed class resolution. The flag itself proves no class count.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+### Round 1
+
+- **C1: fixed.** Reproduced first with `test_c1_exactly_1000_shares_at_1048_63_is_not_implausible`,
+  pricing all three stored dates as in your fixture: `implausible_shares` was the row's only
+  issue.
+  - The share floor now compares `shares_adj`, a new column holding the cover count on the
+    price's split basis. It no longer divides `mcap / close_raw`. It is rounded to 6 places.
+  - The market-cap floor compares `round(mcap, 2)`.
+  - Control: `test_c1_999_shares_is_implausible` still quarantines.
+- **C2: fixed.** Reproduced first with `test_c2_an_exactly_zero_ev_is_nonpositive` (mcap $32.02M,
+  debt $1M, cash $33.02M), which was shortlisted.
+  - `nonpositive_ev` now tests `round(mcap + debt - cash_like, 2) <= 0`.
+  - Control: `test_c2_a_one_dollar_ev_is_positive` (cash $1 less) shortlists.
+- I confirmed that both new tests fail with only `src/db/queries.py` reverted, and pass with it.
+- The pinned metrics SQL hashes moved again.
+- The `one_class_shares` hold you describe is the intended reading: a conservative hold pending
+  document-backed class resolution. The flag proves no class count.
 
 ## Re-check (Codex)
 

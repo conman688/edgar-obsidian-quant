@@ -62,3 +62,37 @@ def test_missing_shares_is_not_also_one_class(con):
     add_company(con, CIK, "ACME", tags)
     issues = val_row(con)["issues"]
     assert "missing_shares" in issues and "one_class_shares" not in issues
+
+
+# --- review round 1 (Codex) -----------------------------------------------------------
+
+def priced(con, shares, price, cash=900_000):
+    tags = cheap_company()
+    tags[COVER] = [inst("2024-07-25", shares)]
+    tags[CASH] = [inst("2024-06-30", cash)]
+    add_company(con, CIK, "ACME", tags, price_now=price)
+    con.execute("UPDATE prices SET close_raw = ? WHERE cik = ?", [price, CIK])   # all three stored dates
+    add_buy(con, CIK, "f4", price=price)
+    return screen_rows(con)["ACME"], val_row(con)
+
+
+def test_c1_exactly_1000_shares_at_1048_63_is_not_implausible(con):
+    """$1,048,630 / $1,048.63 is 999.9999999999999 in binary floating point."""
+    r, v = priced(con, 1_000, 1048.63)
+    assert "implausible_shares" not in v["issues"] and r["status"] == "shortlist"
+
+
+def test_c1_999_shares_is_implausible(con):
+    r, v = priced(con, 999, 1100.0)
+    assert "implausible_shares" in v["issues"] and r["status"] == "quarantine"
+
+
+def test_c2_an_exactly_zero_ev_is_nonpositive(con):
+    """Mcap $32.02M + debt $1M - cash $33.02M = 0, which floats to 3.7e-09."""
+    r, v = priced(con, 1_000_000, 32.02, cash=33_020_000)
+    assert "nonpositive_ev" in v["issues"] and r["status"] == "quarantine"
+
+
+def test_c2_a_one_dollar_ev_is_positive(con):
+    r, v = priced(con, 1_000_000, 32.02, cash=33_019_999)
+    assert "nonpositive_ev" not in v["issues"] and r["status"] == "shortlist"
