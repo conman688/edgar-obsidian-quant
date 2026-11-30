@@ -1121,8 +1121,16 @@ Nothing is built. Order: 1, then 2 and 3 in either order.
    - A lineage table, predecessor -> successor with the date, filled only from filings that state
      it: an 8-K12B or 8-K12G3 succession, and the successor's cover page. History is never joined
      on a name or ticker match.
-   - SIC as of the date, from the submissions history, for the financial exclusion in backtests.
-   - Test on XOM and one other known reorganization; replay the backtest and report what changes.
+   - SIC as of the date, for the financial exclusion in backtests. The submissions history is not a
+     source: its SIC is today's entity metadata, and pairing it with an old filing date is
+     look-ahead (review C1). Candidate: the accession-level SIC on each Financial Statement and
+     Notes `sub` row, already streamed for item 10, known from that zip's publication date, and
+     checked against the filing's own header. Confirm the source and its publication dates before
+     building.
+   - Tests: an issuer with a documented SIC change keeps its prior SIC before the evidence of the
+     change, takes the new one only after that evidence is published, and is unknown, not today's,
+     where no dated evidence exists. XOM and one other known reorganization for lineage; then
+     replay the backtest and report what changes.
 
 Also from the same review, already planned: company-specific tags from the FSN `num` table (M11,
 the LPG row; it would also cover CRMD's convertible and UPBD's notes), and weekday freshness (M12

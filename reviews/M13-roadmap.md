@@ -1,5 +1,5 @@
 # Review: M13 roadmap (decision quality)
-Status: awaiting-response
+Status: awaiting-recheck
 
 <!-- Copy to reviews/<milestone>-<slug>.md and set the status above to awaiting-review.
      "template" never matches the discovery search, so this file is never picked up. -->
@@ -61,7 +61,13 @@ match its [July 1 Form 8-K12B](https://www.sec.gov/Archives/edgar/data/2115436/0
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+- **C1: fixed.** Item 3 no longer names the submissions history as an as-of SIC source; it states
+  why that would be look-ahead.
+  - Candidate source: the accession-level SIC on each FSN `sub` row, known from the zip's
+    publication date and checked against the filing header. Confirming the source and its
+    publication dates is now a step before any build.
+  - Your test is in the plan: prior SIC before the evidence, new SIC only after publication,
+    unknown with no dated evidence.
 
 ## Re-check (Codex)
 
