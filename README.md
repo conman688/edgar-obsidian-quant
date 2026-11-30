@@ -129,7 +129,9 @@ reading only and never change status or rank. A section "8-K events" lists Forms
 8-K/A with Item 4.02 (non-reliance), 4.01 (auditor change), 2.06 (impairment) or 3.01 (listing
 notice) in the last year and 5.02 (any director or officer change) in the last 90 days, each a
 signal too, plus the date of the last results 8-K (Item 2.02). `ingest companies` stores them
-from the same `submissions.zip`, so they refresh on Saturdays. A "Short interest" line gives
+from the same `submissions.zip`, so they refresh on Saturdays. The same section gives the NT 10-K
+/ NT 10-Q late-filing notices of the last 2 years (signal `late_filing` for one in the last 90
+days), from the same archive. A "Short interest" line gives
 FINRA's newest known cycle: short shares as a share of shares outstanding (signal
 `high_short_interest` at 10% or more) and days to cover. An "Institutional holders (13F)" line
 gives the newest quarter past its filing deadline: managers reporting a position, their shares as
@@ -342,6 +344,12 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 - 8-K events (M12) are known from their SEC filing date (`filed <= as_of`), never the acceptance
   time. Items are SEC's raw string, matched as whole tokens; the legacy numbers used before
   2004-08-23 are not mapped to the current ones.
+- NT 10-K / NT 10-Q notices (M12) are known from their filing date. Their report date is SEC
+  metadata that can name the wrong period, so it is stored but never read: the screen does not
+  infer whether the late report came. Counts are NULL until a snapshot's notices are loaded, and
+  run only to the day the loaded snapshots are complete through, shown as `nt_known_through`:
+  the day before the earlier of the archive's 20-company filing horizon and SEC's Last-Modified
+  for those bytes. Without that provenance the count is unknown.
 - FINRA short interest (M12) is known at the later of 9 weekdays after its settlement date
   (FINRA publishes after 7 business days) and the day it was first fetched, because rows are
   revised in place; it is matched to companies by current ticker. FINRA requests use a

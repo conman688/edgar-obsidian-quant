@@ -27,11 +27,12 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from src.db.pit import Policy
-from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, UNTRUSTED_SHARE_ISSUES, cluster_buys_sql,
-                             events_8k_sql, form144_coverage_sql, form144_sql, going_concern_coverage_sql,
-                             going_concern_sql, insider_flow_sql, institutional_sql, last_results_8k_sql,
-                             share_trend_sql, short_interest_sql, stakes_coverage_sql, stakes_sql,
-                             valuation_sql)
+from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, LATE_FILING_DAYS, UNTRUSTED_SHARE_ISSUES,
+                             cluster_buys_sql, events_8k_sql, form144_coverage_sql, form144_sql,
+                             going_concern_coverage_sql, going_concern_sql, insider_flow_sql,
+                             institutional_sql, last_results_8k_sql, late_filings_coverage_sql,
+                             late_filings_sql, share_trend_sql, short_interest_sql, stakes_coverage_sql,
+                             stakes_sql, valuation_sql)
 
 
 @dataclass(frozen=True)
@@ -142,6 +143,8 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
     cov AS ({stakes_coverage_sql()}),
     f144 AS ({form144_sql()}),
     cov144 AS ({form144_coverage_sql()}),
+    nt AS ({late_filings_sql()}),
+    covnt AS ({late_filings_coverage_sql()}),
     gcv AS ({going_concern_sql()}),
     gck AS ({going_concern_coverage_sql()}),
     x0 AS (
@@ -190,6 +193,8 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
                         CASE WHEN r.short_interest_pct >= {HIGH_SHORT_INTEREST} THEN 'high_short_interest' END,
                         CASE WHEN st.new_13d THEN 'new_13d' END,
                         CASE WHEN cov144.has_144 AND f144.pending_n > 0 THEN 'form144_pending' END,
+                        CASE WHEN nt.nt_last_filed > $as_of - INTERVAL {LATE_FILING_DAYS} DAY
+                             THEN 'late_filing' END,
                         CASE WHEN gcv.gc_label = 'gc' THEN 'going_concern' END],
                        lambda x: x IS NOT NULL) AS signals,
            ev.accns AS form8k_accns, res.last_results_8k,
@@ -212,6 +217,11 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
            CASE WHEN cov144.has_144 THEN coalesce(f144.unchecked, 0) END AS form144_unchecked_90d,
            CASE WHEN cov144.has_144 THEN CAST(coalesce(f144.unchecked_usd, 0) AS DOUBLE) END AS form144_unchecked_usd,
            CASE WHEN cov144.has_144 THEN f144.last_filed END AS form144_last_filed,
+           -- NT 10-K / NT 10-Q late-filing notices (M12-B9); the count is NULL without a dated snapshot. It
+           -- runs to nt_known_through, the last day the loaded snapshots cover (review C1).
+           CASE WHEN covnt.has_nt THEN coalesce(nt.nt_count_2y, 0) END AS nt_count_2y,
+           nt.nt_last_filed, nt.nt_last_form,       -- observed: shown even when the count is unknown
+           covnt.nt_known_through,
            -- Going-concern doubt in the latest 10-K (M12 item 10): NULL without full coverage of the
            -- window or without a 10-K in it, so a gap never reads as "no doubt".
            CASE WHEN gcv.gc_label IS NOT NULL AND gcv.gc_label <> 'unreadable' THEN gcv.gc_label = 'gc' END AS going_concern,
@@ -221,6 +231,7 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
     LEFT JOIN res ON res.cik = r.cik
     LEFT JOIN st ON st.cik = r.cik CROSS JOIN cov
     LEFT JOIN f144 ON f144.cik = r.cik CROSS JOIN cov144
+    LEFT JOIN nt ON nt.cik = r.cik CROSS JOIN covnt
     LEFT JOIN gcv ON gcv.cik = r.cik CROSS JOIN gck
     ORDER BY r.as_of, CASE r.status WHEN 'shortlist' THEN 0 WHEN 'quarantine' THEN 1 ELSE 2 END,
              r.ev_ebit NULLS LAST, r.cik

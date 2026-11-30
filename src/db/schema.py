@@ -548,7 +548,30 @@ CREATE TABLE IF NOT EXISTS form144_notices (
     acquired_how      VARCHAR                 -- distinct natures of acquisition, '; '-joined
 );
 """),
-    # 16 (#51 NT notices) is taken on its branch; versions are a set.
+    (16, """
+-- M12-B9: NT 10-K / NT 10-Q late-filing notices (Form 12b-25) from submissions.zip, loaded beside
+-- the 8-Ks. Known at the filing date. report_date is SEC's metadata and can be wrong.
+CREATE TABLE IF NOT EXISTS filings_nt (
+    accn         VARCHAR   NOT NULL,
+    cik          INTEGER   NOT NULL,
+    form         VARCHAR   NOT NULL,     -- 'NT 10-K' | 'NT 10-K/A' | 'NT 10-Q' | 'NT 10-Q/A'
+    filed        DATE      NOT NULL,
+    accepted     TIMESTAMP,
+    report_date  DATE,
+    items        VARCHAR,                -- always NULL: the 8-K row layout, shared by the loader
+    primary_doc  VARCHAR,
+    PRIMARY KEY (accn, cik)
+);
+-- Each snapshot with a trustworthy date, and the last day it is complete through: the day before
+-- the earlier of its quorum horizon (the newest day 20 company files had filed by) and SEC's
+-- Last-Modified for those exact bytes. No provenance: no row, so counts stay unknown.
+CREATE TABLE IF NOT EXISTS filings_nt_snapshots (
+    sha256            VARCHAR   PRIMARY KEY,
+    complete_through  DATE      NOT NULL,
+    published_et      TIMESTAMP NOT NULL,   -- SEC's Last-Modified, Eastern time
+    loaded_at         TIMESTAMP NOT NULL
+);
+"""),
     (17, """
 -- M12 item 10: going-concern doubt in 10-Ks from SEC's Financial Statement and Notes zips.
 -- One row per zip loaded: the filing dates it covers (from its name) and the day its rows are
