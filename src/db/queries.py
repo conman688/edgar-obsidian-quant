@@ -70,6 +70,9 @@ MIN_PRICE = 1.0               # below $1 a quote moves a tick at a time and cann
 # shares replaced under the same ticker, an unadjusted reverse split), not a market move.
 PRICE_BREAK = 10.0
 DEI_SHARES = "EntityCommonStockSharesOutstanding"
+# Below these a share count is a typo or a stub, not a listed company (QVCG reported 1 share).
+MIN_SHARES = 1_000
+MIN_MCAP = 1_000_000
 
 _INSTANTS = {"sh": "shares_outstanding", "cash": "cash", "sti": "st_investments", "dt": "debt_total",
              "dc": "debt_current", "dn": "debt_noncurrent", "stb": "short_term_debt",
@@ -245,6 +248,12 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
         list_filter([
             CASE WHEN mcap IS NULL THEN 'missing_shares'
                  WHEN shares_age_days > {STALE_DAYS} THEN 'stale_shares' END,
+            -- Sanity (shortlist review S1-S3): a typo count (QVCG: 1 share) or a balance-sheet count
+            -- of one class (MIR) makes a company look cheap; only a cover count prices all classes.
+            CASE WHEN mcap < {MIN_MCAP} OR mcap / nullif(close_raw, 0) < {MIN_SHARES} THEN 'implausible_shares' END,
+            CASE WHEN mcap IS NOT NULL AND shares_tag IS DISTINCT FROM '{DEI_SHARES}' THEN 'one_class_shares' END,
+            -- EV at or below zero passes "EV/EBIT < 6" trivially; the 26 with positive EBIT on 11-13 were all data errors.
+            CASE WHEN mcap + debt - cash_like <= 0 THEN 'nonpositive_ev' END,
             CASE WHEN price_age_days > {STALE_PRICE_DAYS} THEN 'stale_price' END,
             CASE WHEN close_raw < {MIN_PRICE} THEN 'penny_price' END,
             CASE WHEN price_break THEN 'price_break' END,
