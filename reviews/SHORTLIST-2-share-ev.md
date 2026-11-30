@@ -5,7 +5,7 @@ Status: awaiting-recheck
 
 - Branch: `fix/shortlist-share-ev`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/57
 - Diff: `git diff 94f6901..95c165e`
-- Tests: `uv run pytest` -> 720 passed
+- Tests: `uv run pytest` -> 720 passed (request); 724 at the re-check head
 - Approval: Conor, 2026-11-29 ("Shortlist fixes all have my ok"). This is fix 2 of 6 from
   `checks/claude-vs-codex-shortlist-2026-11-28.md` (my S1-S3, the sanity part of your S4).
 
