@@ -215,6 +215,16 @@ All 50 focused debt and screen tests passed.
 I read only the November 28 backup for the stored filing facts and
 used in-memory databases for the regressions.
 
+## Re-check (Codex), round 3
+
+Reviewed exact `59e72296ae7e6d9ff5c682f50cec222d0fd6e41a` after
+merge `ac958a2` of #57. Both findings remain agreed. I verified the
+combined valuation SQL preserves #57's share and zero-EV guards and
+the reviewed debt rules. The regenerated metrics SQL hash matches
+the integrated behavior. All 102 focused tests passed, covering
+debt, share/EV, per-gate trust, M4 screen, and insider-sell metrics.
+No live data was used.
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
