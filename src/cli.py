@@ -206,6 +206,18 @@ def ingest_macro(con, args) -> None:
                                             if c.failed else ""))
 
 
+def ingest_securities(con, args) -> None:
+    """The cover page of each priced, non-financial company's latest 10-K or 10-Q: which security
+    each listed symbol is (shortlist fix 6b). Manual: not part of `ingest all` or any schedule."""
+    from src.ingestion import securities
+    ciks = [c for (c,) in con.execute("""SELECT ps.cik FROM price_status ps JOIN companies c USING (cik)
+                                          WHERE NOT c.is_financial AND NOT c.is_shell ORDER BY 1""").fetchall()]
+    if args.limit:
+        ciks = ciks[:args.limit]
+    got = securities.fetch(con, _client(), ciks, date.today())
+    print("securities: " + ", ".join(f"{k} {v:,}" for k, v in sorted(got.items())))
+
+
 def ingest_13f(con, args) -> None:
     """13F holdings per quarter (M12-B6): fails-to-deliver files for the CUSIP map, then each
     data-set zip not loaded yet. Manual: not part of `ingest all` or any schedule."""
@@ -256,7 +268,7 @@ def ingest_fsn(con, args) -> None:
 
 INGEST_JOBS = {"tickers": [ingest_tickers], "companies": [ingest_companies], "facts": [ingest_facts],
                "prices": [ingest_prices], "form4": [ingest_form4], "short-interest": [ingest_short_interest],
-               "macro": [ingest_macro], "13f": [ingest_13f], "13dg": [ingest_13dg], "144": [ingest_144], "fsn": [ingest_fsn],
+               "macro": [ingest_macro], "13f": [ingest_13f], "13dg": [ingest_13dg], "144": [ingest_144], "securities": [ingest_securities], "fsn": [ingest_fsn],
                "all": [ingest_tickers, ingest_companies, ingest_facts, ingest_prices, ingest_form4,
                        ingest_short_interest, ingest_macro]}
 
@@ -534,7 +546,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     ing = sub.add_parser("ingest", help="download and load SEC data")
-    ing.add_argument("what", choices=["tickers", "companies", "facts", "prices", "form4", "short-interest", "macro", "13f", "13dg", "144", "fsn", "all"])
+    ing.add_argument("what", choices=["tickers", "companies", "facts", "prices", "form4", "short-interest", "macro", "13f", "13dg", "144", "fsn", "securities", "all"])
     ing.add_argument("--zip", help="use an already-downloaded zip instead of fetching")
     ing.add_argument("--cik", type=int, action="append", help="load only these CIKs (repeatable)")
     ing.add_argument("--keep-raw", action="store_true", help="keep downloaded zips after loading")

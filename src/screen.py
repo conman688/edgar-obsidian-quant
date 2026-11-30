@@ -77,7 +77,7 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known")
 # not doubt about the data, so it suspects nothing. The insider filter has no data issue yet.
 _PRICE_ISSUES = ("stale_price", "price_break", "ticker_change", "held_source_action")
 _MCAP_ISSUES = _PRICE_ISSUES + ("missing_shares", "stale_shares", "share_jump", "foreign_filer",
-                                "implausible_shares", "one_class_shares")
+                                "implausible_shares", "one_class_shares", "priced_security_not_common")
 _BALANCE_ISSUES = ("missing_cash", "stale_cash", "missing_debt", "stale_debt", "debt_sources_disagree",
                    "stale_balance_sheet")
 GATE_ISSUES = {
