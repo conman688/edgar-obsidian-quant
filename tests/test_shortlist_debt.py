@@ -74,3 +74,72 @@ def test_ar_a_combined_total_already_holds_commercial_paper_without_any_current_
     add_company(con, CIK, "AR", tags)
     r = val_row(con)
     assert r["debt"] == 2_781_812_000 and "debt_sources_disagree" not in r["issues"]
+
+
+# --- review round 1 (Codex) ---------------------------------------------------------------
+
+from tests.test_m4_screen import add_buy, flow, screen_rows  # noqa: E402
+
+COVER = ("dei", "EntityCommonStockSharesOutstanding", "shares")
+
+
+def big(debt_tags, cash=800_000_000):
+    """Mcap $1B (10M shares at $100), EBIT $200M, FCF positive, a qualifying buy."""
+    tags = debt_free()
+    tags[COVER] = [inst("2024-07-25", 10_000_000)]
+    tags[(GAAP, "CashAndCashEquivalentsAtCarryingValue", "USD")] = [inst("2024-06-30", cash)]
+    tags[(GAAP, "OperatingIncomeLoss", "USD")] = flow(200_000_000)
+    tags[(GAAP, "NetCashProvidedByUsedInOperatingActivities", "USD")] = flow(150_000_000)
+    tags[(GAAP, "PaymentsToAcquirePropertyPlantAndEquipment", "USD")] = flow(50_000_000)
+    tags.update(debt_tags)
+    return tags
+
+
+def screened(con, tags):
+    add_company(con, CIK, "ACME", tags, price_now=100.0)
+    con.execute("UPDATE prices SET close_raw = 100.0 WHERE cik = ?", [CIK])
+    add_buy(con, CIK, "f4", price=100.0)
+    return screen_rows(con)["ACME"], val_row(con)
+
+
+def test_c1_a_partial_facility_total_cannot_pass_as_complete(con):
+    """UPBD's $911.25M is gross facilities only (notes are separate). On a passing fixture it gave
+    EV/EBIT 5.56 and 11.1% net debt: a shortlist on unproved scope."""
+    r, v = screened(con, big({(GAAP, "DebtAndCapitalLeaseObligations", "USD"): [inst("2024-06-30", 911_250_000)]}))
+    assert "debt_scope_unproved" in v["issues"] and r["status"] == "quarantine"
+
+
+def test_c1_a_total_reconciled_by_its_split_is_proven(con):
+    r, v = screened(con, big({
+        (GAAP, "DebtAndCapitalLeaseObligations", "USD"): [inst("2024-06-30", 911_250_000)],
+        (GAAP, "LongTermDebtCurrent", "USD"): [inst("2024-06-30", 45_000_000)],
+        (GAAP, "LongTermDebtNoncurrent", "USD"): [inst("2024-06-30", 866_250_000)]}))
+    assert "debt_scope_unproved" not in v["issues"] and r["status"] == "shortlist"
+
+
+def test_c1_a_partial_total_that_already_fails_debt_stays_a_fail(con):
+    """A partial read is a lower bound: failing on it is a proved failure."""
+    r, v = screened(con, big({(GAAP, "DebtAndCapitalLeaseObligations", "USD"): [inst("2024-06-30", 1_500_000_000)]}))
+    assert r["status"] == "fail" and "debt" in r["failed_filters"]
+
+
+def test_c2_a_total_equal_to_the_split_with_paper_includes_paper(con):
+    """Total $101M = current $5M + noncurrent $95M + paper $1M exactly; it is also within 1% of
+    the split without paper. The exact match decides: debt $101M, not $102M."""
+    tags = debt_free()
+    tags[(GAAP, "DebtLongtermAndShorttermCombinedAmount", "USD")] = [inst("2024-06-30", 101_000_000)]
+    tags[(GAAP, "LongTermDebtCurrent", "USD")] = [inst("2024-06-30", 5_000_000)]
+    tags[(GAAP, "LongTermDebtNoncurrent", "USD")] = [inst("2024-06-30", 95_000_000)]
+    tags[(GAAP, "CommercialPaper", "USD")] = [inst("2024-06-30", 1_000_000)]
+    add_company(con, CIK, "ACME", tags)
+    assert val_row(con)["debt"] == 101_000_000
+
+
+def test_c2_wmt_a_total_equal_to_the_split_without_paper_excludes_it(con):
+    tags = debt_free()
+    tags[(GAAP, "DebtLongtermAndShorttermCombinedAmount", "USD")] = [inst("2024-06-30", 100_000_000)]
+    tags[(GAAP, "LongTermDebtCurrent", "USD")] = [inst("2024-06-30", 5_000_000)]
+    tags[(GAAP, "LongTermDebtNoncurrent", "USD")] = [inst("2024-06-30", 95_000_000)]
+    tags[(GAAP, "ShortTermBorrowings", "USD")] = [inst("2024-06-30", 1_000_000)]
+    add_company(con, CIK, "ACME", tags)
+    assert val_row(con)["debt"] == 101_000_000

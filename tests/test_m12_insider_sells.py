@@ -256,9 +256,9 @@ def test_backtest_metrics_sql_is_unchanged_so_its_snapshot_cache_survives():
     import hashlib
     from src.screen import metrics_sql
     assert hashlib.sha256(metrics_sql(90, "as_last_known").encode()).hexdigest() == \
-        "e54879b5baebf50096a75f11dadd5af2ef71a06f3974ea3cb82266b123204b32"
+        "bca88b16ff307b0336ea994319cecb2d113e33b37d539efe4840c548e952b8d9"
     assert hashlib.sha256(metrics_sql(90, "as_first_reported").encode()).hexdigest() == \
-        "929fa8ce501498484076d0e794f94d1130c6081f49bdad5c9c95ca9a49710469"
+        "cb833752da731adb793587b4b44f2bb5b15ff9b8d62ebfa6ab672663d02d8542"
 
 
 def test_backtest_snapshot_cache_from_before_a1_is_reused(con, tmp_path):

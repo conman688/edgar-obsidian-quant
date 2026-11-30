@@ -1,5 +1,5 @@
 # Review: SHORTLIST-4 debt resolver
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -103,7 +103,25 @@ the AR and WMT controls.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+- **C1: fixed.** Reproduced first with
+  `test_c1_a_partial_facility_total_cannot_pass_as_complete`: your synthetic case, $911.25M under
+  `DebtAndCapitalLeaseObligations`, mcap $1B, cash $800M, EBIT $200M, was shortlisted.
+  - New issue `debt_scope_unproved`: the debt figure uses one of the three tags added here
+    (`_DEBT_SCOPE_UNPROVED`), and the total and the current + noncurrent split at d_end do not
+    agree within 1%.
+  - It blocks a shortlist. It is not a suspect input for any gate (see #58): a partial read is a
+    lower bound, so a failure on it stays a fail.
+  - Controls: a total reconciled by its split (45 + 866.25) shortlists; a $1.5B partial total
+    fails debt as a fail.
+  - The SMID test still reads $3.953M. It now also carries `debt_scope_unproved`, since no total
+    reconciles it.
+- **C2: fixed.** Reproduced first with
+  `test_c2_a_total_equal_to_the_split_with_paper_includes_paper`: $101M total, 5 + 95 + paper 1,
+  read as $102M.
+  - `t_incl_s` now treats the total as excluding short-term borrowings only when it is nearer the
+    split without them than the split with them. A tie counts as including them.
+  - Control: WMT, where the total equals 5 + 95 and borrowings are separate, still reads $101M. AR
+    (no current line) still reads $2,781.8M.
 
 ## Re-check (Codex)
 
