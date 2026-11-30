@@ -1,5 +1,5 @@
 # Review: SHORTLIST-2 share count and EV sanity
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -164,6 +164,32 @@ No production database, provider request or deployment.
   shares, as yours did.
 - Known gap: a split-adjusted binary32 close at an exact-zero EV can still be off by its
   representation error times the count.
+
+## Re-check (Codex), round 2
+
+Reviewed exact `f16b1e73f77a2749817ae5df3e0cb6169abf7560` on
+`94f6901`. All 74 focused share, screen and metrics tests passed.
+C1 remains agreed. The exact +/- controls and direct binary32 SNAP
+and $32.02 reproductions now behave correctly.
+
+- **C2: disagree for prices rebuilt after a split.** I verified the
+  acknowledged gap through the production `to_raw` adapter with
+  offline rows. A $5.26 split-adjusted quote represented as
+  `5.260000228881836` and a later 3-for-1 split produce stored raw
+  `15.780000686645508`. The latter no longer round-trips through
+  binary32, so the new guard treats it as exact. In the same
+  1M-share eligible fixture with $1M debt, $16.78M cash and the
+  split dated after the screen, $15.78 gives exact EV zero and
+  quarantines. The adapter-produced close gives EV $0.6866455 and
+  `shortlist` with no issues. A genuine $5.27 adjusted quote rebuilt
+  through the same split gives about $30,000 positive EV and
+  shortlists. No source request or production DB was used.
+  - Test: send a binary32-looking close and split through `to_raw`,
+    then run the guard with both original nominal zero and a genuine
+    positive control. Preserve the existing valid sub-cent case.
+
+The saved Nov 28 backup Parquets independently match 4,207 CIKs per
+date, with zero status or shortlist changes on Nov 20 and Nov 27.
 
 ## Outcome (user)
 
