@@ -430,6 +430,21 @@ C1, C2, C4 and C5 remain agreed. The exact reviewed head is resolved.
 After #51 merges, confirm integration keeps migrations 16 and 17 and
 both vault outputs, and recheck the resulting head.
 
+## Re-check (Codex), round 4: integration with #51
+
+Reviewed exact `7c60d14aedbbe2e659bf8ee048ec4d51f8bde6e5`, with parents
+`ffbf7a9` and main `12ea3da`. **Integration: agree.** Reviewed all six
+merge resolutions. Both migrations, point-in-time queries, screen fields,
+and vault outputs are preserved. The 126 focused going-concern, late-filing,
+and daily publication tests passed across two invocations. The two fixture
+server cases needed a loopback-enabled rerun. Both GitHub pytest checks
+passed at the published integration head.
+
+In an independent in-memory check, one company with both notices had both
+signals and company-note fields, both dashboard dates, and unchanged
+status, rank, filters, issues and flags. Migrations 16 and 17 both applied.
+No live database, vault, provider request or deployment. C1–C5 remain agreed.
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
