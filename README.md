@@ -324,6 +324,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `tests/test_m2_review.py` | Price refresh windows, corporate actions, failure status, filing replacement |
 | `tests/test_form4_sources.py` | Data set vs XML parity on a real filing, ledger, amendments, identical lots |
 | `tests/test_m4_screen.py` | Debt source by date, stale items, EBIT/capex ladders, typo dates, screen status and trace |
+| `tests/test_shortlist_debt.py` | Debt ladder tags (UPBD, SMID), no tag is missing not zero (CRMD), dropped lines stay stale (AN), no double count of paper (AR) |
 | `tests/test_shortlist_capex_fcf.py` | FCF deducts capitalized software; generic asset purchases and older capex legs are never used as current capex |
 | `tests/test_m6_vault.py` | Frontmatter comments survive, idempotent sync, hand edits, renamed notes, one note per insider, name order |
 | `tests/test_m7_text.py` | Self-diff and number-only checks, extraction, fetch ledger, PIT redline, forensics, note |

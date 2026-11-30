@@ -164,10 +164,12 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
                coalesce(n_end = d_end, FALSE) AS has_n,
                coalesce(s_end = d_end, FALSE) AS has_s,
                -- A "short and long term" total that equals current + noncurrent LTD leaves
-               -- short-term borrowings out (WMT), whatever its name says.
+               -- short-term borrowings out (WMT), whatever its name says. With no current line the
+               -- test is FALSE, not NULL: NULL made AR's total exclude its paper, which was then
+               -- added twice (shortlist fix 4).
                coalesce(t_tag IN {_DEBT_INCL_SHORT_TERM}
-                        AND NOT (t_end = d_end AND c_end = d_end AND n_end = d_end
-                                 AND abs(t_val - c_val - n_val) <= 0.01 * abs(t_val)), FALSE) AS t_incl_s,
+                        AND NOT coalesce(t_end = d_end AND c_end = d_end AND n_end = d_end
+                                         AND abs(t_val - c_val - n_val) <= 0.01 * abs(t_val), FALSE), FALSE) AS t_incl_s,
                coalesce(c_tag IN {_DEBT_INCL_SHORT_TERM}, FALSE) AS c_incl_s
         FROM debt_src
     ),
