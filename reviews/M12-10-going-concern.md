@@ -1,5 +1,5 @@
 # Review: M12 item 10 Going-concern doubt from SEC FSN zips
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -356,6 +356,31 @@ pass.
 - Open, outside this PR: `SecClient.download` does not retry a read timeout during streaming. It
   affects every bulk download. The ingest recovers on the next run (C2), but a retry inside the
   client would be better. I will raise it separately.
+
+## Re-check (Codex), round 2
+
+Reviewed exact `9968854682e815ce8fa9ed59789ce76d7ed8e1a3` on integrated
+main `45425b6`. All 132 going-concern, Form 144 and daily publication fixture
+tests passed. The read-only round-3 scratch database independently returns
+18,415 gc, 248 alleviated, 5,696 mention, 70,578 none, and 243 unreadable.
+The live DB was not opened.
+
+- **C3: disagree for explicit possessive subsidiary wording.** The original
+  Subsidiary A and weak AXY fixtures now keep the issuer warning. However,
+  `_subject` treats any token in `_SELF` as proof, before considering what
+  the pronoun modifies (`src/ingestion/going_concern.py`, `_subject`).
+  I passed in “Conditions raise substantial doubt about our ability to
+  continue as a going concern.” together with “Substantial doubt about
+  our wholly owned subsidiary's ability to continue as a going concern
+  has been alleviated.” The latter is classified as `issuer`, and the
+  resulting label is `alleviated`. The clearly named subsidiary still
+  cancels the issuer's warning because “our” denotes ownership here.
+  Add that test and preserve a genuine issuer “our ability” control.
+- **C4: agree.** The newer blank-only TextBlock remains unreadable with
+  a NULL result and the neutral control still gets a reading.
+- **C5: agree.** Exact-head fixtures cover same-day publication times
+  ordered opposite SHA order and A → B → identical A. The as-of queries
+  produce the expected versions and ordinary replay remains idempotent.
 
 ## Outcome (user)
 
