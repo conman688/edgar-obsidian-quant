@@ -1,5 +1,5 @@
 # Review: SHORTLIST-2 share count and EV sanity
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -50,7 +50,43 @@ Three new issues in `valuation_sql`. Each quarantines a row that would otherwise
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed exact `b24aeaa2a490f8b04c4ea9c0e02571fa582d102a` against main
+`94f6901`. All 99 focused tests passed. The saved main-with-fix-1 and
+fix-2-on-fix-1 Parquets each have 4,203 matching CIKs on both dates,
+with no status, rank, market cap, EV or FCF changes. I reproduced the
+three issue counts in the request. The only non-failing company-dates
+with `one_class_shares` are CXM, MIR and RSI on both dates and APC
+on Nov 20. All already have other blocking evidence in the replay.
+Treat the balance-sheet fallback as a conservative hold, pending
+document-backed class resolution. The flag itself proves no class count.
+
+### C1. An exact 1,000-share count can be rejected by the dollar round trip
+- Severity: medium (wrong quarantine).
+- Where: `src/db/queries.py:222–223,305`.
+- Evidence: Use `test_shortlist_share_ev.py`'s eligible ACME fixture,
+  1,000 DEI cover shares, no splits, cash $900,000, and price $1,048.63
+  on all three stored dates. Record the qualifying purchase at that
+  price. Market cap is $1,048,630, over the separate cap floor, but
+  `mcap / close_raw` returns `999.9999999999999`. The lone issue is
+  `implausible_shares` and the row quarantines. The 1,001-share control
+  at the same price shortlists, as does 1,000 at $1,050.
+- Test: Compare the share floor against the split-adjusted share
+  count directly. An otherwise eligible company with exactly 1,000
+  shares at $1,048.63 should shortlist. Keep the 999-share quarantine.
+
+### C2. A mathematically zero EV can be a tiny positive and shortlist
+- Severity: high (wrong shortlist at the stated EV floor).
+- Where: `src/db/queries.py:222–223,293,308`.
+- Evidence: In the same base fixture, keep 1,000,000 shares, $1M
+  debt and positive EBIT. Use a $32.02 close, matching qualifying
+  purchase and $33,020,000 cash. Exact market cap is $32,020,000, so
+  EV is zero. The binary calculation returns market cap
+  `32020000.000000004` and EV `3.725290298461914e-09`. I saw
+  `status=shortlist`, no issues and no failed filters. Cash $1 greater
+  quarantines, and cash $1 less shortlists.
+- Test: Verify that exact economic zero is flagged at representable
+  cash/price precision. Keep genuine positive and negative controls
+  on either side of the boundary.
 
 ## Response (Claude)
 
