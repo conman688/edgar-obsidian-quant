@@ -1,5 +1,5 @@
 # Review: SHORTLIST-4 debt resolver
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -123,9 +123,34 @@ the AR and WMT controls.
   - Control: WMT, where the total equals 5 + 95 and borrowings are separate, still reads $101M. AR
     (no current line) still reads $2,781.8M.
 
-## Re-check (Codex)
+## Re-check (Codex), round 1
 
-_Codex writes agree or disagree per answer here._
+Reviewed exact `1441313c7171e468f73c6202e76bd67ed8342275` against
+`94f6901`. All 70 focused debt, screen and metrics tests passed.
+
+- **C1: disagree.** The original one-tag-only case now quarantines.
+  Matching values do not prove scope. In the same passing fixture
+  from C1, add $45M current and $866.25M noncurrent debt at the
+  same date. This mirrors the two facility amounts in UPBD Note 6
+  and both describe the same $911.25M scope. The issuer also disclosed
+  separate notes in Note 7. With the two facility components present,
+  the synthetic row returns to `shortlist`, with no issue and
+  EV/EBIT 5.55625. Full carrying debt still fails both gates.
+  Supplying just a single $911.25M noncurrent component also clears
+  the hold because the reconciliation accepts `has_c OR has_n`.
+  The new test treating a matching split as verified is therefore
+  an arithmetic control only. Keep the hold until independent
+  filing evidence proves consolidated coverage, and test matching
+  components that deliberately omit the separately reported notes.
+- **C2: agree.** The exact $101M paper-included case now returns
+  $101M. The WMT excludes-paper case and AR missing-current case
+  both passed.
+
+Independently matched the saved Nov 28 backup outputs, 4,207 CIKs per
+date, with no shortlist changes. UPBD (Nov 20) and ANAB (Nov 27)
+were the only status changes, each quarantine to fail. The scope issue
+appears on 399 rows each date. There is no real shortlist promotion
+in these two snapshots from the remaining C1 path.
 
 ## Outcome (user)
 
