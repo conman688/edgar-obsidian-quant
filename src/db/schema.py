@@ -623,6 +623,13 @@ CONCEPT_SEED: list[tuple[str, str, str, str, int]] = [
     ("capex", "us-gaap", "PaymentsForCapitalImprovements", "USD", 5),
     ("capex", "us-gaap", "PaymentsToExploreAndDevelopOilAndGasProperties", "USD", 6),
     ("capex", "us-gaap", "PaymentsToAcquireOilAndGasPropertyAndEquipment", "USD", 7),
+    # Capitalized software: a cash-flow line disjoint from PP&E purchases, deducted from FCF
+    # (shortlist review S1: NTWK). Never added to a PaymentsToAcquireProductiveAssets total.
+    ("capsw", "us-gaap", "PaymentsToDevelopSoftware", "USD", 1),
+    ("capsw", "us-gaap", "PaymentsForSoftware", "USD", 2),
+    # Total investing purchases for most filers, but NTWK tags software with it. Never capex;
+    # a value that differs from the capex line makes the FCF scope unknown (capex_scope_unclear).
+    ("capex_generic", "us-gaap", "PaymentsToAcquireAssetsInvestingActivities", "USD", 1),
     ("goodwill", "us-gaap", "Goodwill", "USD", 1),
     ("equity", "us-gaap", "StockholdersEquity", "USD", 1),
     ("equity", "us-gaap", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "USD", 2),

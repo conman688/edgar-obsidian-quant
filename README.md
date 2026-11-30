@@ -47,7 +47,8 @@ uv run python -m src.cli screen --as-of 2026-11-02            # default filters
 uv run python -m src.cli screen --min-drawdown 0.3 --max-ev-ebit 10 --trace
 ```
 
-Ranks priced, non-financial companies on four filters: trailing FCF > 0, EV/EBIT < 6, net
+Ranks priced, non-financial companies on four filters: trailing FCF > 0 (operating cash flow less
+capex and capitalized software), EV/EBIT < 6, net
 debt <= 25% of market cap, and a cluster buy by insiders known within 90 days. A drawdown rule
 (`--min-drawdown 0.5`: at least 50% below the 52-week high) is available but off by default;
 the backtest found it worked only after 2020. Every input is point-in-time. Each company gets a status:
@@ -58,7 +59,10 @@ the backtest found it worked only after 2020. Every input is point-in-time. Each
 
 Issues: `missing_*` / `stale_*` (shares, cash, debt, balance sheet, financials older than
 200 days or older than the newest balance-sheet item), `fcf_period_mismatch` (cash flow and
-capex from different periods), `mixed_ebit_tags` / `mixed_fcf_tags` (a TTM bridge mixing
+capex, or capitalized software reported in the last year, from different periods: FCF is then
+unknown, never priced from the older leg), `capex_scope_unclear` (`PaymentsToAcquireAssetsInvestingActivities`
+reported in the last year, other than equal to the capex line for the same period: some filers tag software or acquisitions
+with it, so it is never capex, but the FCF scope is unknown), `mixed_ebit_tags` / `mixed_fcf_tags` (a TTM bridge mixing
 ladder tags), `debt_sources_disagree` (total and current + noncurrent differ by over 10%;
 the larger is used), `stale_debt` also when a debt line over 5% of debt, reported in the
 last 400 days, is missing from the newest balance sheet, `share_jump` (>40% share change in a
@@ -313,6 +317,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `tests/test_m2_review.py` | Price refresh windows, corporate actions, failure status, filing replacement |
 | `tests/test_form4_sources.py` | Data set vs XML parity on a real filing, ledger, amendments, identical lots |
 | `tests/test_m4_screen.py` | Debt source by date, stale items, EBIT/capex ladders, typo dates, screen status and trace |
+| `tests/test_shortlist_capex_fcf.py` | FCF deducts capitalized software; generic asset purchases and older capex legs are never used as current capex |
 | `tests/test_m6_vault.py` | Frontmatter comments survive, idempotent sync, hand edits, renamed notes, one note per insider, name order |
 | `tests/test_m7_text.py` | Self-diff and number-only checks, extraction, fetch ledger, PIT redline, forensics, note |
 | `tests/test_m9_ops.py` | Backup checks and retention, run log and health warnings, run lock, killed Form 4 fetch resumes, launchd files |
