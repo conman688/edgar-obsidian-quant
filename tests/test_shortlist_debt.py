@@ -160,3 +160,27 @@ def test_c2_wmt_a_total_equal_to_the_split_without_paper_excludes_it(con):
     tags[(GAAP, "ShortTermBorrowings", "USD")] = [inst("2024-06-30", 1_000_000)]
     add_company(con, CIK, "ACME", tags)
     assert val_row(con)["debt"] == 101_000_000
+
+
+# --- re-check round 2 (Codex) -------------------------------------------------------------
+
+def test_r2_any_total_tag_equal_to_the_split_with_paper_includes_paper(con):
+    """The same proven $101M total (5 + 95 + paper 1) tagged DebtAndCapitalLeaseObligations: the
+    closer split decides for every total tag, not only short-term-inclusive ones. $101M, not $102M."""
+    tags = debt_free()
+    tags[(GAAP, "DebtAndCapitalLeaseObligations", "USD")] = [inst("2024-06-30", 101_000_000)]
+    tags[(GAAP, "LongTermDebtCurrent", "USD")] = [inst("2024-06-30", 5_000_000)]
+    tags[(GAAP, "LongTermDebtNoncurrent", "USD")] = [inst("2024-06-30", 95_000_000)]
+    tags[(GAAP, "CommercialPaper", "USD")] = [inst("2024-06-30", 1_000_000)]
+    add_company(con, CIK, "ACME", tags)
+    assert val_row(con)["debt"] == 101_000_000
+
+
+def test_r2_a_long_term_total_equal_to_the_split_without_paper_still_adds_it(con):
+    tags = debt_free()
+    tags[(GAAP, "LongTermDebt", "USD")] = [inst("2024-06-30", 100_000_000)]
+    tags[(GAAP, "LongTermDebtCurrent", "USD")] = [inst("2024-06-30", 5_000_000)]
+    tags[(GAAP, "LongTermDebtNoncurrent", "USD")] = [inst("2024-06-30", 95_000_000)]
+    tags[(GAAP, "CommercialPaper", "USD")] = [inst("2024-06-30", 1_000_000)]
+    add_company(con, CIK, "ACME", tags)
+    assert val_row(con)["debt"] == 101_000_000

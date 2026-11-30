@@ -165,18 +165,20 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
                coalesce(c_end = d_end, FALSE) AS has_c,
                coalesce(n_end = d_end, FALSE) AS has_n,
                coalesce(s_end = d_end, FALSE) AS has_s,
-               -- A "short and long term" total that equals current + noncurrent LTD leaves
-               -- short-term borrowings out (WMT), whatever its name says. With no current line the
-               -- test is FALSE, not NULL: NULL made AR's total exclude its paper, which was then
-               -- added twice (shortlist fix 4).
-               -- Near both splits (review C2: $101M = 5 + 95 + paper 1 exactly, and within 1% of 5 + 95),
-               -- the closer one decides; a tie counts as including short-term borrowings.
-               coalesce(t_tag IN {_DEBT_INCL_SHORT_TERM}
-                        AND NOT coalesce(t_end = d_end AND c_end = d_end AND n_end = d_end
-                                         AND abs(t_val - c_val - n_val) <= 0.01 * abs(t_val)
-                                         AND abs(t_val - c_val - n_val)
-                                             < abs(t_val - c_val - n_val - CASE WHEN s_end = d_end THEN s_val ELSE 0 END),
-                                         FALSE), FALSE) AS t_incl_s,
+               -- Does the total already include short-term borrowings? With current, noncurrent and
+               -- borrowings all at d_end and the total within 1% of the split with or without them,
+               -- the closer split decides, for every total tag (review C2; re-check 2: the same proven
+               -- $101M relabelled DebtAndCapitalLeaseObligations). A tie counts as including them.
+               -- Otherwise the tag decides: a "short and long term" total includes them, also with no
+               -- current line (AR); WMT's equals current + noncurrent and so excludes them.
+               coalesce(CASE WHEN t_end = d_end AND c_end = d_end AND n_end = d_end AND s_end = d_end
+                                  AND least(abs(t_val - c_val - n_val), abs(t_val - c_val - n_val - s_val))
+                                      <= 0.01 * abs(t_val)
+                             THEN abs(t_val - c_val - n_val - s_val) <= abs(t_val - c_val - n_val)
+                             ELSE t_tag IN {_DEBT_INCL_SHORT_TERM}
+                                  AND NOT coalesce(t_end = d_end AND c_end = d_end AND n_end = d_end
+                                                   AND abs(t_val - c_val - n_val) <= 0.01 * abs(t_val), FALSE) END,
+                        FALSE) AS t_incl_s,
                coalesce(c_tag IN {_DEBT_INCL_SHORT_TERM}, FALSE) AS c_incl_s
         FROM debt_src
     ),

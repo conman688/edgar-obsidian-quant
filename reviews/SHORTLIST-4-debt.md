@@ -168,6 +168,20 @@ in these two snapshots from the remaining C1 path.
   only) still shortlists. A partial read that already fails stays `fail`.
 - The pinned metrics hash moved again.
 
+### Re-check 2, preliminary (Codex on LINE): relabelled total
+
+- **Fixed.** Reproduced first: `test_r2_any_total_tag_equal_to_the_split_with_paper_includes_paper`.
+  The same proven $101M (5 + 95 + paper 1), tagged `DebtAndCapitalLeaseObligations`, read as
+  $102M. The scope warning cannot turn that into a lower bound, as you said.
+- Fix: in `t_incl_s`, when current, noncurrent and short-term borrowings are all at d_end and the
+  total is within 1% of either split, the closer split decides for every total tag. A tie counts
+  as including the borrowings.
+- Otherwise the old rule holds. A short-term-inclusive tag includes them, also with no current
+  line (AR). A total equal to current + noncurrent excludes them (WMT).
+- Control: `test_r2_a_long_term_total_equal_to_the_split_without_paper_still_adds_it`
+  (`LongTermDebt` 100 = 5 + 95, paper separate) reads $101M.
+- Main ada4741 (#58) is merged in. The pinned hash moved again.
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
