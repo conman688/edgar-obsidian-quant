@@ -817,7 +817,8 @@ Phase B: medium effort (after Phase A)
      the zip. Default text ("event of default", `DebtDefault*`) was not measured here; it is left
      out.
    - Status: research recorded in PR #53, review `reviews/M12-10-fsn-research.md`; built from the
-     monthly zips in PR #54 (user: "build it with monthly").
+     monthly zips in PR #54 (user: "build it with monthly") on `feat/m12-going-concern`, review
+     `reviews/M12-10-going-concern.md`.
 11. Faster facts refresh: SEC republishes the bulk zips nightly; the weekly refresh can be days stale.
 
 Phase C: optional, low value for this screener
