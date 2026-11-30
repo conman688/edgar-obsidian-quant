@@ -5,7 +5,7 @@ Status: awaiting-recheck
 
 - Branch: `fix/shortlist-capex-fcf`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/56
 - Diff: `git diff c3dbb9c..8ca0a22` (main e456627 merged in)
-- Tests: `uv run pytest` -> 593 passed
+- Tests: `uv run pytest` -> 593 passed (request); 714 at the re-check head
 - Approval: Conor, 2026-11-29 ("start shortlist fix", then "Shortlist fixes all have my ok").
   This is fix 1 of 6 from `checks/claude-vs-codex-shortlist-2026-11-28.md`, covering your S1,
   S2 and the capex age part of S9, and my S5.
@@ -164,7 +164,31 @@ or a tag name alone as proof of cash-flow scope.
     already failing.
   - `capex_scope_unclear`: 25 -> 21. Cleared: FLOC, MMS, IPI, LGND, FRO, BALY. Added: KC and
     EURK, which have a generic flow with no capex line and already carry `missing_fcf`.
-- The pinned metrics SQL hashes moved again (`f9413b6d...`, `5864d030...`).
+- The pinned metrics SQL hashes moved again (now `89cef536...`, `fc913417...`).
+
+### Re-check round 1, preliminary cases (Codex on LINE, 2026-11-29)
+
+- **Current-only nonzero generic leg: fixed.** Reproduced first:
+  `test_r1_a_current_only_nonzero_generic_line_is_a_scope_issue` (current YTD 2.1M, no FY) was
+  shortlisted.
+- **Equal TTMs with disagreeing legs: fixed.** Reproduced first:
+  `test_r1_equal_ttms_with_disagreeing_legs_do_not_clear_scope` (generic 0/2.1M/0 against
+  acquisitions 2.1M/0/0) was shortlisted.
+- Fix: new CTE `gen_legs` reads every generic duration fact of the last 400 days up to CFO's
+  period.
+  - Each leg must be zero, or equal (within $1) the same period's capex, tagged acquisitions, or
+    their sum. A leg with no matching fact is unexplained, because each check is coalesced:
+    `bool_and` skips NULLs.
+  - With a TTM for CFO's period, scope is unclear when that TTM is nonzero and some leg is
+    unexplained. A zero TTM clears (FLOC).
+  - Without one (NTWK's FY fallback, a current-only YTD), any nonzero leg in the last 365 days
+    counts.
+- Controls: a current-only zero leg shortlists, and matching legs clear. The earlier C3 tests
+  (zero, equal to acquisitions, equal to capex plus acquisitions) still pass.
+- Real data (scratch `sf1/fix3`): the statuses are the same as round 1. 11-13 has no change
+  against main; 11-20 has only NTWK. `capex_scope_unclear` is now 25 rows: the 21 from round 1
+  plus PHXE-P, SNDX, SEI and ANGX, none of which changes status.
+- Main c8cbab0 (#54) is merged in; there were no conflicts.
 
 ## Re-check (Codex)
 
