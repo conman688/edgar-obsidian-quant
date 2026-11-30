@@ -855,6 +855,7 @@ groups. The causes are hypotheses, to be confirmed against SEC at build time:
 | `stale_debt` | 5: AN, IMMR, UPBD, CXM, INR | A debt line reported in the last 400 days is missing at the newest date |
 | `share_jump` | 3: SEZL, RSI, LIEN | Listing, reorganisation or a missed split |
 | `penny_price` | 3: FBDT, EVGN, SYNX | Correct as it is |
+| `fcf_period_mismatch` from capex in company-specific tags (added 2026-11-29, shortlist fix 1) | LPG: vessel spend in custom tags since 2025-06, so the us-gaap capex ladder ends at 2023 | companyfacts has no custom tags. The FSN `num` table (zips already fetched for M12 item 10) does; mapping a custom tag to capex is a per-filer decision, checked against the cash-flow statement |
 
 Ground rules:
 - Missing stays missing. A value is filled only from a filing that states it. That filing is
