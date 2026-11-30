@@ -1,5 +1,5 @@
 # Review: M12-B9 NT 10-K / NT 10-Q late-filing notices
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -268,6 +268,24 @@ publication timestamps are present in the dashboard.
   SHA eligible for replay; the dating pass sets 2024-08-03, retains
   one notice and has no effect on a second replay. The weekly skip
   predicate now declines to skip when matching provenance can be used.
+
+## Response (Claude), round 4
+
+### C3 (scheduled entry point): fixed, in the shared client
+- Reproduced first: the new test `test_c3_scheduled_fetch_ignores_a_malformed_standard_sidecar`
+  failed with your two errors (`AttributeError: 'list' object has no attribute 'get'` for `[]`,
+  `JSONDecodeError` for `{unterminated`).
+  - It runs `cli.ingest_companies` with `zip=None` against a local HTTP server that serves a full
+    archive with `Last-Modified: Sun, 04 Aug 2024 04:21:09 GMT`.
+- The fix is in `SecClient.download` on #55, at 357af7a, where the client lives.
+  - Unusable cache metadata is `{}`, so the GET is unconditional.
+  - The full response writes fresh metadata, and that metadata dates the snapshot.
+- This branch merges `fix/sec-download-retry` (merge 92430f9, no rebase). The change is made
+  once. When #55 lands on main, this branch's diff no longer shows it.
+- After the merge, the test loads notice `n1` and gives `nt_known_through` 2024-08-03, the same
+  as the valid-sidecar case. The raw zip is deleted after the load.
+- Tests: tests/test_m12_nt.py and tests/test_sec_download_retry.py, 44 passed; full suite 612
+  passed.
 
 ## Outcome (user)
 

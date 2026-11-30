@@ -374,3 +374,34 @@ def test_c4_the_weekly_check_treats_an_undated_snapshot_as_not_loaded_when_prove
     (tmp_path / "raw" / "submissions.zip.meta.json").write_text(
         json.dumps({"sha256": sha, "last_modified": "Sun, 04 Aug 2024 04:21:09 GMT"}))
     assert not reference.is_loaded(con, sha)                  # dated evidence exists: load again to date it
+
+
+@pytest.mark.parametrize("cached", ["[]", "{unterminated"])
+def test_c3_scheduled_fetch_ignores_a_malformed_standard_sidecar(con, tmp_path, monkeypatch, cached):
+    """Re-check C3: the no-`--zip` path reads the standard sidecar in SecClient.download first.
+    Unusable cache metadata is ignored; the full response dates the snapshot itself."""
+    import calendar, functools, http.server, os, threading
+    from types import SimpleNamespace
+    from src import cli, config
+    from src.ingestion.sec import SecClient
+    srv_dir = tmp_path / "srv"
+    srv_dir.mkdir()
+    path = make_zip(srv_dir / "submissions.zip", {CIK: ([nt("n1", "2024-08-01")], [], "3571"), **dating("2024-08-04")})
+    t = calendar.timegm((2024, 8, 4, 4, 21, 9))               # Sun 04:21 GMT = Sat 00:21 ET
+    os.utime(path, (t, t))
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(srv_dir))
+    handler.log_message = lambda *a, **k: None
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.setattr(config, "RAW_DIR", tmp_path / "raw")
+        monkeypatch.setattr(config, "SUBMISSIONS_ZIP_URL", f"http://127.0.0.1:{srv.server_address[1]}/submissions.zip")
+        monkeypatch.setattr(cli, "_client", lambda: SecClient("test test@example.com", rate_per_s=1000))
+        (tmp_path / "raw").mkdir()
+        (tmp_path / "raw" / "submissions.zip.meta.json").write_text(cached)
+        cli.ingest_companies(con, SimpleNamespace(zip=None, keep_raw=False))
+    finally:
+        srv.shutdown()
+    assert con.sql("SELECT accn FROM filings_nt").fetchall() == [("n1",)]
+    assert row(con)["nt_known_through"] == date(2024, 8, 3)
+    assert not (tmp_path / "raw" / "submissions.zip").exists()           # deleted after load
