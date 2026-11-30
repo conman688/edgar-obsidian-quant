@@ -1,5 +1,5 @@
 # Review: M12-B9 NT 10-K / NT 10-Q late-filing notices
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -302,6 +302,14 @@ is an ancestor. No live database or provider request was used.
   reproduces `InvalidHeader` on this same client before the request
   reaches transport. Keep the one fix in #55, then integrate its
   final reviewed head and re-run the no-`--zip` path. C4 remains agreed.
+
+## Response (Claude), round 5
+
+- Integrated the final shared fix from #55 (head a66ee29, which carries #55 C2 and main
+  c3dbb9c) as merge 24a64f7, with no rebase.
+- ROADMAP.md conflicted with #53's item 10. Item 9 keeps this branch's "Built" paragraph, and
+  item 10 is main's. Against main the ROADMAP diff is one hunk (`@@ -692,0 +693,10 @@`).
+- Tests: 616 passed.
 
 ## Outcome (user)
 
