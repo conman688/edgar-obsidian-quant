@@ -623,3 +623,45 @@ def test_r2_c5_a_reversion_to_identical_bytes_counts_from_its_new_publication(co
     n = con.sql("SELECT count(*) FROM going_concern_readings").fetchall()[0][0]
     assert gc.load_zip(con, za, "2024_08_notes", "sha-a", lm("2024-11-04")) == 0
     assert con.sql("SELECT count(*) FROM going_concern_readings").fetchall()[0][0] == n
+
+
+# --- review round 3 (Codex re-check) ------------------------------------------------
+
+OUR_WARN = "Conditions raise substantial doubt about our ability to continue as a going concern."
+
+
+@pytest.mark.parametrize("other", [
+    "Substantial doubt about our wholly owned subsidiary's ability to continue as a going concern has been alleviated.",
+    "Substantial doubt about its subsidiary's ability to continue as a going concern has been alleviated.",
+])
+def test_r3_c3_our_as_owner_of_a_subsidiary_is_not_the_issuer(other):
+    """'our' that modifies another noun names the owner, not whose ability is in doubt."""
+    assert gc._subject(other, "ACME CORPORATION") == "other"
+    assert gc.classify([OUR_WARN, other], name="ACME CORPORATION") == ("gc", OUR_WARN)
+
+
+@pytest.mark.parametrize("own", [
+    "Substantial doubt about our ability to continue as a going concern has been alleviated.",
+    "Substantial doubt about our own ability to continue as a going concern has been alleviated.",
+    "Substantial doubt about our continued ability to continue as a going concern has been alleviated.",
+    "Substantial doubt about the Company's ability to continue as a going concern has been alleviated.",
+    "Substantial doubt about our and our subsidiaries' ability to continue as a going concern has been alleviated.",
+])
+def test_r3_c3_the_issuers_own_our_still_cancels(own):
+    assert gc._subject(own, "ACME CORPORATION") == "issuer"
+    assert gc.classify([OUR_WARN, own], name="ACME CORPORATION")[0] == "alleviated"
+
+
+def test_r3_c3_our_in_a_comma_list_is_the_issuer():
+    """Real FSN sentence (DISH DBS, 0001558370-24-004539): "our," opens a joint subject."""
+    s = ("Because we do not currently have committed financing to fund our operations for at least twelve months "
+         "from the issuance of these consolidated financial statements, substantial doubt exists about our, our "
+         "parent, DISH Networks, and our ultimate parent, EchoStars, ability to continue as a going concern.")
+    assert gc._subject(s, "DISH DBS CORP") == "issuer"
+    assert gc.classify([s], name="DISH DBS CORP")[0] == "gc"
+
+
+def test_r3_c3_our_in_a_comma_list_counts_without_the_name():
+    s = ("Substantial doubt exists about our, our parent, Parent Networks, and our ultimate parent, Topco, "
+         "ability to continue as a going concern.")
+    assert gc._subject(s, "ACME CORPORATION") == "issuer"

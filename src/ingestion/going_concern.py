@@ -151,17 +151,29 @@ def _subject(s: str, name: str | None) -> str:
         if not d:
             return "none"
         phrase = d["subj"]
-    raws = [w for w in re.findall(r"[A-Za-z][\w&\-]*", phrase)][-8:]
-    toks = [(w.lower(), w) for w in raws if w.lower() not in _SKIP]
+    words = list(re.finditer(r"[A-Za-z][\w&\-]*", phrase))[-12:]
+    raws = [w.group() for w in words]
+    toks = [(i, w.lower(), w) for i, w in enumerate(raws) if w.lower() not in _SKIP]
     if not toks:
         return "none"
     weak = False
-    for tok, raw in toks:
+    for k, (i, tok, raw) in enumerate(toks):
+        # "our wholly owned subsidiary's ability": a possessive pronoun that modifies a later word
+        # names that word's owner, not whose ability is in doubt (review round 3, C3). It still
+        # counts alone ("our ability", "our own ability") or joined ("our and our subsidiaries'",
+        # DISH's "our, our parent, DISH Networks, ... ability").
+        after = phrase[words[i].end():].lstrip()
+        joined = after[:1] in (",", "/") or (i + 1 < len(raws) and raws[i + 1].lower() in ("and", "or"))
+        if tok in _OWNER and k + 1 < len(toks) and not joined:
+            continue
         cands = {tok, tok + "s", tok[:-1] if tok.endswith("s") else tok}
         if cands & _SELF or any(_name_evidence(c, name) for c in cands):
             return "issuer"
         weak = weak or _acronym_like(raw, name)
     return "weak" if weak else "other"
+
+
+_OWNER = {"our", "its", "their"}
 
 
 def _about_issuer(s: str, name: str | None) -> bool:

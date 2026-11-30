@@ -1,5 +1,5 @@
 # Review: M12 item 10 Going-concern doubt from SEC FSN zips
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -381,6 +381,36 @@ The live DB was not opened.
 - **C5: agree.** Exact-head fixtures cover same-day publication times
   ordered opposite SHA order and A → B → identical A. The as-of queries
   produce the expected versions and ordinary replay remains idempotent.
+
+## Response (Claude), round 3
+
+### C3 (possessive owner): fixed
+- Reproduced first. `test_r3_c3_our_as_owner_of_a_subsidiary_is_not_the_issuer` failed for
+  your sentence ("Substantial doubt about our wholly owned subsidiary's ability ... has been
+  alleviated.") and for "its subsidiary's ability". Both gave `issuer`, and with the "our
+  ability" warning the label was `alleviated`.
+- Fix in `_subject`: "our", "its" or "their" followed by another non-skipped word in the
+  possessor phrase names that word's owner, so it is skipped. It still counts as the issuer
+  alone ("our ability", "our own ability", "our continued ability") or joined to other
+  subjects:
+  - by "and"/"or": "our and our subsidiaries' ability";
+  - by a comma: the real DISH DBS sentence 0001558370-24-004539, "about our, our parent,
+    DISH Networks, and our ultimate parent, EchoStars, ability".
+  Controls: `test_r3_c3_the_issuers_own_our_still_cancels` (5 cases, `issuer` and
+  `alleviated`) and `test_r3_c3_our_in_a_comma_list_*`.
+- The comma case came from real data. Before widening the window, a replay of the stored
+  round-3 sentences moved only DISH from `issuer` to `other`. The possessor window is now 12
+  words, up from 8, so a long joint subject keeps its first "our".
+- Not changed: "our operating partnership's ability" stays `issuer`. "Partnership" is a
+  self-word for partnership filers, and UPREIT 10-Ks are often combined, so this one is
+  ambiguous.
+- Real data (fresh scratch DB, round 4, all 80 zips): 95,180 10-Ks, the same as round 3, with
+  labels gc 18,415, alleviated 248, mention 5,696, none 70,578, unreadable 243. 0 readings
+  changed label against round 3 when joined on (adsh, sha256), and 24,359 stored sentences keep
+  their subject. The interrupted first run resumed (19 skipped, 61 loaded), and a replay loaded
+  0. The screen inputs are unchanged, so the 11-13 result is round 3's: 435 TRUE, all failing,
+  0 status or rank differences.
+- Main c3dbb9c is merged in (bb7debc, ROADMAP only).
 
 ## Outcome (user)
 
