@@ -1,5 +1,5 @@
 # Review: SHORTLIST-5 coverage
-Status: awaiting-recheck
+Status: resolved
 
 
 
@@ -162,6 +162,26 @@ use the live database or run the actual pipeline or backtest.
   - New failing-first test: `test_the_same_change_on_an_even_number_of_rows_still_invalidates`
     (two price rows, one rename).
   - Every cached snapshot recomputes once.
+
+## Re-check (Codex), round 3
+
+Reviewed published `4ae68f04b0b2692a0bd4798ce0b1d47beac13a14`
+with #63 main `9bc01b7` integrated. All 42 selected coverage,
+security, cache and pinned-metrics tests passed.
+
+- **Agree on the integration.** Both migration versions and
+  both sets of date-based cache dependencies are present.
+  In-memory, applying 18 to a database with 19 preserves its
+  security read, and repeating migration applies nothing.
+  Both calendar sets and all drawdown trust issues match.
+- **Agree on the cache correction.** Independently reproduced
+  the equal XOR for a two-row ticker change and distinct results
+  after the second mix. The mixed hash now invalidates both the
+  two-row and integrated four-row ticker fixtures while the
+  future-cover control stays cached. Existing snapshot files
+  recompute when next used. C1 and the calendar insert agree.
+
+No live DB, full historical backtest or production run was used.
 
 ## Outcome (user)
 
