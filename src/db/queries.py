@@ -120,8 +120,32 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
         GROUP BY g.cik
     ),
     px AS (
-        SELECT cik, close_raw, price_date FROM prices WHERE price_date <= $as_of
+        SELECT cik, close_raw, price_date, ticker FROM prices WHERE price_date <= $as_of
         QUALIFY row_number() OVER (PARTITION BY cik ORDER BY price_date DESC) = 1
+    ),
+    cover AS (
+        -- The priced symbol's security on the newest cover read by as_of (shortlist fix 6b). No
+        -- read, or a symbol the cover does not list (a not_found read lists none), is unknown:
+        -- NULL, never a guess. An error read is no answer and is skipped (Codex C2).
+        -- One row per issuer (Codex C1): the exact symbol decides; else every punctuation alias
+        -- (BRK.B for BRK-B). One kind is that kind; two known kinds, or a symbol the cover itself
+        -- lists as conflicting, are a proven 'conflict' (Codex C5); anything else is 'unknown'.
+        SELECT cik,
+               CASE WHEN count(DISTINCT kind) = 1 THEN any_value(kind)
+                    WHEN bool_or(kind = 'conflict')
+                         OR count(DISTINCT kind) FILTER (WHERE kind IN ('common', 'preferred', 'other')) >= 2
+                    THEN 'conflict' ELSE 'unknown' END AS kind
+        FROM (
+            SELECT px.cik, c.kind, upper(c.symbol) = upper(px.ticker) AS exact
+            FROM px
+            JOIN (SELECT cik, accn FROM security_reads
+                  WHERE filed <= $as_of AND status IN ('ok', 'incomplete', 'not_found')
+                  QUALIFY row_number() OVER (PARTITION BY cik ORDER BY filed DESC, accn DESC) = 1) r USING (cik)
+            JOIN security_covers c ON c.cik = r.cik AND c.accn = r.accn
+                 AND regexp_replace(upper(c.symbol), '[^A-Z0-9]', '', 'g')
+                   = regexp_replace(upper(px.ticker), '[^A-Z0-9]', '', 'g')
+            QUALIFY exact OR NOT bool_or(exact) OVER (PARTITION BY px.cik))
+        GROUP BY cik
     ),
     hi AS (
         -- Prices move opposite to share counts: a 10-for-1 split divides old prices by 10.
@@ -243,6 +267,7 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
     base AS (
         SELECT px.cik, px.price_date, px.close_raw,
                datediff('day', px.price_date, $as_of) AS price_age_days,
+               cover.kind AS priced_security_kind,
                brk.cik IS NOT NULL AS price_break,
                tkc.cik IS NOT NULL AS ticker_change,
                held.cik IS NOT NULL AS held_source_action,
@@ -317,6 +342,7 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
         LEFT JOIN capsw USING (cik) LEFT JOIN capex_generic USING (cik) LEFT JOIN acquisitions_paid USING (cik)
         LEFT JOIN capsw_seen USING (cik) LEFT JOIN gen_legs USING (cik)
         LEFT JOIN hi USING (cik) LEFT JOIN brk USING (cik) LEFT JOIN tkc USING (cik) LEFT JOIN held USING (cik)
+        LEFT JOIN cover ON cover.cik = px.cik
     )
     SELECT *,
         -- An older capex or software leg is never used as current (review S2, LPG): FCF unknown.
@@ -346,6 +372,12 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
                                  THEN round(close_raw, 4) ELSE close_raw END * shares_adj + debt - cash_like, 2) <= 0
                  THEN 'nonpositive_ev' END,
             CASE WHEN price_age_days > {STALE_PRICE_DAYS} THEN 'stale_price' END,
+            -- The priced symbol is preferred, notes or warrants on its own cover page: not the common
+            -- equity a market cap and EV need (shortlist fix 6b; CHS priced on CHSCP).
+            CASE WHEN priced_security_kind IN ('preferred', 'other') THEN 'priced_security_not_common' END,
+            -- The cover lists the priced symbol as two kinds of security: the quote is not proved
+            -- to be the common (Codex C5).
+            CASE WHEN priced_security_kind = 'conflict' THEN 'priced_security_conflict' END,
             CASE WHEN close_raw < {MIN_PRICE} THEN 'penny_price' END,
             CASE WHEN price_break THEN 'price_break' END,
             CASE WHEN ticker_change THEN 'ticker_change' END,

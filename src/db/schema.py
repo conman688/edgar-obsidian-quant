@@ -611,6 +611,29 @@ CREATE TABLE IF NOT EXISTS going_concern_readings (
 );
 CREATE INDEX IF NOT EXISTS going_concern_cik ON going_concern (cik, filed);
 """),
+    # 18 is shortlist fix 5 (form4_quarters, market_holidays) on its branch; versions are a set.
+    (19, """
+-- Shortlist fix 6b: each listed symbol's security, from the filing's own cover page
+-- (src/ingestion/securities.py). Known from the filing date.
+CREATE TABLE IF NOT EXISTS security_reads (
+    cik      INTEGER   NOT NULL,
+    accn     VARCHAR   NOT NULL,
+    filed    DATE      NOT NULL,
+    status   VARCHAR   NOT NULL,     -- 'ok' | 'incomplete' | 'not_found' | 'error'
+    error    VARCHAR,
+    read_at  TIMESTAMP NOT NULL,
+    parser   INTEGER   NOT NULL,     -- securities.PARSER: an older read is read again
+    PRIMARY KEY (cik, accn)
+);
+CREATE TABLE IF NOT EXISTS security_covers (
+    cik      INTEGER NOT NULL,
+    accn     VARCHAR NOT NULL,
+    symbol   VARCHAR NOT NULL,       -- dei:TradingSymbol as filed
+    title    VARCHAR NOT NULL,       -- dei:Security12bTitle in the same context
+    kind     VARCHAR NOT NULL,       -- 'common' | 'preferred' | 'other' | 'unknown' | 'conflict'
+    PRIMARY KEY (cik, accn, symbol)
+);
+"""),
 
 ]
 
