@@ -408,11 +408,15 @@ Not in scope:
 
 ### M12 Data expansion (size: L, HIGH PRIORITY; next after M10's first live weekly run, ahead of M11)
 
-Progress (2026-11-30, Mountain time): the code of items 1-10 is merged and in the scheduled
-checkout, which was fast-forwarded to 588b9f4 at 17:58. The first scheduled run on that code,
-including items 9 (NT notices, #51) and 10 (going concern, #54), is 2026-11-30 21:00 and is not yet
-verified. Item 10's source load (`ingest fsn`) is manual, not part of the scheduled run. Item 11
-is not started. Phase C is optional.
+Progress (2026-12-01, Mountain time): the code of items 1-10 is in the scheduled checkout (f22e890
+since 2026-11-30 21:55). The first scheduled run with items 9 (NT notices, #51) and 10 (going
+concern, #54) was 2026-11-30 21:00: status ok, 397 s, no warnings. Item 10's source load (`ingest
+fsn`) is manual, not part of the scheduled run. Item 11 is not started. Phase C is optional.
+- Follow-up to item 7 (13D/G) and item 8 (Form 144), #66 (resolved, CI green; merges after the M13
+  run, not deployed):
+  - index coverage now comes from the bytes' newest line, not the fetch clock;
+  - 13D/G counts need the whole 3-year stake window;
+  - legacy quarters are re-read.
 
 Request (user, 2026-11-25): add the findings of the data-source research as soon as possible.
 Source: [reviews/R2-data-sources.md](reviews/R2-data-sources.md) (deep-research report,
@@ -863,15 +867,26 @@ copy or the 11-28 weekly backup (read-only).
 | 2 | `implausible_shares`, `one_class_shares`, `nonpositive_ev` (binary32 quotes read as printed) | #57 | merged 11-30; in the scheduled checkout |
 | 3 | Per-gate trust: a failure on its own suspect input quarantines (`suspect_failed_filters`) | #58 | merged 11-30; in the scheduled checkout |
 | 4 | Debt ladder tags, no double count of paper, `debt_scope_unproved` (UPBD, SMID, AR, NXPI) | #59 | merged 11-30; in the scheduled checkout |
-| 5 | Form 4 coverage makes insider unknown, not failed; `price_feed_stale` and per-issuer session staleness | #61 | in review (Codex finding answered) |
-| 6a | No-SIC investment companies (BDCs) are financials | #62 | merged 11-30 (e7950b0); not in the scheduled checkout |
-| 6b | Security identity from the cover page: `priced_security_not_common` (CHSCP, HTZWW) | #63 | in review (Codex findings answered) |
+| 5 | Form 4 coverage makes insider unknown, not failed; `price_feed_stale` and per-issuer session staleness | #61 | merged 11-30 (f22e890); in the scheduled checkout |
+| 6a | No-SIC investment companies (BDCs) are financials | #62 | merged 11-30 (e7950b0); in the scheduled checkout |
+| 6b | Security identity from the cover page: `priced_security_not_common` (CHSCP, HTZWW) | #63 | merged 11-30 (9bc01b7); in the scheduled checkout |
 
-The scheduled checkout is 588b9f4 (fixes 1-4); its first scheduled run is 2026-11-30 21:00, not
-yet verified. Fix 6 is complete when #62 and #63 have both merged. Deployment of each merged fix
-needs the user's yes. Deferred to M11: LPG's capex and UPBD/AN/CRMD debt that exist only in company-specific tags.
+All six fixes are merged and deployed. The scheduled checkout went to f22e890 at 2026-11-30 21:55,
+on the user's go: "Deploy everything youre waiting for my go on". The 11-30 21:00 run (fixes 1-4)
+was ok, with shortlist DINO and GIII and 121 quarantined. The first scheduled run with fixes 5 and
+6 is 2026-12-01 21:00.
+- `ingest securities` (fix 6b's cover pages) is manual. It ran on live on 2026-11-30 at 22:23, on
+  the user's yes: ok 3,167, incomplete 75, not_found 12, error 9. Of the covers, 57 are preferred
+  and 2 are a conflict (APTV, MSFT).
+- CI: the pytest job's limit went from 15 to 30 minutes (#67), because the suite had reached 14
+  minutes. Deferred to M11: LPG's capex and UPBD/AN/CRMD debt that exist only in company-specific tags.
 
 ### M11 Quarantine checks (size: M, planned; starts after M12 Phase A)
+
+Progress (2026-12-01): not started. Codex's offline prep regrouped the quarantine after fixes 1-6:
+113 on the 11-27 backup screen, 121 on the live vault, 111 in both. TSN, MIR and RSI, and CAVA,
+OFLX and HUBS, still fit the Phase 1 groups below, as do GRAB and LPG
+(`edgar-obsidian-quant-checks/m13-offline-review-2026-12-01/roadmap-prep.md`).
 
 Request (user, 2026-11-08): make the program check the issues that quarantine a company, so that
 fewer of them are left for manual reading. This is a plan only. No code is written before the M9
@@ -1121,8 +1136,22 @@ Open questions:
 
 ### M13 Decision quality (size: M, planned; after shortlist fixes 2-6)
 
-Progress (2026-11-30): item 1's pre-registration is written before any run
-(`reports/m13-preregistration-2026-11-30.md`, PR #64, in review). Items 2 and 3 are not started.
+Progress (2026-12-01): item 1 has run.
+- The pre-registration (#64) and the runner (#68) were merged after Codex's review. The
+  pre-run note, `reports/m13-prerun-note-2026-12-01.md`, was written before the run.
+- The run used the one authorized live snapshot (sha256 8452d7d3...), read-only, with the pinned
+  code 0cf4bd0. Results: `reports/m13-2026-12-01.md` and `-baseline.md`, PR #69, in review.
+  - Default: E 16.3% (95% interval -0.3% to 43.3%), H 51.3%; the monthly strategy is 5.6% CAGR
+    against the universe's 9.5%.
+  - The interval includes zero.
+  - No signal passed its coverage gate, so none was tested.
+  - From 2026-12-31, default and the top-5 are followed forward, recorded by hand
+    (`m13-forward`) unless the user wants it scheduled.
+- Items 2 and 3 are not started. Codex's offline prep is in
+  `edgar-obsidian-quant-checks/m13-offline-review-2026-12-01/roadmap-prep.md`:
+  - S-3/424B counts for priced companies;
+  - the XOM and Alphabet lineage filings;
+  - Porch's dated SIC change.
 
 Request (user, 2026-11-29): add these three from an outside review (Google's model, read by Claude).
 Nothing is built. Order: 1, then 2 and 3 in either order.
