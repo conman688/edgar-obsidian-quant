@@ -81,7 +81,7 @@ _DATED_INPUTS = {
 _STATIC_INPUTS = {
     "splits": ("splits", "cik, ex_date, ratio"),
     "concept_map": ("concept_map", "concept, taxonomy, tag, unit, priority"),
-    "companies": ("companies", "cik, name, is_financial, is_shell"),
+    "companies": ("companies", "cik, name, sic, is_financial, is_shell"),   # sic: fix 6's no-SIC rule
     "price_status": ("price_status", "cik, ticker, status"),
 }
 
