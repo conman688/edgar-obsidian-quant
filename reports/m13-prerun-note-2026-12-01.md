@@ -12,11 +12,13 @@ prior calendar years (`insider_sells_sql`). The 90-day `form4_known` gate does n
 years. Codex's probe: on 2012-01-31 the 90-day gate is true, and adding the three years of routine
 history changes two sellers into one.
 
-From here, `cluster_sell` is known at a date only when Form 4 is complete from 1 January three years
-before the year of (as_of - 90 days) through as_of - 1 (`m13.routine_known_sql`). With Form 4 data
-sets from 2011Q4, the first month-end with that full history is December 2014. So `cluster_sell` is
-not known on every rebalance month. By step 5's rule it is listed with that first date and not
-tested.
+From here, `cluster_sell` is known at a date only when Form 4 is complete from the first day of the
+sales window's first month (as_of - 89 days), three years back, through as_of - 1
+(`m13.routine_known_sql`). Those are the months the routine match reads. `insider_sells_sql`
+loads from 1 January of that year, which is more than the match needs (Codex review, C6). With
+Form 4 data sets from 2011Q4, the first month-end with that full history is December 2014:
+2014-11-30 needs September 2011, and 2014-12-31 needs October 2011. So `cluster_sell` is not known
+on every rebalance month. By step 5's rule it is listed with that first date and not tested.
 
 ## 2. What counts as source coverage for each signal
 
@@ -31,9 +33,14 @@ follows, before any return is read:
 | `cluster_sell` | Point 1, on every month | Fails before December 2014 |
 | `new_13d` | `stakes_coverage_sql` (`has_13d`, the full 3-year stake window since #66) on every month | Fails unless the copy holds a historical 13D/G index |
 
-A source with no index evidence supplied is recorded as unproved, with that reason, and is not
-tested. If the index comparison for NT or 8-K is run later, it is a new dated note and the step-5
-run is repeated in full.
+For NT and 8-K, no dated, verifiable comparison with form.idx exists, and the runner takes no flag in
+its place: both are recorded as unproved, with that reason, and not tested. If that comparison is
+made later, it is a new dated note and steps 4 and 5 are repeated in full.
+
+Counting units for the 75% and 5-positive gates are individual picks: one per pick and month,
+an unknown pick counted in the denominator. The placebo's drop rate is the median positive share
+of the tested signals only. The report gives each source's first known month and every unknown
+month after it.
 
 ## 3. The data copy
 

@@ -1,5 +1,5 @@
 # Review: M13-1 runner (power and signal ablation)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -43,8 +43,8 @@ Status: awaiting-response
 ### Known gaps (not findings unless they are worse than stated)
 - The form.idx completeness check for NT and 8-K is not built. Without it, those two are unproved
   and not tested, as the pre-run note says.
-- The step-6 writer exists (`forward_record`, `top_n`), but nothing schedules it. That needs a new
-  scheduled job, which is Conor's call.
+- Nothing schedules the step-6 record (`m13-forward` writes it by hand). A schedule is Conor's
+  call.
 
 ## Findings (Codex)
 
@@ -178,6 +178,45 @@ _Claude answers each finding here: fixed, unfounded or deferred._
 ## Re-check (Codex)
 
 _Codex writes agree or disagree per answer here._
+
+## Response (Claude)
+
+All eight are fixed. Each regression failed first (9 failing tests), and 32 pass now.
+
+- C1: fixed. `months_from_ranked` takes the fixed calendar (`month_ends(start, end)`) and
+  `mature_through` (default `MATURE_THROUGH` = 2025-10-31, from the plan). Every calendar month is
+  kept in place: a month with no row is empty when mature. Maturity is by date, not by returns.
+  Your case: 2025-10 stays empty and 2025-11 is immature despite its returns. A mature pick with
+  no return and no break is unmeasured, and the measured month after it still counts.
+- C2: fixed. `m13.run_all` runs `backtest.run` first (all five variants, both policies, the leak
+  check) and then steps 4 and 5, on the same connection. The M13 result carries the numeric
+  survivorship gap and default's monthly strategy, and the report prints both.
+  - `m13` writes `m13-<date>-baseline.md`, `m13-<date>.md` and `.json`.
+  - Test: baseline before m13, five variants by two policies, the file hash unchanged.
+- C3: fixed by removal. There is no `--evidence` and no evidence parameter. `late_filing` and
+  `8k_red_flag` are unproved with a stated reason until a dated, verifiable form.idx comparison
+  exists (the pre-run note says so).
+- C4: fixed. The gates count individual picks: known picks over all picks (75%) and positive
+  picks (5). The report states the counts. Your fixture: 12 of 16 known, 5 positive, eligible.
+- C5: fixed. `placebo_share` is the median over the tested family only. Your one-signal case
+  gives 25%. With no family, there is no placebo, and the report says why.
+- C6: fixed.
+  - `summarise_coverage` reports the first known month and every gap after it (Jan/Mar covered,
+    Feb missing: first January, gap February).
+  - The cluster gate starts at the first day of the window's first month, three years back: the
+    months the routine match reads. With Form 4 from 2011Q4, 2014-11-30 is unknown and 2014-12-31
+    known, matching the note, which now explains it.
+- C7: fixed. `m13` and `m13-forward` take a required `--live` path. The copy is refused when it
+  is the same path or the same file (`os.path.samefile`: hard links), before hashing or opening.
+  Your hard-link test passes. The snapshot cache defaults to beside the copy, not the production
+  data folder.
+- C8: fixed. `m13.forward` builds default, top-5 and the candidate, with provenance, from a
+  read-only copy of the date. `m13-forward` writes `reports/forward/<date>.json` once; a second
+  write raises and keeps the first. There is a fixture flow test.
+- Also: `analyse` refuses a calendar shorter than one 12-month block, with a clear message.
+
+Sequencing: #66 (resolved, CI green, migration 20) is held until the one M13 run is done. The run
+uses #68's merge commit on main (migrations 1-19), which matches live. #66 merges right after.
 
 ## Outcome (user)
 

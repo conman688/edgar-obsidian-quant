@@ -91,7 +91,9 @@ def test_months_from_a_ranked_panel(con):
         (DATE '2020-02-29', 1, 'fail', 0.10, FALSE),
         (DATE '2020-03-31', 1, 'shortlist', NULL, TRUE), (DATE '2020-03-31', 2, 'fail', 0.04, FALSE),
         (DATE '2020-04-30', 1, 'shortlist', NULL, FALSE)) v(as_of, cik, status, ret_12m, price_break_12m)""")
-    months = m13.months_from_ranked(con, "rk", {(date(2020, 1, 31), 1): {"x": True}}, cost_bps=50)
+    cal = [date(2020, 1, 31), date(2020, 2, 29), date(2020, 3, 31), date(2020, 4, 30)]
+    months = m13.months_from_ranked(con, "rk", {(date(2020, 1, 31), 1): {"x": True}}, cost_bps=50,
+                                    calendar=cal, mature_through=date(2020, 3, 31))
     assert [(m["as_of"], m["mature"], m["benchmark"]) for m in months] == [
         ("2020-01-31", True, pytest.approx(0.10)), ("2020-02-29", True, pytest.approx(0.10)),
         ("2020-03-31", True, pytest.approx(0.04)), ("2020-04-30", False, None)]
@@ -179,11 +181,12 @@ def test_a_run_reads_the_copy_without_writing_it(tmp_path):
     path = fixture_file(tmp_path)
     before = sha(path)
     con = m13.open_read_only(str(path))
-    r = m13.run(con, date(2024, 8, 31), date(2024, 8, 31), tmp_path / "cache", draws=50)
+    r = m13.run(con, date(2023, 9, 30), date(2024, 8, 31), tmp_path / "cache", draws=50,
+                mature_through=date(2024, 8, 31))
     con.close()
     assert sha(path) == before
     assert r["family"] == [] and set(r["eligibility"]) == set(m13.SIGNALS)
-    assert r["coverage"]["late_filing"]["all"] is False and "index evidence" in r["coverage"]["late_filing"]["reason"]
+    assert r["coverage"]["late_filing"]["all"] is False and "full-index form.idx" in r["coverage"]["late_filing"]["reason"]
     md = m13.render(r, {"run_date": "2026-12-01", "commit": "c", "db": "copy.duckdb", "db_sha256": before})
     assert "## Step 4: default" in md and "| 8k_red_flag | no |" in md
 
@@ -199,11 +202,10 @@ def test_a_copy_whose_macros_differ_from_the_code_is_refused(tmp_path):
 
 
 def test_the_cli_refuses_the_live_file(monkeypatch, tmp_path):
-    from src import cli, config
-    monkeypatch.setattr(config, "DB_PATH", tmp_path / "live.duckdb")
+    from src import cli
     (tmp_path / "live.duckdb").write_bytes(b"")
-    with pytest.raises(SystemExit, match="read-only copy"):
-        cli.main(["m13", "--db", str(tmp_path / "live.duckdb")])
+    with pytest.raises(SystemExit, match="live database"):
+        cli.main(["m13", "--db", str(tmp_path / "live.duckdb"), "--live", str(tmp_path / "live.duckdb")])
 
 
 def test_a_copy_missing_a_migration_of_this_code_is_refused(tmp_path):
@@ -225,3 +227,117 @@ def test_provenance_records_schema_form4_and_security_reads(tmp_path):
     from src.db.schema import MIGRATIONS
     assert p["migrations"] == sorted(v for v, _ in MIGRATIONS)
     assert {"form4_quarters", "form4_filings_by_status", "security_reads", "max_price_date"} <= set(p)
+
+
+# --- Codex round 1 -------------------------------------------------------------------------------
+
+def test_c1_the_calendar_is_fixed_and_every_month_stays_in_place(con):
+    """2025-09 and 2025-11 have rows, 2025-10 none; the cutoff is 2025-10-31. October stays as an
+    empty month and November is immature even with returns. A mature pick with no return and no
+    break is unmeasured; the measured month after it still counts."""
+    con.execute("""CREATE TEMP TABLE rk2 AS SELECT * FROM (VALUES
+        (DATE '2025-08-31', 1, 'shortlist', CAST(NULL AS DOUBLE), FALSE), (DATE '2025-08-31', 2, 'fail', 0.02, FALSE),
+        (DATE '2025-09-30', 1, 'shortlist', 0.10, FALSE), (DATE '2025-09-30', 2, 'fail', 0.04, FALSE),
+        (DATE '2025-11-30', 1, 'shortlist', 0.30, FALSE), (DATE '2025-11-30', 2, 'fail', 0.01, FALSE))
+        v(as_of, cik, status, ret_12m, price_break_12m)""")
+    cal = [date(2025, 8, 31), date(2025, 9, 30), date(2025, 10, 31), date(2025, 11, 30)]
+    months = m13.months_from_ranked(con, "rk2", {}, 0, calendar=cal, mature_through=date(2025, 10, 31))
+    assert [(m["as_of"], m["mature"], len(m["picks"])) for m in months] == [
+        ("2025-08-31", True, 1), ("2025-09-30", True, 1), ("2025-10-31", True, 0), ("2025-11-30", False, 1)]
+    stats, states = m13.observations(months)
+    assert states == dict(measured=1, empty=1, unmeasured=1, immature=1)
+    assert m13.estimate(stats, range(3)) == (pytest.approx(0.10 - 0.07), 1.0)    # benchmark: both rows
+
+
+def test_c3_index_signals_stay_unproved_and_there_is_no_override(con):
+    import inspect
+    from src import cli
+    assert "evidence" not in inspect.getsource(cli.cmd_m13) and "--evidence" not in inspect.getsource(cli.build_parser)
+    assert "evidence" not in inspect.signature(m13.source_coverage).parameters
+    assert "evidence" not in inspect.signature(m13.run).parameters
+
+
+def test_c4_eligibility_counts_picks_not_whole_months():
+    """One month of eight known picks and four months each with a known positive and an unknown:
+    12 of 16 picks known (75%), 5 positive picks: eligible."""
+    k = lambda v: {"return_net": 0.0, "signals": {"s": v}}
+    months = ([{"mature": True, "benchmark": 0.0, "picks": [k(False)] * 7 + [k(True)]}]
+              + [{"mature": True, "benchmark": 0.0, "picks": [k(True), k(None)]} for _ in range(4)])
+    ok, why = m13.eligibility(months, "s", True)
+    assert ok and "12 of 16 picks" in why and "5 positive picks" in why
+
+
+def test_c5_the_placebo_matches_the_tested_family_only():
+    picks = [{"signals": {"going_concern": i % 4 == 0, "late_filing": None}} for i in range(100)]
+    assert m13.placebo_share(picks, ("going_concern",)) == pytest.approx(0.25)
+    assert m13.placebo_share(picks, ()) is None
+
+
+def test_c6_coverage_reports_the_first_known_month_and_its_gaps():
+    dates = [date(2020, 1, 31), date(2020, 2, 29), date(2020, 3, 31)]
+    c = m13.summarise_coverage(dates, [True, False, True])
+    assert c == {"all": False, "first": "2020-01-31", "gaps": ["2020-02-29"]}
+
+
+def test_c6_cluster_sell_coverage_starts_with_the_matched_month_three_years_back(con):
+    """Form 4 from 2011Q4 (data sets): the routine history for a sale in Oct 2014 needs Oct 2011.
+    2014-11-30 (window from Sep 2014) is unknown; 2014-12-31 (window from Oct 2014) is known."""
+    con.execute("DELETE FROM form4_quarters")
+    for y in range(2011, 2016):
+        for q in (1, 2, 3, 4):
+            if f"{y}q{q}" >= "2011q4":
+                con.execute("INSERT INTO form4_quarters VALUES (?, 'dataset', TIMESTAMP '2099-01-01')", [f"{y}q{q}"])
+    known = lambda d: con.execute(f"SELECT {m13.routine_known_sql(d)}", {"as_of": d}).fetchall()[0][0]
+    assert known(date(2014, 11, 30)) is False and known(date(2014, 12, 31)) is True
+
+
+def test_c7_the_cli_refuses_a_hard_link_to_the_live_file_before_reading_it(monkeypatch, tmp_path):
+    import os
+    from src import cli
+    live = tmp_path / "live.duckdb"
+    live.write_bytes(b"live")
+    os.link(live, tmp_path / "alias.duckdb")
+    monkeypatch.setattr(m13, "open_read_only", lambda p: pytest.fail("opened the live file"))
+    with pytest.raises(SystemExit, match="live database"):
+        cli.main(["m13", "--db", str(tmp_path / "alias.duckdb"), "--live", str(live)])
+
+
+def test_c8_the_forward_record_is_written_once(tmp_path):
+    rec = m13.forward_record([100, 300], {}, [], [100, 200], as_of=date(2026, 12, 31), commit="c", db_sha256="d")
+    p = m13.write_forward(rec, tmp_path)
+    assert p == tmp_path / "forward" / "2026-12-31.json" and json.loads(p.read_text())["default"] == [100, 300]
+    again = dict(rec, default=[999])
+    with pytest.raises(FileExistsError):
+        m13.write_forward(again, tmp_path)
+    assert json.loads(p.read_text())["default"] == [100, 300]
+
+
+def test_c2_one_command_runs_the_baseline_first_then_steps_4_and_5_on_the_same_copy(tmp_path):
+    path = fixture_file(tmp_path)
+    before = sha(path)
+    con = m13.open_read_only(str(path))
+    out = m13.run_all(con, date(2023, 9, 30), date(2024, 8, 31), tmp_path / "cache", draws=50,
+                      mature_through=date(2024, 8, 31))
+    con.close()
+    assert sha(path) == before
+    assert list(out) == ["baseline", "m13"]
+    res = out["baseline"]["results"]
+    assert set(res) == set(VARIANTS) and all(set(p) == {"as_first_reported", "leaky_period_end"} for p in res.values())
+    assert "survivorship_gap" in out["m13"] and "monthly" in out["m13"]
+    md = m13.render(out["m13"], {"run_date": "d", "commit": "c", "db": "x", "db_sha256": before})
+    assert "Survivorship gap" in md and "Monthly strategy" in md
+
+
+def test_a_calendar_shorter_than_one_block_is_refused():
+    with pytest.raises(ValueError, match="at least 12"):
+        m13.analyse([{"mature": True, "benchmark": 0.0, "picks": []}] * 11, ())
+
+
+def test_c8_a_manual_forward_record_from_a_copy(tmp_path):
+    path = fixture_file(tmp_path)
+    con = m13.open_read_only(str(path))
+    rec = m13.forward(con, AS_OF, tmp_path / "cache", [], commit="c", db_sha256=sha(path))
+    con.close()
+    assert rec["as_of"] == "2024-09-03" and rec["default"] == [CIK] and rec["candidate"] is None
+    assert rec["top5"] == [CIK] and "migrations" in rec["provenance"]
+    assert m13.write_forward(rec, tmp_path).exists()

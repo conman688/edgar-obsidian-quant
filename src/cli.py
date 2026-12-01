@@ -410,31 +410,54 @@ def cmd_backtest(args, con=None) -> None:
     print(f"total {time.perf_counter() - t0:,.0f}s")
 
 
-def cmd_m13(args) -> None:
-    """M13 item 1 on the pre-registered read-only copy (never the live file, never written): steps
-    4 and 5, written to reports/m13-<run date>.md and .json."""
+def _m13_copy(args) -> tuple[Path, str]:
+    """The copy to read and its sha256, after refusing the live file by path or by inode (a hard
+    link, Codex C7), before anything reads it."""
     import hashlib
-    import json
-    import subprocess
-    from src import m13
+    import os
     db = Path(args.db).resolve()
-    if db == Path(config.DB_PATH).resolve():
-        sys.exit("m13 runs on a read-only copy, not the live database (pre-registration step 1)")
+    for live in {Path(args.live), Path(config.DB_PATH)}:
+        if live.exists() and (db == live.resolve() or os.path.samefile(db, live)):
+            sys.exit(f"{args.db} is the live database ({live}); m13 reads only the pre-registered copy")
     h = hashlib.sha256()
     with open(db, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 24), b""):
             h.update(chunk)
+    return db, h.hexdigest()
+
+
+def _commit() -> str:
+    import subprocess
+    return subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+
+def cmd_m13(args) -> None:
+    """M13 item 1 on the pre-registered read-only copy (never the live file, never written): the
+    baseline (all variants, both policies), then steps 4 and 5. Writes reports/m13-<date>-baseline.md,
+    reports/m13-<date>.md and .json; the snapshot cache sits beside the copy unless --cache is given."""
+    from src import m13
+    db, digest = _m13_copy(args)
     con = m13.open_read_only(str(db))
-    evidence = json.loads(Path(args.evidence).read_text()) if args.evidence else {}
-    result = m13.run(con, args.start, args.end, Path(args.cache), args.cost_bps, evidence)
-    meta = {"run_date": date.today().isoformat(), "db": db.name, "db_sha256": h.hexdigest(),
-            "commit": subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()}
-    out = Path(args.reports)
-    out.mkdir(parents=True, exist_ok=True)
-    md = out / f"m13-{meta['run_date']}.md"
-    md.write_text(m13.render(result, meta))
-    (out / f"m13-{meta['run_date']}.json").write_text(m13.to_json({"meta": meta, "result": result}))
-    print(f"wrote {md}")
+    out = m13.run_all(con, args.start, args.end, Path(args.cache or db.parent / "m13-cache"), args.cost_bps)
+    meta = {"run_date": date.today().isoformat(), "db": db.name, "db_sha256": digest, "commit": _commit()}
+    rep = Path(args.reports)
+    rep.mkdir(parents=True, exist_ok=True)
+    (rep / f"m13-{meta['run_date']}-baseline.md").write_text(out["baseline"]["md"])
+    report = rep / f"m13-{meta['run_date']}.md"
+    report.write_text(m13.render(out["m13"], meta))
+    (rep / f"m13-{meta['run_date']}.json").write_text(m13.to_json({"meta": meta, "result": out["m13"]}))
+    print(f"wrote {report}")
+
+
+def cmd_m13_forward(args) -> None:
+    """Step 6 for one month-end, by hand, from a read-only copy of that date: reports/forward/<date>.json,
+    written once."""
+    from src import m13
+    db, digest = _m13_copy(args)
+    con = m13.open_read_only(str(db))
+    rec = m13.forward(con, args.as_of, Path(args.cache or db.parent / "m13-cache"),
+                      [s for s in (args.helped or "").split(",") if s], commit=_commit(), db_sha256=digest)
+    print(f"wrote {m13.write_forward(rec, Path(args.reports))}")
 
 
 def cmd_fetch_factors(args, con=None) -> None:
@@ -619,15 +642,24 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--factors", help="factor snapshot folder (default: the newest under data/factors)")
     b.set_defaults(func=cmd_backtest)
 
-    mm = sub.add_parser("m13", help="M13 item 1: power and signal ablation on a read-only copy (pre-registered)")
-    mm.add_argument("--db", required=True, help="the read-only copy named in the report by its sha256")
+    mm = sub.add_parser("m13", help="M13 item 1: baseline, power and signal ablation on a read-only copy (pre-registered)")
+    mm.add_argument("--db", required=True, help="the read-only copy, named in the report by its sha256")
+    mm.add_argument("--live", required=True, help="the live database file, refused by path and by inode")
     mm.add_argument("--start", type=date.fromisoformat, default=date(2012, 1, 31))
     mm.add_argument("--end", type=date.fromisoformat, default=date(2026, 10, 31))
     mm.add_argument("--cost-bps", type=float, default=50, help="one-way trading cost")
-    mm.add_argument("--cache", default=str(config.DATA_DIR / "m13-cache"), help="snapshot cache folder")
+    mm.add_argument("--cache", help="snapshot cache folder (default: m13-cache beside the copy)")
     mm.add_argument("--reports", default="reports")
-    mm.add_argument("--evidence", help="JSON {signal: true} for sources proved complete against form.idx")
     mm.set_defaults(func=cmd_m13)
+
+    mf = sub.add_parser("m13-forward", help="M13 step 6: write reports/forward/<date>.json once, from a read-only copy")
+    mf.add_argument("--db", required=True)
+    mf.add_argument("--live", required=True)
+    mf.add_argument("--as-of", type=date.fromisoformat, required=True)
+    mf.add_argument("--helped", help="signals that helped in step 5, comma-separated (none: no candidate)")
+    mf.add_argument("--cache")
+    mf.add_argument("--reports", default="reports")
+    mf.set_defaults(func=cmd_m13_forward)
 
     ff = sub.add_parser("fetch-factors", help="download French, q5 and AQR factor returns as a dated snapshot "
                                               "for the backtest's attribution (no database)")

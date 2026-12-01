@@ -38,7 +38,10 @@ BLOCK, DRAWS, SEED, ALPHA = 12, 10_000, 20261130, 0.05
 SIGNALS = ("going_concern", "late_filing", "8k_red_flag", "cluster_sell", "new_13d")
 RED_FLAG_ITEMS = ("4.01", "4.02", "2.06", "3.01")
 RED_FLAGS = tuple(EVENT_ITEMS[i][0] for i in RED_FLAG_ITEMS)
-MIN_KNOWN_SHARE, MIN_POSITIVE_MONTHS = 0.75, 5
+MIN_KNOWN_SHARE, MIN_POSITIVE_PICKS = 0.75, 5
+# The pre-registered calendar: rebalance month-ends from START; mature (12 months passed) through
+# MATURE_THROUGH, every month kept in place whatever the snapshot holds (Codex C1).
+START, MATURE_THROUGH = date(2012, 1, 31), date(2025, 10, 31)
 TOP_N = 5
 
 
@@ -81,6 +84,8 @@ def resamples(n: int, draws: int = DRAWS, seed: int = SEED, block: int = BLOCK) 
 def analyse(months: list[dict], signals: tuple[str, ...], draws: int = DRAWS, seed: int = SEED) -> dict:
     """Step 4 for the baseline, step 5 for each signal in `signals` (the eligible family)."""
     n = sum(m["mature"] for m in months)
+    if n < BLOCK:
+        raise ValueError(f"{n} mature months: the block bootstrap needs at least {BLOCK}")
     stats, states = observations(months)
     base_point = estimate(stats, range(n))
     starts, idx = resamples(n, draws, seed)
@@ -121,22 +126,33 @@ def holm(ablations: dict) -> None:
         r["helps"] = r["D"] is not None and r["D"] > 0 and adj <= ALPHA
 
 
+def mature_picks(months: list[dict]) -> list[dict]:
+    return [p for m in months if m["mature"] for p in m["picks"]]
+
+
 def eligibility(months: list[dict], signal: str, source_ok: bool, reason: str = "") -> tuple[bool, str]:
-    """Step 5's gate, fixed before any return is read: the source known on every month (source_ok,
-    decided outside from coverage evidence), at least 75% of default's pick-months with every
-    pick's label known, and at least 5 pick-months with a positive pick."""
+    """Step 5's gate, fixed before any return is read, counted over default's picks (one per pick
+    and month, Codex C4): the source known on every month (source_ok, from coverage evidence), at
+    least 75% of picks with the label known, and at least 5 positive picks."""
     if not source_ok:
         return False, reason or "source coverage not proved"
-    pm = [m for m in months if m["mature"] and m["picks"]]
-    if not pm:
-        return False, "no pick-months"
-    known = sum(all(p["signals"].get(signal) is not None for p in m["picks"]) for m in pm) / len(pm)
-    pos = sum(any(p["signals"].get(signal) is True for p in m["picks"]) for m in pm)
-    if known < MIN_KNOWN_SHARE:
-        return False, f"known on {known:.0%} of pick-months (< 75%)"
-    if pos < MIN_POSITIVE_MONTHS:
-        return False, f"positive on {pos} pick-months (< 5)"
-    return True, f"known on {known:.0%} of pick-months, positive on {pos}"
+    picks = mature_picks(months)
+    if not picks:
+        return False, "no picks"
+    known = sum(p["signals"].get(signal) is not None for p in picks)
+    pos = sum(p["signals"].get(signal) is True for p in picks)
+    msg = f"{known} of {len(picks)} picks known ({known / len(picks):.0%}), {pos} positive picks"
+    ok = known / len(picks) >= MIN_KNOWN_SHARE and pos >= MIN_POSITIVE_PICKS
+    return ok, msg + ("" if ok else " (needs 75% known and 5 positive)")
+
+
+def placebo_share(picks: list[dict], family: tuple[str, ...]) -> float | None:
+    """The placebo's drop rate: the median positive share among the tested signals (Codex C5).
+    None without a tested signal or a pick."""
+    from statistics import median
+    if not family or not picks:
+        return None
+    return median(sum(p["signals"].get(s) is True for p in picks) / len(picks) for s in family)
 
 
 def placebo(cik: int, as_of: date, share: float) -> bool:
@@ -149,10 +165,12 @@ def placebo(cik: int, as_of: date, share: float) -> bool:
 # ---- the panel ----------------------------------------------------------------------------
 
 def routine_known_sql(as_of: date, window_days: int = 90) -> str:
-    """Form 4 coverage for cluster_sell (pre-run note 2026-12-01): the sales window and the routine
-    history behind it, from Jan 1 three years before the window's first year (insider_sells_sql)
-    to as_of - 1."""
-    since = date((as_of - timedelta(days=window_days)).year - 3, 1, 1)
+    """Form 4 coverage for cluster_sell (pre-run note 2026-12-01): the sales window (txn_date >
+    as_of - window_days) and the routine history it is matched against, the same calendar months
+    in the 3 prior years: from the first day of the window's first month 3 years back, to
+    as_of - 1 (Codex C6: the Jan 1 bound of insider_sells_sql loads more than it needs)."""
+    first = as_of - timedelta(days=window_days - 1)
+    since = date(first.year - 3, first.month, 1)
     lookback = ((as_of - timedelta(days=1)) - since).days
     return index_known_sql("form4", lookback, end_lag_days=1, missing_in_window=True)
 
@@ -181,22 +199,36 @@ def labels(con: duckdb.DuckDBPyConnection, ranked: str, as_of: date, insider_win
 
 
 def months_from_ranked(con: duckdb.DuckDBPyConnection, ranked: str, picks_labels: dict, cost_bps: float = 50,
+                       calendar: list[date] | None = None, mature_through: date = MATURE_THROUGH,
                        horizon: int = 12) -> list[dict]:
-    """The oracle's month list from a ranked panel (as_of, cik, status, ret_<h>m, price_break_<h>m):
-    the benchmark is every row with a known return (evaluate()'s u); picks are the shortlist, net of
-    cost on entry and exit. A month is mature once its return is realized or broken, as in evaluate()."""
-    ret, brk = f"ret_{horizon}m", f"price_break_{horizon}m"
-    cols = set(con.sql(f"SELECT * FROM {ranked} LIMIT 0").columns)
-    broke = f"coalesce({brk}, FALSE)" if brk in cols else "FALSE"
-    rows = con.execute(f"""
-        SELECT as_of, avg(CAST({ret} AS DOUBLE)) AS u, bool_or({broke}) AS broke,
+    """The oracle's month list on the fixed calendar (Codex C1): every calendar month in place,
+    mature when on or before mature_through, whatever the snapshot holds. The benchmark is every
+    row with a known return (evaluate()'s u); picks are the shortlist, net of cost on entry and
+    exit. A month with no row has no pick (empty when mature)."""
+    ret = f"ret_{horizon}m"
+    rows = {a: (u, picks) for a, u, picks in con.execute(f"""
+        SELECT as_of, avg(CAST({ret} AS DOUBLE)) AS u,
                list({{'cik': cik, 'r': CAST({ret} AS DOUBLE)}} ORDER BY cik) FILTER (WHERE status = 'shortlist') AS picks
-        FROM {ranked} GROUP BY as_of ORDER BY as_of""").fetchall()
+        FROM {ranked} GROUP BY as_of""").fetchall()}
     cost = 2 * cost_bps / 1e4
-    return [{"as_of": a.isoformat(), "mature": u is not None or bool(b), "benchmark": u,
-             "picks": [{"cik": p["cik"], "return_net": None if p["r"] is None else p["r"] - cost,
-                        "signals": picks_labels.get((a, p["cik"]), {})} for p in (picks or [])]}
-            for a, u, b, picks in rows]
+    cal = calendar if calendar is not None else sorted(rows)
+    out = []
+    for a in cal:
+        u, picks = rows.get(a, (None, None))
+        out.append({"as_of": a.isoformat(), "mature": a <= mature_through, "benchmark": u,
+                    "picks": [{"cik": p["cik"], "return_net": None if p["r"] is None else p["r"] - cost,
+                               "signals": picks_labels.get((a, p["cik"]), {})} for p in (picks or [])]})
+    return out
+
+
+def write_forward(record: dict, reports_dir) -> "Path":
+    """reports/forward/<as_of>.json, written once: an existing record is never replaced (Codex C8)."""
+    from pathlib import Path
+    p = Path(reports_dir) / "forward" / f"{record['as_of']}.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "x") as f:
+        f.write(to_json(record))
+    return p
 
 
 def top_n(con: duckdb.DuckDBPyConnection, ranked_value: str, as_of: date, n: int = TOP_N) -> list[int]:
@@ -272,36 +304,46 @@ def provenance(con: duckdb.DuckDBPyConnection) -> dict:
     }
 
 
-def source_coverage(con: duckdb.DuckDBPyConnection, dates: list[date], evidence: dict[str, bool]) -> dict:
-    """Per signal: whether the source is known on every date, and from which date it is known to
-    the end. late_filing and 8k_red_flag need index evidence (step 5's completeness check against
-    form.idx), passed in `evidence`; absent, they are unproved (Codex, 2026-12-01)."""
+def summarise_coverage(dates: list[date], flags: list[bool]) -> dict:
+    """Known on every month or not; the first month known; and every month unknown after it
+    (Codex C6: the first date, with its gaps, not the start of the last unbroken run)."""
+    first = next((i for i, f in enumerate(flags) if f), None)
+    return {"all": all(flags), "first": dates[first].isoformat() if first is not None else None,
+            "gaps": [d.isoformat() for d, f in zip(dates[first:], flags[first:]) if not f] if first is not None else []}
+
+
+INDEX_UNPROVED = ("no dated, verifiable comparison with EDGAR's full-index form.idx (per quarter and per "
+                  "pick) exists yet: unproved, not tested")
+
+
+def source_coverage(con: duckdb.DuckDBPyConnection, dates: list[date]) -> dict:
+    """Per signal: known on every date or not, the first date known and the gaps after it.
+    late_filing and 8k_red_flag are unproved: their step-5 index comparison does not exist, and no
+    flag stands in for it (Codex C3); a later comparison is a new dated note and a full re-run."""
     from src.db.queries import going_concern_coverage_sql, stakes_coverage_sql
-    known: dict[str, list[bool]] = {s: [] for s in SIGNALS}
+    known: dict[str, list[bool]] = {"going_concern": [], "new_13d": [], "cluster_sell": []}
     for d in dates:
         p = {"as_of": d}
-        known["going_concern"].append(con.execute(f"SELECT fsn_through IS NOT NULL FROM ({going_concern_coverage_sql()})", p).fetchall()[0][0])
+        known["going_concern"].append(bool(con.execute(f"SELECT fsn_through IS NOT NULL FROM ({going_concern_coverage_sql()})", p).fetchall()[0][0]))
         known["new_13d"].append(bool(con.execute(f"SELECT has_13d FROM ({stakes_coverage_sql()})", p).fetchall()[0][0]))
         known["cluster_sell"].append(bool(con.execute(f"SELECT {routine_known_sql(d)}", p).fetchall()[0][0]))
     out = {}
     for s in SIGNALS:
         if s in ("late_filing", "8k_red_flag"):
-            ok = bool(evidence.get(s))
-            out[s] = {"all": ok, "from": dates[0].isoformat() if ok else None,
-                      "reason": "" if ok else "index evidence (form.idx completeness, per quarter and per pick) not supplied"}
+            out[s] = {"all": False, "first": None, "gaps": [], "reason": INDEX_UNPROVED}
             continue
-        k = known[s]
-        first = next((i for i in range(len(k)) if all(k[i:])), None)
-        out[s] = {"all": all(k), "from": dates[first].isoformat() if first is not None else None,
-                  "reason": "" if all(k) else f"source not known on every month (known from {dates[first] if first is not None else 'never'})"}
+        c = summarise_coverage(dates, known[s])
+        c["reason"] = "" if c["all"] else (f"source not known on every month: first known {c['first']}, "
+                                           f"{len(c['gaps'])} unknown months after it" if c["first"] else
+                                           "source never known")
+        out[s] = c
     return out
 
 
 def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir, cost_bps: float = 50,
-        evidence: dict[str, bool] | None = None, draws: int = DRAWS) -> dict:
-    """Steps 4 and 5 on one read-only copy. Returns everything the report shows."""
+        draws: int = DRAWS, mature_through: date = MATURE_THROUGH) -> dict:
+    """Steps 4 and 5 on one read-only copy, on the fixed calendar month_ends(start, end)."""
     from pathlib import Path
-    from statistics import median
 
     from src.backtest import month_ends, panel_sql, snapshots
     dates = month_ends(start, end)
@@ -313,41 +355,82 @@ def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir, cost_
     for name in ("default",) + COMPARISONS:
         con.execute(f"CREATE OR REPLACE TEMP TABLE m13_rk_{name} AS {rank_sql(VARIANTS[name], 'm13_panel')}")
     pick_labels = {(d, c): lab for d in dates for c, lab in labels(con, "m13_rk_default", d).items()}
-    months = months_from_ranked(con, "m13_rk_default", pick_labels, cost_bps)
-    coverage = source_coverage(con, dates, evidence or {})
+    months = months_from_ranked(con, "m13_rk_default", pick_labels, cost_bps, dates, mature_through)
+    coverage = source_coverage(con, dates)
     gate = {s: eligibility(months, s, coverage[s]["all"], coverage[s]["reason"]) for s in SIGNALS}
     family = tuple(s for s in SIGNALS if gate[s][0])
-    # The placebo drops about the median signal's share of picks (step 5), outside the family.
-    picks = [p for m in months if m["mature"] for p in m["picks"]]
-    shares = [sum(p["signals"].get(s) is True for p in picks) / len(picks) if picks else 0.0 for s in SIGNALS]
-    share = median(shares)
-    for m in months:
-        for p in m["picks"]:
-            p["signals"]["placebo"] = placebo(p["cik"], date.fromisoformat(m["as_of"]), share)
+    share = placebo_share(mature_picks(months), family)
+    if share:
+        for m in months:
+            for p in m["picks"]:
+                p["signals"]["placebo"] = placebo(p["cik"], date.fromisoformat(m["as_of"]), share)
     main = analyse(months, family, draws=draws)
-    plac = analyse(months, ("placebo",), draws=draws)["ablations"]["placebo"] if share > 0 else None
-    comps = {n: analyse(months_from_ranked(con, f"m13_rk_{n}", {}, cost_bps), (), draws=draws)["baseline"]
-             for n in COMPARISONS}
-    return {"dates": [dates[0].isoformat(), dates[-1].isoformat()], "cost_bps": cost_bps,
-            "provenance": provenance(con), "coverage": coverage,
+    plac = analyse(months, ("placebo",), draws=draws)["ablations"]["placebo"] if share else None
+    comps = {n: analyse(months_from_ranked(con, f"m13_rk_{n}", {}, cost_bps, dates, mature_through), (),
+                        draws=draws)["baseline"] for n in COMPARISONS}
+    return {"dates": [dates[0].isoformat(), dates[-1].isoformat()], "mature_through": mature_through.isoformat(),
+            "cost_bps": cost_bps, "provenance": provenance(con), "coverage": coverage,
             "eligibility": {s: {"eligible": ok, "why": why} for s, (ok, why) in gate.items()},
-            "family": list(family), "placebo_share": share, "placebo": plac, "default": main,
-            "comparisons": comps, "helped": [s for s in family if main["ablations"][s]["helps"]]}
+            "family": list(family), "placebo_share": share,
+            "placebo_absent": None if share else ("no signal was tested" if not family else
+                                                  "the tested signals are positive on no pick"),
+            "placebo": plac, "default": main, "comparisons": comps,
+            "helped": [s for s in family if main["ablations"][s]["helps"]]}
+
+
+def run_all(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir, cost_bps: float = 50,
+            draws: int = DRAWS, mature_through: date = MATURE_THROUGH) -> dict:
+    """The pre-registered sequence on one copy (Codex C2): step 2's baseline first (all five
+    variants, both policies, backtest.run), then steps 4 and 5. The M13 result carries the
+    baseline's survivorship gap and default's monthly strategy."""
+    from pathlib import Path
+
+    from src import backtest
+    md, data = backtest.run(con, start, end, Path(cache_dir), cost_bps, leak_check=True)
+    result = run(con, start, end, cache_dir, cost_bps, draws, mature_through)
+    result["survivorship_gap"] = data["meta"]["survivorship_gap"]
+    result["monthly"] = data["results"]["default"]["as_first_reported"]["monthly"]
+    return {"baseline": {"md": md, "results": data["results"], "meta": data["meta"]}, "m13": result}
+
+
+def forward(con: duckdb.DuckDBPyConnection, as_of: date, cache_dir, helped: list[str], *, commit: str,
+            db_sha256: str) -> dict:
+    """Step 6 for one month-end, by hand (Codex C8): default, top-5 and the candidate from a
+    read-only copy of that date, with provenance. Scheduling it is Conor's call."""
+    from pathlib import Path
+
+    from src.backtest import panel_sql, snapshots
+    cache = Path(cache_dir)
+    snapshots(con, [as_of], "as_first_reported", cache)
+    f = str(cache / "as_first_reported" / f"metrics-{as_of.isoformat()}.parquet")
+    con.execute(f"CREATE OR REPLACE TEMP TABLE m13f_panel AS {panel_sql(f'read_parquet({f!r})')}")
+    for name in ("default", "value"):
+        con.execute(f"CREATE OR REPLACE TEMP TABLE m13f_{name} AS {rank_sql(VARIANTS[name], 'm13f_panel')}")
+    lab = labels(con, "m13f_default", as_of)
+    picks = [c for (c,) in con.execute("SELECT cik FROM m13f_default WHERE as_of = ? AND status = 'shortlist' "
+                                       "ORDER BY rank, cik", [as_of]).fetchall()]
+    rec = forward_record(picks, lab, helped, top_n(con, "m13f_value", as_of), as_of=as_of, commit=commit,
+                         db_sha256=db_sha256)
+    rec["provenance"] = provenance(con)
+    return rec
 
 
 def render(result: dict, meta: dict) -> str:
     """The report: every variant and signal tried, with its numbers or why it was not tested."""
     pct = lambda x: "n/a" if x is None else f"{x:.1%}"
     b = result["default"]["baseline"]
+    pv = result["provenance"]
+    gap, mo = result.get("survivorship_gap"), result.get("monthly")
     lines = [f"# M13 item 1: power and ablation ({meta['run_date']})", "",
              f"Plan: reports/m13-preregistration-2026-11-30.md and reports/m13-prerun-note-2026-12-01.md. "
              f"Code {meta['commit']}; data {meta['db']} (sha256 {meta['db_sha256']}), read-only. "
              f"Policy as_first_reported, 12-month horizon, {result['cost_bps']:g} bps one way, "
-             f"rebalance months {result['dates'][0]} to {result['dates'][1]}.", "",
-             "Every number here is an upper bound: the universe has survivorship bias (see the backtest report's gap).", "",
-             f"Copy provenance: migrations {result['provenance']['migrations'][-3:]} (last three), Form 4 quarters "
-             f"{result['provenance']['form4_quarters']['first']} to {result['provenance']['form4_quarters']['last']}, "
-             f"cover reads {result['provenance']['security_reads']}, newest close {result['provenance']['max_price_date']}.", "",
+             f"rebalance months {result['dates'][0]} to {result['dates'][1]}, mature through {result['mature_through']}.", "",
+             f"Survivorship gap: {pct(gap)} of active filers have no price on the average date "
+             "(the backtest cannot see them); every number here is an upper bound.", "",
+             f"Copy provenance: migrations {pv['migrations'][-3:]} (last three), Form 4 quarters "
+             f"{pv['form4_quarters']['first']} to {pv['form4_quarters']['last']}, cover reads {pv['security_reads']}, "
+             f"newest close {pv['max_price_date']}.", "",
              "## Step 4: default", "",
              "| | E (mean 12m excess) | 95% interval | H (hit rate) | 95% interval |", "|---|---|---|---|---|",
              f"| default | {pct(b['E'])} | {pct(b['E_ci95'][0])} to {pct(b['E_ci95'][1])} | {pct(b['H'])} | "
@@ -358,21 +441,26 @@ def render(result: dict, meta: dict) -> str:
     s = b["states"]
     lines += ["", f"Months: {s['measured']} measured, {s['empty']} empty, {s['unmeasured']} unmeasured, "
               f"{s['immature']} immature. Resamples without a measured month: {b['dropped']} of "
-              f"{result['default']['settings']['draws']}. The measured months are not independent observations.", "",
-              "## Step 5: signals", "", "| Signal | Tested | Why | D | Bonferroni lower | p | Holm p | Helps |",
-              "|---|---|---|---|---|---|---|---|"]
+              f"{result['default']['settings']['draws']}. The measured months are not independent observations.", ""]
+    lines += ["Monthly strategy (default, as_first_reported; one-month holding, cash in an empty month, no interval): "
+              + ("not computed" if not mo else
+                 f"CAGR {pct(mo.get('cagr'))} against the universe's {pct(mo.get('universe_cagr'))}, "
+                 f"{mo.get('months_with_picks')} of {mo.get('months')} months with picks, "
+                 f"{mo.get('months_unmeasured')} unmeasured."), ""]
+    lines += ["## Step 5: signals", "", "| Signal | Tested | Coverage | Why | D | Bonferroni lower | p | Holm p | Helps |",
+              "|---|---|---|---|---|---|---|---|---|"]
     for sig in SIGNALS:
-        e = result["eligibility"][sig]
+        e, c = result["eligibility"][sig], result["coverage"][sig]
+        cov = "every month" if c["all"] else (f"first {c['first']}, {len(c['gaps'])} gaps" if c["first"] else "none")
         a = result["default"]["ablations"].get(sig)
         if a:
-            lines.append(f"| {sig} | yes | {e['why']} | {pct(a['D'])} | {pct(a['bonferroni_lower'])} | "
+            lines.append(f"| {sig} | yes | {cov} | {e['why']} | {pct(a['D'])} | {pct(a['bonferroni_lower'])} | "
                          f"{a['p']:.4f} | {a['holm_p']:.4f} | {'yes' if a['helps'] else 'no'} |")
         else:
-            lines.append(f"| {sig} | no | {e['why']} | | | | | |")
+            lines.append(f"| {sig} | no | {cov} | {e['why']} | | | | | |")
     p = result["placebo"]
-    lines += ["", f"Placebo (outside the family, share {result['placebo_share']:.1%}): "
-              + ("not run: no signal is positive on any pick" if p is None else
-                 f"D {pct(p['D'])}, p {p['p']:.4f}"), "",
-              "## Step 6", "", f"Followed forward: default; top-5 by EV/EBIT for breadth; "
+    lines += ["", "Placebo (outside the family): " + (f"not run: {result['placebo_absent']}" if p is None else
+              f"share {result['placebo_share']:.1%}, D {pct(p['D'])}, p {p['p']:.4f}"), "",
+              "## Step 6", "", "Followed forward: default; top-5 by EV/EBIT for breadth; "
               + (f"candidate = default minus {', '.join(result['helped'])}." if result["helped"] else "no candidate (no signal helped).")]
     return "\n".join(lines) + "\n"
