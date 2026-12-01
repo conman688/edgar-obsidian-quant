@@ -14,7 +14,7 @@ Live facts (SEC, 2026-11-27, project User-Agent; ROADMAP item 7):
 - The submission header names SUBJECT COMPANY and FILED BY; the XML issuer CIK equals the
   subject CIK in 399 of 399 sampled filings.
 """
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -33,7 +33,11 @@ def idx_line(form: str, name: str, cik: int, filed: date, accn: str) -> str:
     return f"{form:<17}{name:<62}{cik:<12}{filed.isoformat()}  edgar/data/{cik}/{accn}.txt"
 
 
-def form_idx(lines: list[str]) -> str:
+def form_idx(lines: list[str], through: date | None = None) -> str:
+    """A form.idx. through: add one line of a form no source loads, filed that day, so the bytes
+    reach it (an index lists every form; coverage runs to its newest line, Codex #61 C1)."""
+    if through:
+        lines = lines + [idx_line("10-Q", "UNRELATED CO", 999_999, through, f"0000999999-{through:%y%m%d}-000001")]
     head = ("Description:           Master Index of EDGAR Dissemination Feed by Form Type\n"
             "Last Data Received:    September 30, 2024\n\n\n\n"
             "Form Type   Company Name                                                  CIK         Date Filed  File Name\n"
@@ -138,6 +142,12 @@ def quarter_of(d: date) -> str:
     return f"{d.year}q{(d.month - 1) // 3 + 1}"
 
 
+def quarter_end(q: str) -> date:
+    """A read after the quarter ended: its index reaches the last day (Codex #61 C1)."""
+    y, n = int(q[:4]), int(q[-1])
+    return date(y + (n == 4), 1 if n == 4 else 3 * n + 1, 1) - timedelta(days=1)
+
+
 def load(con, docs: dict[str, tuple[str, date, bytes]], subjects=None, fail=frozenset(), quarters=("2024q3",)):
     """docs: accn -> (form, filed, raw). Each is indexed under the subject and the filer, in the
     quarter of its filing date; `quarters` are indexed too (as empty if nothing was filed)."""
@@ -147,7 +157,7 @@ def load(con, docs: dict[str, tuple[str, date, bytes]], subjects=None, fail=froz
             [idx_line(form, "ACME Corp", (subjects or {}).get(accn, CIK), filed, accn),
              idx_line(form, "FUND LP", FILER, filed, accn)])
     for q, ls in lines.items():
-        s13.load_index(con, q, form_idx(ls))
+        s13.load_index(con, q, form_idx(ls, through=quarter_end(q)))
     get = FakeGet({a: raw for a, (_, _, raw) in docs.items()}, fail)
     return s13.fetch_filings(con, get), get
 
@@ -201,7 +211,7 @@ def test_only_filings_naming_a_priced_company_are_fetched_once_and_failures_retr
     # A2 names neither ACME nor a priced filer: never fetched. A3 fails once.
     lines = [idx_line("SCHEDULE 13G", "ACME Corp", CIK, F1, A1), idx_line("SCHEDULE 13G", "OTHER", other, F2, A2),
              idx_line("SCHEDULE 13G", "FUND", 7, F2, A2), idx_line("SCHEDULE 13G/A", "ACME Corp", CIK, F3, A3)]
-    s13.load_index(con, "2024q3", form_idx(lines))
+    s13.load_index(con, "2024q3", form_idx(lines, through=quarter_end("2024q3")))
     get = FakeGet({a: raw for a, (_, _, raw) in docs.items()}, fail={A3})
     s = s13.fetch_filings(con, get)
     assert (s.pending, s.done, s.failed) == (2, 1, 1) and [u.rsplit("/", 1)[1] for u in get.urls] == [
@@ -491,7 +501,7 @@ def test_an_indexed_filing_not_fetched_yet_leaves_the_count_unknown(con):
 
 def test_a_date_on_or_after_the_index_was_read_is_unknown(con):
     """Review C3: filings made after a quarter's form.idx was read are not loaded yet."""
-    s13.load_index(con, "2024q3", form_idx([]), now=datetime(2024, 8, 15, 6))
+    s13.load_index(con, "2024q3", form_idx([], through=date(2024, 8, 14)), now=datetime(2024, 8, 15, 6))
     assert screen_rows(con, date(2024, 8, 14))["ACME"]["holders_13d"] == 0
     assert screen_rows(con, date(2024, 8, 15))["ACME"]["holders_13d"] is None
     assert screen_rows(con)["ACME"]["holders_13d"] is None                         # AS_OF 2024-09-03
@@ -506,8 +516,19 @@ def test_a_filing_sec_no_longer_serves_is_skipped_not_retried(con):
             r = requests.Response()
             r.status_code = 404
             raise requests.HTTPError("404 Client Error: Not Found", response=r)
-    s13.load_index(con, "2024q3", form_idx([idx_line("SCHEDULE 13G", "ACME Corp", CIK, F1, A1)]))
+    s13.load_index(con, "2024q3", form_idx([idx_line("SCHEDULE 13G", "ACME Corp", CIK, F1, A1)],
+                                           through=quarter_end("2024q3")))
     s = s13.fetch_filings(con, Gone())
     assert (s.skipped, s.failed) == (1, 0)
     assert con.execute("SELECT status, error FROM sched13_filings").fetchall()[0][0] == "skipped"
     assert screen_rows(con)["ACME"]["holders_13g"] == 0
+
+
+def test_an_old_index_snapshot_read_later_does_not_cover_later_dates(con):
+    """Codex #61 C1, same flaw here: bytes listing only July 2, read on as_of, must not certify
+    the dates after July 2 (the fetch clock proves nothing about what the bytes hold)."""
+    s13.load_index(con, "2024q2", form_idx([], through=date(2024, 6, 28)))
+    s13.load_index(con, "2024q3", form_idx([idx_line("8-K", "OTHER CO", 999, date(2024, 7, 2), "x-1")]),
+                   now=datetime(2024, 9, 4, 6))
+    assert screen_rows(con)["ACME"]["holders_13d"] is None                         # AS_OF 2024-09-03
+    assert screen_rows(con, date(2024, 7, 2))["ACME"]["holders_13d"] == 0
