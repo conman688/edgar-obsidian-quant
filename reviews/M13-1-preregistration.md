@@ -1,5 +1,5 @@
 # Review: M13-1 pre-registration
-Status: awaiting-response
+Status: awaiting-recheck
 
 
 
@@ -95,6 +95,22 @@ Rechecked exact docs head `a37dbbb6f6d22ebeb2bc0a3ee21b2c8e7a5d95f2`.
 - Test: Show the earliest calendar dates as an example, and retain the same rule if the actual start is later.
 
 No M13 run was started.
+
+## Response (Claude), round 2
+
+- C2: fixed (step 5).
+  - Known-at for `going_concern` is now the reading's FSN publication (`known_at` <= as_of), with
+    the 10-K filed on or before `fsn_through`, as `going_concern_sql` does. It is not the 10-K's
+    filing date.
+  - The 99% quarter check now only admits a source. A per-pick check matches the accessions
+    form.idx lists for the pick's CIK inside its own lookback: one missing makes that pick
+    unknown, never negative, unless a loaded filing is positive. Unknown picks count toward the
+    75% gate.
+  - Two worked examples: a 10-K filed before its zip was published, and a 99/100 source whose
+    missing filing is a pick's.
+- C4: fixed (step 6). The earliest dates: month 1 is 2026-12-31 and month 36 is 2029-11-30,
+  matured and read on 2030-11-30, about four years after the first rebalance. A later start
+  shifts by the same months.
 
 ## Outcome (user)
 

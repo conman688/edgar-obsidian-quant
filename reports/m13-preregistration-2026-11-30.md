@@ -62,22 +62,33 @@ selection bias.
    E = (0.05 - 0.01) / 2 = 0.02 over 2 months; H = 2 / 5 picks; 1 empty and 1 unmeasured month.
 5. **Signal ablation (round 1 revision, Codex C2).** Each signal is an exclusion on `default`: a
    pick with the signal known and positive at the rebalance date is dropped. The signals and their
-   events (as built at the code commit; filed means the SEC filing date, which is the known-at
-   date):
+   events (as built at the code commit). Known-at is the SEC filing date, except for
+   `going_concern`, whose reading is known only once SEC has published it (round 2):
 
    | Signal | Positive when | Known when (else unknown) |
    |---|---|---|
-   | `going_concern` | the latest 10-K filed in the last 450 days (`GOING_CONCERN_DAYS`) has the label `gc` | `fsn_through` is not NULL and the label is not `unreadable`; no 10-K in the window is unknown |
-   | `late_filing` | an NT 10-K or NT 10-Q filed in (as_of - 90 days, as_of] | the NT source passes the completeness check below on that date |
-   | `8k_red_flag` | one 8-K (any form `filings_8k` loads) filed in (as_of - 365 days, as_of] lists item 4.01, 4.02, 2.06 or 3.01: one signal, the union of the four | the 8-K source passes the completeness check below |
+   | `going_concern` | the latest original 10-K or 10-KT filed in the last 450 days (`GOING_CONCERN_DAYS`) that has a reading public by as_of, labelled `gc` (`going_concern_sql`) | `fsn_through` is not NULL and the 10-K was filed on or before it; the reading's `known_at` (the publication of the FSN zip bytes it came from) is on or before as_of; the label is not `unreadable`. A 10-K whose reading is not yet public, or no 10-K in the window, is unknown |
+   | `late_filing` | an NT 10-K or NT 10-Q filed in (as_of - 90 days, as_of] | the NT source passes the completeness check below, and the pick's own filings pass the per-pick check |
+   | `8k_red_flag` | one 8-K (any form `filings_8k` loads) filed in (as_of - 365 days, as_of] lists item 4.01, 4.02, 2.06 or 3.01: one signal, the union of the four | the 8-K source passes the completeness check below, and the pick's own filings pass the per-pick check |
    | `cluster_sell` | two or more distinct insiders with discretionary, non-routine sales in (as_of - 90 days, as_of] (`insider_flow_sql`, `n_sellers >= 2`) | `form4_known` for the same 90 days |
    | `new_13d` | a 13D stake of 5% or more whose first 13D was filed in the last 90 days (`stakes_sql`) | `has_13d` from `stakes_coverage_sql` |
 
    - Completeness check for a source without a coverage function over the past (NT, 8-K): for
      each calendar quarter, the loaded count of that form for priced CIKs must be at least 99% of
-     the count in EDGAR's full-index form.idx for the same CIKs and quarter. Done once, before any
-     return is computed, and reported.
-   - A pick whose signal is unknown is kept, not dropped, and counted.
+     the count in EDGAR's full-index form.idx for the same CIKs and quarter. This admits the
+     source; done once, before any return is computed, and reported.
+   - Per-pick check (round 2), NT and 8-K: for each pick, every accession that form.idx lists for
+     its CIK and that form in its own lookback, filed by as_of, must be loaded. If any is missing,
+     the pick's signal is unknown, unless a loaded filing already makes it positive. A missing
+     filing is never a negative.
+   - A pick whose signal is unknown is kept, not dropped, and counted toward the 75% gate.
+
+   Two examples (made up):
+
+   | Case | Data | Reading at as_of |
+   |---|---|---|
+   | FSN, 10-K filed before publication | a 10-K filed 2020-03-02, labelled `gc` in the March zip, published 2020-04-08 | 2020-03-31: unknown, since no reading is public. 2020-04-30: positive, dropped |
+   | Source 99/100 | 100 NT notices in a quarter's form.idx for priced CIKs, 99 loaded; the missing one is pick X's NT 10-Q, filed 20 days before as_of | source admitted; X's `late_filing` is unknown (kept), not negative. Every other pick whose listed filings are all loaded is known |
    - Eligibility, fixed before any return is looked at: a signal is tested only if it is known on
      every rebalance month of the period for the source as a whole (the coverage function, or the
      completeness check), at least 75% of `default`'s pick-months have it known, and it is
@@ -111,7 +122,9 @@ selection bias.
      day.
    - Scoring: the step-4 estimand and benchmark, 12 months, the same cost. A month counts once its
      12 months have passed. The forward result is read once, when the first 36 forward months
-     have matured, about 3 years after the first. It gives E and H of each list, and the
+     have matured. With the earliest start, month 1 is 2026-12-31 and month 36 is 2029-11-30,
+     which matures on 2030-11-30: the result is read then, about four years after the first
+     rebalance. A later start moves every date by the same months. It gives E and H of each list, and the
      candidate minus `default` with the step-5 paired bootstrap. Matured months may be reported
      every quarter before then as information only; nothing is chosen or changed on them.
 
