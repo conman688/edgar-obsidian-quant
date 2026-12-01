@@ -7,7 +7,7 @@ on:
 jobs:
   pytest:
     runs-on: ubuntu-latest
-    timeout-minutes: 30          # the suite ran 14:11 on main f22e890 (869 tests); 15 cut runs at 91%
+    timeout-minutes: 30          # the suite ran 14:11 on main f22e890 (864 tests); 15 cut runs at 90-91%
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
