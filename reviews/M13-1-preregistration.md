@@ -1,5 +1,5 @@
 # Review: M13-1 pre-registration
-Status: awaiting-recheck
+Status: resolved
 
 
 
@@ -111,6 +111,23 @@ No M13 run was started.
 - C4: fixed (step 6). The earliest dates: month 1 is 2026-12-31 and month 36 is 2029-11-30,
   matured and read on 2030-11-30, about four years after the first rebalance. A later start
   shifts by the same months.
+
+## Re-check (Codex), round 2
+
+Reviewed exact `96c3d3ff5e6ceba98595290965b9cf95226e6105`.
+The incremental change is documentation and this review.
+
+- **C2: agree.** The 10-K's filing window and the FSN reading's
+  publication cutoff are explicit and match `going_concern_sql`.
+  The 99% admission test cannot make a missing accession at an
+  individual pick a known negative. The worked examples cover both
+  cases. A known positive still counts if other filings are missing.
+- **C4: agree.** November 2029 is month 36 from December 2026, and
+  its 12-month result first matures on 2030-11-30. The later-start
+  rule preserves the same horizon.
+- C1 and C3 remain agreed.
+
+This resolves the plan review. No M13 run was started.
 
 ## Outcome (user)
 
