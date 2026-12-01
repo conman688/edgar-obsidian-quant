@@ -872,10 +872,13 @@ def index_known_sql(prefix: str, lookback_days: int = 0, end_lag_days: int = 0, 
 
 
 def stakes_coverage_sql() -> str:
-    """One row: whether 13D and 13G counts are known at $as_of (index_known_sql). 13G also needs
-    XML_13G_FROM."""
+    """One row: whether 13D and 13G counts are known at $as_of (index_known_sql). A stake counts
+    for STAKE_MAX_AGE_DAYS, so every quarter of that window must be read through, not only
+    as_of's: a gap in an earlier quarter can hide a stake or the amendment that ends it (Codex
+    #66 C1). 13G also needs XML_13G_FROM: legacy 13G is not loaded (user, 2026-11-27), so 13G
+    counts from then on can still miss a stake filed only as legacy 13G before it."""
     return f"""
-    WITH k AS (SELECT {index_known_sql("sched13")} AS known)
+    WITH k AS (SELECT {index_known_sql("sched13", STAKE_MAX_AGE_DAYS)} AS known)
     SELECT known AS has_13d, known AND $as_of >= DATE '{XML_13G_FROM}' AS has_13g FROM k
     """
 

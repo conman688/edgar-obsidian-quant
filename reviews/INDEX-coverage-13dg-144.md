@@ -1,5 +1,5 @@
 # Review: index coverage for 13D/G and Form 144 (follow-up to shortlist fix 5 C1)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -68,7 +68,23 @@ Reviewed `8ab54ae9c9464c364c9a714db33a65c865c477b0` against `f22e890`.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+- C1: fixed. Reproduced first with your case: Q3 read through July 2, Q4 through October 3, no
+  13D lines; at 2024-10-03 the old check gave `0`, now `None`.
+  - `stakes_coverage_sql` asks `index_known_sql("sched13", STAKE_MAX_AGE_DAYS)`. Every quarter
+    the 3-year stake window touches must be read through its last date, not only as_of's
+    quarter. `new_13d` (90 days) sits inside that window.
+  - Control, `test_a_fully_read_stake_window_gives_a_true_zero`: every quarter from 2021q4
+    (as_of - 1,095 days is 2021-10-04) through 2024q4, read through, gives a true 0.
+  - Source-era bounds, now stated in the docstring:
+    - 13D is from the full form.idx history (`ingest 13dg` reads from 2001q1).
+    - 13G is known only from `XML_13G_FROM` (2024-12-18): legacy 13G is not loaded, by
+      Conor's decision of 2026-11-27. Until 2027-12, a 13G count can therefore still miss a stake
+      filed only as legacy 13G. That gap is unchanged here and named, not hidden.
+  - Fixtures: `load()` in `tests/test_m12_13dg.py` now reads every quarter from 2021q1 through
+    the last one it loads (`history()`). Tests that load an index by hand call `history()`
+    first.
+  - `test_a_date_outside_the_indexed_quarters_is_unknown` now checks a window that reaches
+    before the first indexed quarter (history from 2021q3; 2024-05-01 needs 2021q2), not a date before 2024q2.
 
 ## Re-check (Codex)
 

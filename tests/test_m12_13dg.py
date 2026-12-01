@@ -148,14 +148,30 @@ def quarter_end(q: str) -> date:
     return date(y + (n == 4), 1 if n == 4 else 3 * n + 1, 1) - timedelta(days=1)
 
 
-def load(con, docs: dict[str, tuple[str, date, bytes]], subjects=None, fail=frozenset(), quarters=("2024q3",)):
+HISTORY_FROM = "2021q1"        # a 3-year stake window (STAKE_MAX_AGE_DAYS) from any date tested here
+
+
+def history(con, until: str, since: str = HISTORY_FROM, skip=(), mod=None) -> None:
+    """Index the quarters from `since` to before `until` (except `skip`) as read through, with no
+    filing in them: the rest of the stake window (Codex #66 C1)."""
+    from src.ingestion.form4_sources import quarters as span
+    for q in span(since, until):
+        if q != until and q not in skip:
+            (mod or s13).load_index(con, q, form_idx([], through=quarter_end(q)))
+
+
+def load(con, docs: dict[str, tuple[str, date, bytes]], subjects=None, fail=frozenset(), quarters=("2024q3",),
+         history_from: str | None = HISTORY_FROM):
     """docs: accn -> (form, filed, raw). Each is indexed under the subject and the filer, in the
-    quarter of its filing date; `quarters` are indexed too (as empty if nothing was filed)."""
+    quarter of its filing date; `quarters` are indexed too (as empty if nothing was filed), and
+    the quarters from history_from before them (None: none)."""
     lines: dict[str, list[str]] = {q: [] for q in quarters}
     for accn, (form, filed, _) in docs.items():
         lines.setdefault(quarter_of(filed), []).extend(
             [idx_line(form, "ACME Corp", (subjects or {}).get(accn, CIK), filed, accn),
              idx_line(form, "FUND LP", FILER, filed, accn)])
+    if history_from:
+        history(con, max(lines), history_from, skip=set(lines))
     for q, ls in lines.items():
         s13.load_index(con, q, form_idx(ls, through=quarter_end(q)))
     get = FakeGet({a: raw for a, (_, _, raw) in docs.items()}, fail)
@@ -362,10 +378,11 @@ def test_an_indexed_quarter_without_filings_for_the_company_has_zero_holders(con
 
 
 def test_a_date_outside_the_indexed_quarters_is_unknown(con):
-    load(con, {}, quarters=("2024q2", "2024q3"))
+    load(con, {}, quarters=("2024q2", "2024q3"), history_from="2021q3")           # read 2021q3-2024q3
     assert screen_rows(con, date(2024, 10, 1))["ACME"]["holders_13d"] is None       # 2024q4 not indexed
-    assert screen_rows(con, date(2024, 3, 29))["ACME"]["holders_13d"] is None       # before 2024q2
-    assert screen_rows(con, date(2024, 5, 1))["ACME"]["holders_13d"] == 0
+    # The 3-year stake window from 2024-05-01 starts 2021-05-02, in 2021q2: never indexed.
+    assert screen_rows(con, date(2024, 5, 1))["ACME"]["holders_13d"] is None
+    assert screen_rows(con)["ACME"]["holders_13d"] == 0                            # from 2021-09-04
 
 
 def test_13g_before_the_xml_era_is_unknown(con, monkeypatch):
@@ -501,6 +518,7 @@ def test_an_indexed_filing_not_fetched_yet_leaves_the_count_unknown(con):
 
 def test_a_date_on_or_after_the_index_was_read_is_unknown(con):
     """Review C3: filings made after a quarter's form.idx was read are not loaded yet."""
+    history(con, "2024q3")
     s13.load_index(con, "2024q3", form_idx([], through=date(2024, 8, 14)), now=datetime(2024, 8, 15, 6))
     assert screen_rows(con, date(2024, 8, 14))["ACME"]["holders_13d"] == 0
     assert screen_rows(con, date(2024, 8, 15))["ACME"]["holders_13d"] is None
@@ -516,6 +534,7 @@ def test_a_filing_sec_no_longer_serves_is_skipped_not_retried(con):
             r = requests.Response()
             r.status_code = 404
             raise requests.HTTPError("404 Client Error: Not Found", response=r)
+    history(con, "2024q3")
     s13.load_index(con, "2024q3", form_idx([idx_line("SCHEDULE 13G", "ACME Corp", CIK, F1, A1)],
                                            through=quarter_end("2024q3")))
     s = s13.fetch_filings(con, Gone())
@@ -527,8 +546,28 @@ def test_a_filing_sec_no_longer_serves_is_skipped_not_retried(con):
 def test_an_old_index_snapshot_read_later_does_not_cover_later_dates(con):
     """Codex #61 C1, same flaw here: bytes listing only July 2, read on as_of, must not certify
     the dates after July 2 (the fetch clock proves nothing about what the bytes hold)."""
+    history(con, "2024q2")
     s13.load_index(con, "2024q2", form_idx([], through=date(2024, 6, 28)))
     s13.load_index(con, "2024q3", form_idx([idx_line("8-K", "OTHER CO", 999, date(2024, 7, 2), "x-1")]),
                    now=datetime(2024, 9, 4, 6))
     assert screen_rows(con)["ACME"]["holders_13d"] is None                         # AS_OF 2024-09-03
     assert screen_rows(con, date(2024, 7, 2))["ACME"]["holders_13d"] == 0
+
+
+def test_a_gap_in_an_earlier_quarter_of_the_stake_window_leaves_counts_unknown(con):
+    """Codex #66 C1: a stake counts for STAKE_MAX_AGE_DAYS, so every quarter of that window must be
+    read through. Q3 bytes reach July 2 only; a later Q4 read does not fill that gap."""
+    s13.load_index(con, "2024q3", form_idx([], through=date(2024, 7, 2)), now=datetime(2024, 10, 15))
+    s13.load_index(con, "2024q4", form_idx([], through=date(2024, 10, 3)), now=datetime(2024, 10, 15))
+    assert screen_rows(con, date(2024, 10, 3))["ACME"]["holders_13d"] is None
+
+
+def test_a_fully_read_stake_window_gives_a_true_zero(con):
+    """Control: every quarter from as_of - STAKE_MAX_AGE_DAYS (2021-10-04) to as_of read through."""
+    for y in (2021, 2022, 2023, 2024):
+        for n in (1, 2, 3, 4):
+            q = f"{y}q{n}"
+            if "2021q4" <= q <= "2024q3":
+                s13.load_index(con, q, form_idx([], through=quarter_end(q)), now=datetime(2024, 10, 15))
+    s13.load_index(con, "2024q4", form_idx([], through=date(2024, 10, 3)), now=datetime(2024, 10, 15))
+    assert screen_rows(con, date(2024, 10, 3))["ACME"]["holders_13d"] == 0
