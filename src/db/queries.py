@@ -875,10 +875,12 @@ def stakes_coverage_sql() -> str:
     """One row: whether 13D and 13G counts are known at $as_of (index_known_sql). A stake counts
     for STAKE_MAX_AGE_DAYS, so every quarter of that window must be read through, not only
     as_of's: a gap in an earlier quarter can hide a stake or the amendment that ends it (Codex
-    #66 C1). 13G also needs XML_13G_FROM: legacy 13G is not loaded (user, 2026-11-27), so 13G
+    #66 C1). The window is stakes_sql's, filed > as_of - STAKE_MAX_AGE_DAYS: from the day after,
+    and only unloaded filings inside it count; an older one cannot be an active stake (C2).
+    13G also needs XML_13G_FROM: legacy 13G is not loaded (user, 2026-11-27), so 13G
     counts from then on can still miss a stake filed only as legacy 13G before it."""
     return f"""
-    WITH k AS (SELECT {index_known_sql("sched13", STAKE_MAX_AGE_DAYS)} AS known)
+    WITH k AS (SELECT {index_known_sql("sched13", STAKE_MAX_AGE_DAYS - 1, missing_in_window=True)} AS known)
     SELECT known AS has_13d, known AND $as_of >= DATE '{XML_13G_FROM}' AS has_13g FROM k
     """
 

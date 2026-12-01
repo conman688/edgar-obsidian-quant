@@ -571,3 +571,20 @@ def test_a_fully_read_stake_window_gives_a_true_zero(con):
                 s13.load_index(con, q, form_idx([], through=quarter_end(q)), now=datetime(2024, 10, 15))
     s13.load_index(con, "2024q4", form_idx([], through=date(2024, 10, 3)), now=datetime(2024, 10, 15))
     assert screen_rows(con, date(2024, 10, 3))["ACME"]["holders_13d"] == 0
+
+
+def test_c2_the_excluded_first_day_of_the_stake_window_is_not_required(con):
+    """Codex #66 C2: stakes count when filed > as_of - 1,095 days. On 2024-09-29 that excludes
+    2021-09-30, so 2021q3 need not be indexed."""
+    history(con, "2024q4", since="2021q4")
+    assert screen_rows(con, date(2024, 9, 29))["ACME"]["holders_13d"] == 0
+
+
+def test_c2_a_pending_filing_older_than_the_stake_window_does_not_hide_the_count(con):
+    """An unfetched SC 13D filed 2021-09-30 is 1,096 days old on 2024-09-30: it cannot count."""
+    history(con, "2024q4", since="2021q4")
+    s13.load_index(con, "2021q3", form_idx([idx_line("SC 13D", "ACME Corp", CIK, date(2021, 9, 30), "0000000009-21-000009")],
+                                           through=quarter_end("2021q3")))
+    assert screen_rows(con, date(2024, 9, 30))["ACME"]["holders_13d"] == 0
+    # On 2024-09-28 the window is filed > 2021-09-29: the pending filing is inside, so unknown.
+    assert screen_rows(con, date(2024, 9, 28))["ACME"]["holders_13d"] is None

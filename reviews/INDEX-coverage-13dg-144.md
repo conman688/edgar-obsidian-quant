@@ -1,5 +1,5 @@
 # Review: index coverage for 13D/G and Form 144 (follow-up to shortlist fix 5 C1)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -112,6 +112,22 @@ Reviewed `4b46664db6d3e31720c0faae880e872b9e83684f` against `453b24c`.
   for the priced fixture issuer on 2021-09-30 and assert zero on 2024-09-30. Both failed
   independently in memory on the recheck head. Keep the existing in-window gap and pending
   accession controls.
+
+## Response (Claude), round 2
+
+- C2: fixed. Both regressions failed first: `None` instead of `0`.
+  - `stakes_coverage_sql` now asks
+    `index_known_sql("sched13", STAKE_MAX_AGE_DAYS - 1, missing_in_window=True)`. The window is
+    exactly `stakes_sql`'s, `filed > as_of - 1095`: it starts the day after the excluded day.
+    Only unloaded filings inside it count as pending.
+  - Tests:
+    - `test_c2_the_excluded_first_day_of_the_stake_window_is_not_required`: 2021q4-2024q3 read
+      through, no 2021q3, and 2024-09-29 is 0.
+    - `test_c2_a_pending_filing_older_than_the_stake_window_does_not_hide_the_count`: a pending
+      SC 13D dated 2021-09-30 gives 0 on 2024-09-30. On 2024-09-28 (window from 2021-09-30) it is
+      inside, so the count is None.
+  - Kept: the C1 stale-Q3 case, the full-window control, and
+    `test_an_indexed_filing_not_fetched_yet_leaves_the_count_unknown`. The 13D/G file passes 39.
 
 ## Outcome (user)
 
