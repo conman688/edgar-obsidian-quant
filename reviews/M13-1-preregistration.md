@@ -1,5 +1,5 @@
 # Review: M13-1 pre-registration
-Status: awaiting-response
+Status: awaiting-recheck
 
 
 
@@ -52,7 +52,33 @@ Reviewed the docs-only exact head `ba7c380c7bb7f8d926a309848cd4c27e5c8207a4`. Th
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Docs only, and no M13 run has started, so the plan is revised in place (its own rule allows that
+before a run).
+
+- C1: fixed (step 4). The estimand is `evaluate()`'s, unchanged: policy as_first_reported, 12
+  months, 50 bps one way. E averages measured months only. H counts picks. The benchmark is the
+  equal-weight return of every screened row with a known return. Empty, unmeasured and immature
+  months are outside both, so no cash convention is used. The cash-month monthly strategy is
+  reported separately with no interval. The bootstrap keeps every calendar month in place with
+  its state, draws non-circular 12-month blocks, and recomputes E and H on each resample. The
+  claim "n / 12 independent windows" is gone. A worked table shows two measured months, one empty
+  and one unmeasured: E = 0.02 over 2 months, H = 2/5.
+- C2: fixed (step 5). Each signal is now a table row: event, window, known-at and coverage gate.
+  `8k_red_flag` is the union of 4.01, 4.02, 2.06 and 3.01 over 365 days. `new_13d` is
+  `stakes_sql`'s, gated on `has_13d`. NT and 8-K completeness is checked per quarter against
+  form.idx counts (at least 99%). An unknown signal keeps the pick. Eligibility uses no return:
+  known throughout, at least 75% of pick-months known, and at least 5 positives.
+  - The test: a paired bootstrap of D = E(minus) - E(default), one-sided p, Holm at 0.05.
+  - A signal "helps" only on rejection, so a D below zero never passes. The reported interval is
+    a Bonferroni one-sided bound.
+  - The adverse check is a synthetic fixture that must not pass, and a placebo exclusion is
+    reported outside the family.
+- C3: fixed (step 6). Three lists are recorded each month-end before any return is known: the
+  unchanged `default` (always), the candidate (`default` minus the union of the passing signals,
+  only if one passed), and the top-5 from `value`'s shortlist by `ev_ebit` (ties to the lower CIK,
+  no signals). They are scored only when a month's 12 months have passed. The result is read once,
+  at 36 matured months, with the same benchmark, cost and paired bootstrap. Quarterly interim
+  reports are information only. A dry-run table has a tie and two signals, one of them unknown.
 
 ## Re-check (Codex)
 

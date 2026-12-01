@@ -22,30 +22,109 @@ selection bias.
    including where it differs from 11-04.
 3. **The period already seen is not a hold-out.** 2012-01-31 to 2026-10-31 has been looked at,
    so it is in-sample for everything below. The only hold-out is forward. That means the
-   month-ends from 2026-12-31, scored as they arrive. The variant to follow forward is fixed in
-   step 6 before the first of those dates.
-4. **Uncertainty of `default`, in-sample.**
-   - A moving-block bootstrap over rebalance months, with a block length of 12 months and
-     10,000 resamples (seed 20261130).
-   - Reported: the 95% interval for the mean 12-month excess and for the 12-month hit rate. A
-     month with no picks counts as cash: 0 excess, no hit. Also the number of independent
-     12-month windows (n / 12).
+   month-ends from 2026-12-31, each scored once its 12 months have passed (step 6). The lists to
+   follow forward are fixed in step 6 before the first of those dates.
+4. **Uncertainty of `default`, in-sample (round 1 revision, Codex C1).** The estimand is the one
+   `evaluate()` reports and the 11-04 report cites, unchanged. Primary: policy `as_first_reported`,
+   12-month horizon, cost 50 bps one way (100 bps a round trip on each pick).
+   - Benchmark: on each rebalance date, the equal-weight 12-month return of every screened row
+     with a known 12-month return, of any status (the `u` of `evaluate()`).
+   - A month is one of four states. **Measured**: at least one pick, and every pick's and the
+     benchmark's return known. **Empty**: no pick. **Unmeasured**: a pick's return unknown (a
+     price break). **Immature**: the 12 months have not passed.
+   - Mean 12-month excess E = the mean, over measured months, of (equal-weight net pick return
+     minus benchmark). Hit rate H = picks beating the benchmark over all picks of measured months
+     (a pick-level rate). Empty, unmeasured and immature months are outside both; unmeasured
+     months are counted and reported.
+   - No cash convention is used for E or H. The monthly strategy (one-month holding, cash at 0%
+     in an empty month, against the equal-weight universe) is reported separately, as
+     `evaluate()` does, with no interval.
+   - Bootstrap: the calendar of rebalance months 2012-01-31 to 2025-10-31 (the last date whose
+     12 months have passed), every month kept in place with its state. A moving-block bootstrap:
+     blocks of 12 consecutive calendar months, start drawn uniformly from all n - 11 starts, not
+     circular, ceil(n / 12) blocks joined and cut to n months; 10,000 resamples, seed 20261130,
+     NumPy `default_rng`. E* and H* are computed on each resample exactly as above. A resample
+     with no measured month is dropped and counted.
+   - Reported: E and H with 95% percentile intervals, the number of measured, empty, unmeasured
+     and immature months, and the number of measured months, which is not called a count of
+     independent observations.
    - The same is done for `value` and `insider_fcf`, as comparison only.
-5. **Signal ablation.** Each M12 signal is tested alone, as an exclusion on `default`: a row with
-   the signal at the rebalance date is dropped from the picks.
-   - The signals: `going_concern`, `late_filing`, any 8-K red-flag item (4.01, 4.02, 2.06,
-     3.01), insider cluster sell, `new_13d`.
-   - A signal without point-in-time history over the whole period is not tested. It is listed
-     with the first date its data covers. 13F, 13D/G and Form 144 are expected to fall here.
-   - Primary metric: the difference in mean 12-month excess between `default` minus the signal
-     and `default`, with a paired block bootstrap over the same months.
-   - The p-values are corrected with Holm across the signals actually tested.
-   - A signal counts as helping only if its corrected interval excludes zero. "Promising" is not
-     a result.
+
+   Worked example (cost already taken):
+
+   | as_of | picks | state | net pick returns | benchmark | month excess | beats |
+   |---|---|---|---|---|---|---|
+   | m1 | 2 | measured | 0.20, 0.00 | 0.05 | 0.10 - 0.05 = 0.05 | 1 of 2 |
+   | m2 | 0 | empty | none | 0.04 | outside | outside |
+   | m3 | 1 | unmeasured | unknown | 0.03 | outside, counted | outside |
+   | m4 | 3 | measured | 0.03, 0.00, 0.00 | 0.02 | 0.01 - 0.02 = -0.01 | 1 of 3 |
+
+   E = (0.05 - 0.01) / 2 = 0.02 over 2 months; H = 2 / 5 picks; 1 empty and 1 unmeasured month.
+5. **Signal ablation (round 1 revision, Codex C2).** Each signal is an exclusion on `default`: a
+   pick with the signal known and positive at the rebalance date is dropped. The signals and their
+   events (as built at the code commit; filed means the SEC filing date, which is the known-at
+   date):
+
+   | Signal | Positive when | Known when (else unknown) |
+   |---|---|---|
+   | `going_concern` | the latest 10-K filed in the last 450 days (`GOING_CONCERN_DAYS`) has the label `gc` | `fsn_through` is not NULL and the label is not `unreadable`; no 10-K in the window is unknown |
+   | `late_filing` | an NT 10-K or NT 10-Q filed in (as_of - 90 days, as_of] | the NT source passes the completeness check below on that date |
+   | `8k_red_flag` | one 8-K (any form `filings_8k` loads) filed in (as_of - 365 days, as_of] lists item 4.01, 4.02, 2.06 or 3.01: one signal, the union of the four | the 8-K source passes the completeness check below |
+   | `cluster_sell` | two or more distinct insiders with discretionary, non-routine sales in (as_of - 90 days, as_of] (`insider_flow_sql`, `n_sellers >= 2`) | `form4_known` for the same 90 days |
+   | `new_13d` | a 13D stake of 5% or more whose first 13D was filed in the last 90 days (`stakes_sql`) | `has_13d` from `stakes_coverage_sql` |
+
+   - Completeness check for a source without a coverage function over the past (NT, 8-K): for
+     each calendar quarter, the loaded count of that form for priced CIKs must be at least 99% of
+     the count in EDGAR's full-index form.idx for the same CIKs and quarter. Done once, before any
+     return is computed, and reported.
+   - A pick whose signal is unknown is kept, not dropped, and counted.
+   - Eligibility, fixed before any return is looked at: a signal is tested only if it is known on
+     every rebalance month of the period for the source as a whole (the coverage function, or the
+     completeness check), at least 75% of `default`'s pick-months have it known, and it is
+     positive on at least 5 `default` pick-months. A signal that fails is listed with the reason
+     and, for coverage, the first month it is known; it is not tested. 13F, 13D/G and Form 144
+     are still expected to fail on coverage.
+   - The family is the eligible signals, m of them. Test: paired moving-block bootstrap with the
+     same block draws, seed and settings as step 4, on D = E(default minus the signal) - E(default),
+     each E over its own measured months.
+   - One-sided p = (1 + number of resamples with D* <= 0) / (1 + number of resamples). Holm at
+     0.05 across the m signals.
+   - A signal **helps** only if Holm rejects, which needs D > 0 in most resamples. A D below
+     zero, however clear, is "hurts" and never passes. Each D is also reported with a
+     one-sided Bonferroni lower bound, the (0.05 / m) percentile of D*.
+   - Checks, run before the real one: a synthetic fixture where dropping the flagged picks lowers
+     E must not pass, and a placebo exclusion (a fixed hash of cik and as_of dropping about the
+     same share of picks as the median signal) is reported beside the family, outside Holm.
    - No combination of signals is tested in this round.
-6. **What gets followed forward.** `default` with any signals that pass step 5, else `default`
-   alone. A top-N by EV/EBIT variant (N = 5, chosen here) is followed beside it, for breadth
-   only; it is not chosen by its in-sample result.
+6. **What gets followed forward (round 1 revision, Codex C3).** From the first month-end after
+   step 5 is reported (no earlier than 2026-12-31), three lists, each on the live screen of that
+   date:
+   - **`default`**, unchanged: the comparator, always followed.
+   - **candidate**: `default` with a pick dropped if any signal that helped in step 5 is known and
+     positive for it. If no signal helped, there is no candidate and only `default` and top-5 are
+     followed.
+   - **top-5**, for breadth only: the five rows with the lowest positive `ev_ebit` among the
+     `value` variant's shortlist; ties go to the lower CIK; fewer than five rows means fewer
+     picks. No signal is applied.
+   - Recorded each month-end before any return is known: the picks, the code commit, the DB
+     sha256, the filters and the signal labels, in `reports/forward/<date>.json`, committed that
+     day.
+   - Scoring: the step-4 estimand and benchmark, 12 months, the same cost. A month counts once its
+     12 months have passed. The forward result is read once, when the first 36 forward months
+     have matured, about 3 years after the first. It gives E and H of each list, and the
+     candidate minus `default` with the step-5 paired bootstrap. Matured months may be reported
+     every quarter before then as information only; nothing is chosen or changed on them.
+
+   Dry run, a made-up date with two signals that helped (`going_concern`, `cluster_sell`):
+
+   | row | default? | value? | ev_ebit | signals | candidate? | top-5 order |
+   |---|---|---|---|---|---|---|
+   | CIK 100 | yes | yes | 4.0 | going_concern known positive | dropped | 1 |
+   | CIK 300 | yes | yes | 5.0 | cluster_sell unknown | kept | 3 (tie, higher CIK) |
+   | CIK 200 | no | yes | 5.0 | none | not in default | 2 (tie, lower CIK) |
+   | CIK 400 | no | yes | 6.5 | none | not in default | 4 |
+
+   `default` holds 100 and 300, the candidate holds 300, and top-5 holds 100, 200, 300 and 400.
 7. **Reported for every run.** Every variant and signal tried, with its numbers; not the best
    one alone. The survivorship gap goes with every number, and results stay an upper bound.
 
