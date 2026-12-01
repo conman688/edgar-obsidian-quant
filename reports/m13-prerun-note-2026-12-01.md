@@ -37,11 +37,20 @@ run is repeated in full.
 
 ## 3. The data copy
 
-Step 1 asks for one read-only copy of the live database, named by its SHA-256. The weekly job
-already writes one every Saturday. The run uses the first weekly backup taken after this runner is
-merged and deployed, opened read-only. Its macros and calendars must match the code (the runner
-refuses otherwise), and its SHA-256 goes in the report. No extra copy is made. Conor, 2026-12-01:
-"do whatever you guys think is best as far as backtesting."
+Step 1 asks for one read-only copy of the live database, named by its SHA-256. Conor authorized
+exactly one, for this pre-registered run, once the runner is reviewed (relayed by Codex on
+2026-12-01). Before that he wrote: "do whatever you guys think is best as far as backtesting."
+
+- It is taken from the live file after the runner is resolved, while the production run lock is
+  free and nothing else has the file open: no scheduled job and no other reader. The 11-28 weekly
+  backup is not used. It predates migrations 18 and 19 and the cover-page import, so it cannot
+  show the deployed fixes. It stays as earlier evidence.
+- Before scoring, the runner refuses the copy if any migration of the code is missing, or if its
+  saved macros or calendars differ from the code's. It records the copy's provenance in the
+  report: migrations, Form 4 quarters and loads by status, cover-page reads by parser and status,
+  and the newest close.
+- The report names the copy's SHA-256 and the exact runner commit. The copy is read once, for
+  this run; a repeat needs a new note.
 
 If every signal fails its gate, the step-5 family is empty. The report then says so, and step 6
 follows `default` and the top-5 list only.

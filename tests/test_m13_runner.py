@@ -204,3 +204,24 @@ def test_the_cli_refuses_the_live_file(monkeypatch, tmp_path):
     (tmp_path / "live.duckdb").write_bytes(b"")
     with pytest.raises(SystemExit, match="read-only copy"):
         cli.main(["m13", "--db", str(tmp_path / "live.duckdb")])
+
+
+def test_a_copy_missing_a_migration_of_this_code_is_refused(tmp_path):
+    """Codex 2026-12-01: an older schema (before 18/19) cannot represent the deployed fixes."""
+    import duckdb
+    path = fixture_file(tmp_path)
+    c = duckdb.connect(str(path))
+    c.execute("DELETE FROM schema_migrations WHERE version = (SELECT max(version) FROM schema_migrations)")
+    c.close()
+    with pytest.raises(RuntimeError, match="migrations"):
+        m13.open_read_only(str(path))
+
+
+def test_provenance_records_schema_form4_and_security_reads(tmp_path):
+    path = fixture_file(tmp_path)
+    con = m13.open_read_only(str(path))
+    p = m13.provenance(con)
+    con.close()
+    from src.db.schema import MIGRATIONS
+    assert p["migrations"] == sorted(v for v, _ in MIGRATIONS)
+    assert {"form4_quarters", "form4_filings_by_status", "security_reads", "max_price_date"} <= set(p)

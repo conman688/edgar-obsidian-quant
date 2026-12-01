@@ -235,9 +235,15 @@ def open_read_only(path: str) -> duckdb.DuckDBPyConnection:
     the snapshot SQL calls the macros by name and the coverage reads the calendars, and a read-only
     file cannot be re-synced (connect() would write)."""
     from src import config
-    from src.db.schema import connect
+    from src.db.schema import MIGRATIONS, connect
     con = duckdb.connect(path, read_only=True, config={"memory_limit": config.DB_MEMORY_LIMIT,
                                                         "threads": config.DB_THREADS})
+    have = {v for (v,) in con.execute("SELECT version FROM schema_migrations").fetchall()}
+    missing = sorted({v for v, _ in MIGRATIONS} - have)
+    if missing:
+        con.close()
+        raise RuntimeError(f"{path}: migrations {missing} of this code are not applied; take the copy "
+                           "from the database the deployed code has opened")
     ref = connect(":memory:")
     q_macros = ("SELECT function_name, macro_definition FROM duckdb_functions() "
                 "WHERE function_type IN ('macro', 'table_macro') AND NOT internal ORDER BY 1, 2")
@@ -248,6 +254,22 @@ def open_read_only(path: str) -> duckdb.DuckDBPyConnection:
             raise RuntimeError(f"{path}: its {what} differ from this code's; take the copy after this code is deployed")
     ref.close()
     return con
+
+
+def provenance(con: duckdb.DuckDBPyConnection) -> dict:
+    """What the copy holds, recorded in the report before scoring (Codex 2026-12-01): its schema,
+    Form 4 coverage and loads, cover-page reads, and the newest close."""
+    q = lambda sql: con.execute(sql).fetchall()
+    return {
+        "migrations": [v for (v,) in q("SELECT version FROM schema_migrations ORDER BY 1")],
+        "form4_quarters": {"n": q("SELECT count(*) FROM form4_quarters")[0][0],
+                           "by_source": dict(q("SELECT source, count(*) FROM form4_quarters GROUP BY 1 ORDER BY 1")),
+                           "first": q("SELECT min(quarter) FROM form4_quarters")[0][0],
+                           "last": q("SELECT max(quarter) FROM form4_quarters")[0][0]},
+        "form4_filings_by_status": dict(q("SELECT status, count(*) FROM form4_filings GROUP BY 1 ORDER BY 1")),
+        "security_reads": [list(r) for r in q("SELECT parser, status, count(*) FROM security_reads GROUP BY 1, 2 ORDER BY 1, 2")],
+        "max_price_date": str(q("SELECT max(price_date) FROM prices")[0][0]),
+    }
 
 
 def source_coverage(con: duckdb.DuckDBPyConnection, dates: list[date], evidence: dict[str, bool]) -> dict:
@@ -306,7 +328,8 @@ def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir, cost_
     plac = analyse(months, ("placebo",), draws=draws)["ablations"]["placebo"] if share > 0 else None
     comps = {n: analyse(months_from_ranked(con, f"m13_rk_{n}", {}, cost_bps), (), draws=draws)["baseline"]
              for n in COMPARISONS}
-    return {"dates": [dates[0].isoformat(), dates[-1].isoformat()], "cost_bps": cost_bps, "coverage": coverage,
+    return {"dates": [dates[0].isoformat(), dates[-1].isoformat()], "cost_bps": cost_bps,
+            "provenance": provenance(con), "coverage": coverage,
             "eligibility": {s: {"eligible": ok, "why": why} for s, (ok, why) in gate.items()},
             "family": list(family), "placebo_share": share, "placebo": plac, "default": main,
             "comparisons": comps, "helped": [s for s in family if main["ablations"][s]["helps"]]}
@@ -322,6 +345,9 @@ def render(result: dict, meta: dict) -> str:
              f"Policy as_first_reported, 12-month horizon, {result['cost_bps']:g} bps one way, "
              f"rebalance months {result['dates'][0]} to {result['dates'][1]}.", "",
              "Every number here is an upper bound: the universe has survivorship bias (see the backtest report's gap).", "",
+             f"Copy provenance: migrations {result['provenance']['migrations'][-3:]} (last three), Form 4 quarters "
+             f"{result['provenance']['form4_quarters']['first']} to {result['provenance']['form4_quarters']['last']}, "
+             f"cover reads {result['provenance']['security_reads']}, newest close {result['provenance']['max_price_date']}.", "",
              "## Step 4: default", "",
              "| | E (mean 12m excess) | 95% interval | H (hit rate) | 95% interval |", "|---|---|---|---|---|",
              f"| default | {pct(b['E'])} | {pct(b['E_ci95'][0])} to {pct(b['E_ci95'][1])} | {pct(b['H'])} | "

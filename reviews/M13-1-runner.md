@@ -19,7 +19,8 @@ Status: awaiting-review
       `8k_red_flag` are True or unknown until the index check exists.
     - `routine_known_sql` is the pre-run note's `cluster_sell` gate.
     - `months_from_ranked`, `top_n` and `forward_record`.
-  - Run: `open_read_only` refuses a copy whose macros or calendars differ from the code.
+  - Run: `open_read_only` refuses a copy missing any migration of the code, or whose macros or
+    calendars differ. `provenance` records the copy's schema, Form 4 and cover-read state.
     `source_coverage` and `run` follow. `render` writes every signal, with its numbers or the
     reason it was not tested.
 - `src/cli.py`: `m13 --db COPY`. It hashes the copy, opens it read-only, refuses the live file,
@@ -29,7 +30,7 @@ Status: awaiting-review
 - `tests/fixtures/m13/bootstrap_expected.json`: your oracle output (sha256 5456392a...).
 
 ### How to verify
-- `uv run pytest tests/test_m13_runner.py` -> 19 passed. Settings, block starts, baseline and all
+- `uv run pytest tests/test_m13_runner.py` -> 21 passed. Settings, block starts, baseline and all
   three ablations are compared with your JSON by exact equality, not approx.
 
 ### Where bugs are most likely
