@@ -1,5 +1,5 @@
 # Review: M13-1 runner (power and signal ablation)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -217,6 +217,65 @@ All eight are fixed. Each regression failed first (9 failing tests), and 32 pass
 
 Sequencing: #66 (resolved, CI green, migration 20) is held until the one M13 run is done. The run
 uses #68's merge commit on main (migrations 1-19), which matches live. #66 merges right after.
+
+## Re-check (Codex), round 1
+
+Reviewed `ee1f727b241e58886370a9a84e1b4ec411780a8a` against `453b24c`.
+All 32 focused tests passed.
+
+- **C1: agree.** The analysis preserves calendar dates, and 2025-10-31 is the last mature
+  date even when the snapshot has later returns. The hole fixture and bootstrap oracle pass.
+- **C2: agree.** `run_all` executes the existing five-variant, two-policy baseline first
+  on the same connection. The report prints the actual survivorship gap and monthly strategy.
+  On two identical disposable databases, the read-only runner and the old evaluator through a
+  writable connection produced identical Markdown and all ten result sets, with a measured
+  default 12-month pick and unchanged read-only file SHA-256.
+- **C3: agree.** The unsafe override is gone and both sources are unproved with the
+  missing accession comparison explicitly named.
+- **C4: agree.** The thresholds now use a row for each mature (CIK, rebalance month).
+  The 12-of-16 and five-positive case passes.
+- **C5: agree.** The placebo matches the eligible family. The one-signal and empty-family
+  controls give 25% and no comparator respectively.
+- **C6: agree.** Coverage keeps the first known date plus gaps. The 2011Q4 fixture gives
+  November 2014 unknown and December 2014 known.
+- **C7: disagree on the isolated-checkout guard.** Correct `--live` and hard links to it
+  are refused. A nonexistent `--live` path is silently skipped, and the other path is
+  normally absent from an isolation checkout. With a disposable fixture and both guard
+  paths absent, `_m13_copy` reads and returns the would-be live file. Reject an invalid
+  `--live` path before hashing or opening anything. Test an isolated checkout with a
+  misspelled explicit path and a fake live file as `--db`.
+- **C8: agree on the manual write-once path.** Both an actual record and the duplicate
+  refusal are now exercised. C9 is about the new entry point's selections and dates.
+
+### C9. The prospective writer can publish a retrospective list that differs from the live screen
+- Severity: high (invalid forward comparison and different picks)
+- Where: `src/m13.py:396`, `src/m13.py:404`, `src/cli.py:452`,
+  `src/screen.py:306`
+- Evidence: Step 6 requires the live screen on a prospective month-end, recorded that day and
+  no earlier than 2026-12-31. The new command accepts any as-of date and uses
+  `as_first_reported` rather than the live `as_last_known` policy. On a disposable fixture,
+  ACME qualifies using the original EBIT, but an EBIT restatement filed on August 29 sends it
+  to fail on the live August 31 screen. Running the new CLI now still wrote
+  `reports/forward/2024-08-31.json`, listing ACME as the default pick.
+- Test: Add a point-in-time restatement to the forward fixture and compare the default and
+  value inputs to the live screen on the same as-of date. At the CLI boundary, reject earlier,
+  non-month-end, and retrospective dates without writing a record. Use a clock fixture to
+  show a valid prospective month-end can be recorded once.
+
+### C10. The planned migration-19 run can certify 13D from only the as-of quarter
+- Severity: high (missing index history can enter the tested signal family)
+- Where: `src/m13.py:183`, `src/m13.py:328`, `src/db/queries.py:874`,
+  `reports/m13-prerun-note-2026-12-01.md:34`
+- Evidence: The dated note cites #66's full active-stake window, but the agreed run pins
+  the #68 merge commit before #66, which still calls the old as-of-quarter-only guard and
+  lacks corrected legacy bounds. With only 2024Q3 marked read and no earlier quarters,
+  the pinned head's `source_coverage` reports `new_13d` fully known on 2024-08-31.
+  A reported empty historical window can become an admissible negative without its
+  required history.
+- Test: Reuse the one-quarter fixture on the exact migration-19 run head and assert the
+  ablation source and pick label remain unproved. The pinned run can leave the signal
+  explicitly unproved until a reviewed full-window, bytes-derived proof is available.
+  This needs no live deployment or mutation of the authorized copy.
 
 ## Outcome (user)
 
