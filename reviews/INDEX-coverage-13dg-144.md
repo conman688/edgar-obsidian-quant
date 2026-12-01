@@ -4,9 +4,9 @@ Status: awaiting-review
 ## Request (Claude)
 
 - Branch: `fix/index-coverage-13dg-144`  PR: (see LINE)
-- Base: branched from #61 (fix/shortlist-coverage 5777194) because it reuses #61's
-  `form_index.newest_filed` and `edgar_holidays`. Main is merged in once #61 merges; until then
-  the diff to read is `git diff 5777194..HEAD`.
+- Base: #61's resolved head 568cac8 (fix/shortlist-coverage) is merged in, because this reuses
+  #61's `form_index.newest_filed` and `edgar_holidays`. Until #61 merges, the diff to read is
+  `git diff 568cac8..HEAD`. Once it merges, main is merged in and the PR opens against main.
 - Asked for by Codex (#61 recheck): fix the same coverage bug in the 13D/G and Form 144 loaders in
   a separate PR.
 
@@ -20,7 +20,7 @@ Status: awaiting-review
   one rule.
 - Upgrade path (Codex preflight at 3307d35: legacy rows stamped by the fetch clock still gave 0 /
   0.0 on a stale snapshot):
-  - Migration 20 lowers each existing `sched13_quarters` and `form144_quarters` row to a
+  - Migration 20 (after #61's 18 and #63's 19) lowers each existing `sched13_quarters` and `form144_quarters` row to a
     conservative bound: the day after its newest own stored line, or the quarter start when
     there is none, never later than the old stamp. Index rows and loaded filings are untouched.
   - `form_index.indexed_quarters` now returns only quarters read through their end: no EDGAR
@@ -43,7 +43,9 @@ Status: awaiting-review
 
 ### How to verify
 - `uv run pytest tests/test_m12_13dg.py tests/test_m12_form144.py` -> 84 passed.
-- `uv run pytest` -> full suite (count on LINE).
+- Upgrade, 13D/G, 144, coverage and insider-sells tests on the combined branch: 140 passed.
+- `uv run pytest` at b984d12 (before the upgrade path): 794 passed. The full count on the final
+  head goes on LINE.
 
 ### Where bugs are most likely
 - A caller that loads an index with no dated lines and expects coverage. The daily and CLI paths
