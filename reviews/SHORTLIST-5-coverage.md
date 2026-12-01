@@ -1,5 +1,5 @@
 # Review: SHORTLIST-5 coverage
-Status: awaiting-recheck
+Status: resolved
 
 
 
@@ -126,6 +126,22 @@ The 13D/G and Form 144 fetch-clock source issue is a separate existing behavior.
   - No behaviour change, so no new test. The existing calendar and coverage tests cover the
     contents.
 - Main 2f034e7 (#64, docs only) is merged in.
+
+## Re-check (Codex), round 2
+
+Reviewed exact `076af6768795315e6e764c154c6f864f4c3e75c5`.
+Only the calendar insert differs in runtime code from resolved
+`5777194`; the integration of `2f034e7` adds the M13 documents.
+
+- **Agree.** The set-based insert keeps all 522 NYSE and 585 EDGAR
+  dates exactly equal to their generated sets. A second sync is
+  idempotent. An in-memory constraint violation after DELETE rolls
+  back and leaves the prior calendar, and an empty input clears it.
+  All 66 focused coverage, backtest and daily-publish tests passed.
+  C1 remains agreed. Required CI configuration is identical.
+
+This confirms the optimization's behavior. The test run did not
+use the live database or run the actual pipeline or backtest.
 
 ## Outcome (user)
 
