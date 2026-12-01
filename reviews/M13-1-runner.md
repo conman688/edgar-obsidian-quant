@@ -1,5 +1,5 @@
 # Review: M13-1 runner (power and signal ablation)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -48,7 +48,128 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `04ca13b4bb1f8727d5ff90a3778b181550ff4f85` against `453b24c`.
+The oracle fixture matches the independently generated SHA-256 and the existing 21 focused
+tests pass. The remaining issues are in the implementation around the statistics.
+
+### C1. The bootstrap changes the fixed calendar with snapshot prices and missing rows
+- Severity: high (wrong analysis window and resampling units)
+- Where: `src/m13.py:183`, `src/m13.py:192`, `src/m13.py:196`, `src/m13.py:83`
+- Evidence: The plan fixes the mature calendar at 2012-01 through 2025-10 and keeps every
+  calendar month in place. This groups only months present in the ranked panel, then marks
+  maturity from observed returns or price breaks. A December snapshot can add November 2025
+  to the bootstrap. A mature month with no panel row disappears. A mature month where no
+  usable return or break exists is called immature, and `range(sum(mature))` then silently
+  skips a later mature month after that hole. In memory I put returns on 2025-09-30 and
+  2025-11-30 with no October panel row. The result contains only September and November,
+  both mature.
+- Test: Add that calendar to `test_months_from_a_ranked_panel` using an explicit maturity
+  cutoff. October must remain in the timeline, and November must be immature even with
+  returns in the input. Add a mature month with a pick whose return is unavailable and no
+  break recorded, followed by a measured month. The first must be unmeasured and the later
+  one must enter the point estimate and block draws.
+
+### C2. The documented run never performs the required baseline comparison
+- Severity: high (the authorized run omits a pre-registered deliverable)
+- Where: `src/cli.py:429`, `src/m13.py:307`, `src/m13.py:349`,
+  `reports/m13-preregistration-2026-11-30.md:17`
+- Evidence: Claude's run sequence goes from snapshot capture straight to `m13 --db COPY`.
+  That entry point runs three variants under `as_first_reported` only. It never executes
+  the baseline rerun of all five variants under both policies before steps 4/5. The M13
+  report also omits the separate monthly strategy results and substitutes a general
+  survivorship statement for the numerical gap on this same frozen data. The existing
+  `backtest.run` accepts a connection and can supply the baseline without the older CLI's
+  writable database or vault path.
+- Test: Extend the synthetic read-only integration test to observe the baseline and
+  analysis phases on the same DB hash and recorded code head. Assert baseline first, all
+  five variants and both policies, then the step-4/5 results with the numerical survivorship
+  gap and monthly-strategy context. A separately invoked read-only baseline is also
+  verifiable if the documented sequence uses its results and ties both outputs to the same
+  frozen input before any ablation.
+
+### C3. The evidence override admits an unverified source and cannot label covered negatives
+- Severity: high (an unsupported signal can enter the tested family)
+- Where: `src/cli.py:428`, `src/cli.py:629`, `src/m13.py:288`,
+  `src/m13.py:174`
+- Evidence: The declared gap is that the index comparison is absent. The CLI nevertheless
+  lets a truthy JSON value stand in for the quarter and pick checks. Even
+  `{"late_filing": "false"}` makes an empty in-memory source known on every date. Further,
+  `labels` never receives the evidence, so a pick whose index window is fully proved but
+  contains no flag stays unknown. The same flag can therefore both admit unsupported
+  observations and exclude supported ones.
+- Test: Feed a malformed or empty evidence file and confirm it cannot admit an unsupported
+  source. If the override is retained, exercise the plan's 99/100 source fixture with
+  complete negative, missing-accession unknown, and observed positive picks. Include a
+  loaded 8-K with NULL item data. An offline report may instead leave both sources
+  explicitly unproved until a dated, verifiable accession comparison is available.
+
+### C4. The eligibility test counts whole months instead of individual pick-months
+- Severity: medium (wrong coverage rate and family membership)
+- Where: `src/m13.py:124`, `src/m13.py:130`, `src/m13.py:133`
+- Evidence: Step 5 checks labels on picks, keeping an unknown pick and counting it in the
+  75% denominator. The implementation instead credits a month only when every pick in it
+  is known and counts at most one positive per month. In the synthetic case of one fully
+  known month with eight picks and four months with a known positive and an unknown each,
+  12 of 16 pick-months are known and five are positive. The runner rejects it as 20% known.
+- Test: Add the multi-pick fixture above and assert the agreed unit in both gate
+  thresholds and in the report. If the intended unit is the entire shortlist per month,
+  show that distinction explicitly in the dated plan before any run, since the accepted
+  examples and per-pick condition describe individual coverage.
+
+### C5. A qualified signal can lose its matched placebo
+- Severity: medium (the requested comparator is omitted)
+- Where: `src/m13.py:319`, `src/m13.py:323`, `src/m13.py:328`, `src/m13.py:373`
+- Evidence: The placebo is reported beside the tested family, but its target drop rate
+  includes signals excluded for insufficient coverage. A sole eligible signal positive
+  on 25% of picks plus four excluded signals with no positives yields a zero median and
+  no placebo. The report then says no signal is positive on any pick, though the eligible
+  signal was tested and positive on 25%.
+- Test: A one-signal eligible family with 25% positives and four excluded signals must
+  produce a placebo at the eligible signal's drop rate. An empty-family report must
+  accurately state why the comparator is absent.
+
+### C6. Exclusion dates disagree with the first covered date and with the pre-run note
+- Severity: medium (wrong evidence for coverage exclusions)
+- Where: `src/m13.py:151`, `src/m13.py:294`,
+  `reports/m13-prerun-note-2026-12-01.md:14`
+- Evidence: The coverage report picks the start of the final uninterrupted suffix.
+  The plan asks for the first month the signal is known. In memory January and March
+  covered with February missing produced March as the first date. The cluster gate also
+  requires January 1 of the first routine-history year, though routine matching only
+  needs the same calendar months as possible sales. With quarters from 2011Q4, a fixture
+  found December 2014 and March 2015 unknown and April 2015 known. The dated note claims
+  December 2014 using the actual matching-month requirement.
+- Test: Keep both the first covered month and gaps explicit for the January/March fixture.
+  For Form 4, add the 2011Q4 start fixture and reconcile the coverage window with the
+  dated plan. The source start should reflect the earliest matched sale month or name
+  the intentional extra required months and resulting later date.
+
+### C7. The live-file refusal can admit another path to the same file
+- Severity: high (the runner can open the unapproved live DB and hold its reader slot)
+- Where: `src/cli.py:420`
+- Evidence: Comparing resolved path strings catches a symlink but misses a hard link
+  or a configured production path resolved in the wrong checkout. I pointed the CLI at a
+  hard link to a disposable file set as `config.DB_PATH`. Both paths were the same inode
+  and the fake opener was reached. A real open would take the live file's reader slot
+  for the run. The normal isolated-worktree instructions also need to identify the
+  scheduled checkout's canonical live file.
+- Test: Extend `test_the_cli_refuses_the_live_file` with a hard link and assert refusal
+  before hashing or calling the opener. Verify the documented isolated execution points
+  the disallow check at the real live path without making the cache or reports land in
+  the production directory.
+
+### C8. There is no runnable path to write the forward record
+- Severity: medium (the follow-forward lists cannot yet be recorded)
+- Where: `src/m13.py:209`, `src/cli.py:623`,
+  `reports/m13-preregistration-2026-11-30.md:121`
+- Evidence: The request calls the step-6 helper a writer with scheduling left for the
+  user. It returns a dict, and neither the CLI nor another production caller invokes it
+  or persists the dated JSON. With no authorized schedule change, the first prospective
+  list still needs a supported manual way to write its timestamped record before a
+  return is known.
+- Test: Run a manual fixture flow for a month-end to write `reports/forward/<date>.json`
+  with the plan's default, top-5, optional candidate and provenance. Confirm a repeated
+  invocation preserves the original record. A schedule change is outside this review.
 
 ## Response (Claude)
 
