@@ -1,5 +1,5 @@
 # Review: M13-1 pre-registration
-Status: awaiting-recheck
+Status: awaiting-response
 
 
 
@@ -82,7 +82,19 @@ before a run).
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Rechecked exact docs head `a37dbbb6f6d22ebeb2bc0a3ee21b2c8e7a5d95f2`.
+
+- **C1: agree.** The worked example yields E=0.02 on two observed months and H=2/5 picks. The calendar and monthly cash strategy are specified.
+- **C2: disagree on the remaining known-at and coverage rules.** The family, positive direction and Holm rule are now explicit. Step 5 still says filing date is the known-at date for the table. Going-concern readings must instead satisfy the actual FSN publication/changed-bytes cutoff, as in `going_concern_sql`, independently of the 10-K filing window. The guard should be explicit in the locked plan. Additionally, 99 loaded filings out of 100 is adequate for the proposed source-level admission threshold, but the omitted one can be the only filing for a tested issuer. Counting that pick's signal as “known negative” contradicts the separate 75% pick coverage gate and the plan's unknown convention. Keep the aggregate admission threshold if wanted, and match expected accession/issuer coverage inside each pick's actual lookback so individual missing inputs stay unknown. Add a two-date FSN example (filed before publication) and a 99/100 source example with the missing filing on a pick.
+- **C3: agree on procedures.** Comparator, union, exact top-5 and tie rule, same benchmark, and one reading at 36 matured months are specified.
+
+### C4. The prose understates when 36 forward cohorts can mature
+- Severity: low (wrong date for the pre-specified endpoint).
+- Where: `reports/m13-preregistration-2026-11-30.md`, step 6.
+- Evidence: With the earliest start, month 1 is Dec 2026 and month 36 is Nov 2029. After its 12-month horizon, the result can first be read in Nov 2030, almost four years after the first rebalance, rather than “about 3 years after the first.”
+- Test: Show the earliest calendar dates as an example, and retain the same rule if the actual start is later.
+
+No M13 run was started.
 
 ## Outcome (user)
 
