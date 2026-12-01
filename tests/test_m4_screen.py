@@ -56,7 +56,7 @@ def cheap_company(debt=True, shares_tag=(DEI, "EntityCommonStockSharesOutstandin
     return tags
 
 
-def add_company(con, cik, ticker, tags, price_now=12.0, financial=False):
+def add_company(con, cik, ticker, tags, price_now=12.0, financial=False, close_on_as_of=True):
     load_docs(con, [doc_for(cik, tags)])
     con.execute("INSERT INTO companies (cik, name, is_financial, is_shell) VALUES (?, ?, ?, FALSE)",
                 [cik, f"{ticker} Corp", financial])
@@ -64,7 +64,14 @@ def add_company(con, cik, ticker, tags, price_now=12.0, financial=False):
                 [cik, ticker, AS_OF])
     con.executemany("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, ?, ?, ?, 't')",
                     [(cik, ticker, date(2024, 1, 2), 30.0), (cik, ticker, date(2024, 8, 15), price_now),
-                     (cik, ticker, date(2024, 8, 30), price_now)])
+                     (cik, ticker, date(2024, 8, 30), price_now)]
+                    # AS_OF (Tue 2024-09-03) is an expected session (shortlist fix 5): screens at AS_OF
+                    # need its close, or every row reads price_feed_stale. Tests that build their own
+                    # price history after 08-30 (daily publish, vault, journal) leave it out.
+                    + ([(cik, ticker, AS_OF, price_now)] if close_on_as_of else []))
+    # Form 4 complete for every quarter a fixture screens (shortlist fix 5); tests of a gap delete it.
+    con.execute("""INSERT OR IGNORE INTO form4_quarters SELECT '2024q' || q, 'dataset', TIMESTAMP '2099-01-01'
+                   FROM range(1, 5) t(q)""")
 
 
 def add_buy(con, cik, accn, filed=date(2024, 8, 16), price=12.0):

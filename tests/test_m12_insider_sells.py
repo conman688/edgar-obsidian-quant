@@ -251,16 +251,16 @@ def test_backtest_metrics_sql_is_unchanged_so_its_snapshot_cache_survives():
     # purpose by the exact insider buy sum (cluster_buys_sql), one share-trend row per period_end
     # (share_trend_sql), the TTM bridge tiebreak (HOFT), finite lots only (_open_market_trade) and
     # FCF less capitalized software, never from an older capex leg (shortlist fix 1), the share and
-    # EV sanity issues (shortlist fix 2), the debt resolver (shortlist fix 4), no-SIC investment
-    # companies (shortlist fix 6a), the priced security's identity (shortlist fix 6b) and
-    # noncontrolling interest in EV (PR #26):
+    # EV sanity issues (shortlist fix 2), the debt resolver (shortlist fix 4), Form 4 coverage
+    # (shortlist fix 5), no-SIC investment companies (shortlist fix 6a), the priced security's
+    # identity (shortlist fix 6b) and noncontrolling interest in EV (PR #26):
     # every cached snapshot recomputes once.
     import hashlib
     from src.screen import metrics_sql
     assert hashlib.sha256(metrics_sql(90, "as_last_known").encode()).hexdigest() == \
-        "7d99952350378eb667d3e32102b3e859a650a59a073c6535fa712996b040f530"
+        "ef8aa82c59b9b921b9c8d1db837c77ad6c395c2df6f3ea9e47e80ef97053e60b"
     assert hashlib.sha256(metrics_sql(90, "as_first_reported").encode()).hexdigest() == \
-        "3883db7bb2da9416ae2c80a9bb1f577f2da7a84a7603d52b4dbcda725ea4d732"
+        "d5b6c293cad3b380f7f5d12d5f2994d767de864a412d738ac016938513dacac6"
 
 
 def test_backtest_snapshot_cache_from_before_a1_is_reused(con, tmp_path):

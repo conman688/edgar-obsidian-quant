@@ -45,6 +45,19 @@ class FetchStats:
     seconds: float = 0.0
 
 
+_LINE_DATE = re.compile(r"\s(\d{4}-\d{2}-\d{2})\s+edgar/\S+\s*$", re.M)
+
+
+def is_form_index(text: str) -> bool:
+    return bool(_HEADER.search(text))
+
+
+def newest_filed(text: str) -> date | None:
+    """The newest Date Filed on any line of a form.idx, whatever the form: how far these bytes reach.
+    When they were fetched proves nothing about that (shortlist fix 5, Codex C1)."""
+    return max((date.fromisoformat(m) for m in _LINE_DATE.findall(text)), default=None)
+
+
 def parse_form_index(text: str, forms: frozenset[str]) -> list[tuple[str, int, str, date, str]]:
     """(accn, cik, form_type, filed, path) for the lines of a form.idx whose type is in forms."""
     out = []

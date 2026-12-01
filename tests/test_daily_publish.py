@@ -26,7 +26,10 @@ from tests.test_prices import yahoo
 
 NEW_ACCN = "0001234-24-000099"
 NEW_PATH = f"edgar/data/{CIK}/{NEW_ACCN}.txt"
-INDEX = f"4          ACME Corp          {CIK}   2024-09-02  {NEW_PATH}\n"
+# Every real form.idx starts with this header; a body without it is refused as an error page.
+IDX_HEAD = ("Form Type   Company Name                                                  CIK         Date Filed  File Name\n"
+            + "-" * 140 + "\n")
+INDEX = IDX_HEAD + f"4          ACME Corp          {CIK}   2024-09-02  {NEW_PATH}\n"
 LABOR_DAY = date(2024, 9, 2)           # NYSE closed: the provider has no row for it
 CLOSE_TODAY = 11.0                     # the close on each new trading day (stored: 12.0 on 2024-08-30)
 
@@ -60,7 +63,7 @@ class FakeSec:
             return INDEX.encode()
         if "full-index" in url:          # other quarters: one Form 4 of an issuer outside the universe
             q = url.split("/")[-3] + url.split("/")[-2]
-            return f"4          OTHER Corp          1   2023-01-03  edgar/data/1/0000000001-{q}.txt\n".encode()
+            return (IDX_HEAD + f"4          OTHER Corp          1   2023-01-03  edgar/data/1/0000000001-{q}.txt\n").encode()
         assert url == form4_sources.FILING_URL.format(path=NEW_PATH), url
         if self.document_fails:
             raise ConnectionError("document fetch failed")
@@ -85,7 +88,7 @@ def env(tmp_path, monkeypatch):
     db = tmp_path / "data" / "edgar.duckdb"
     db.parent.mkdir()
     con = connect(str(db))
-    add_company(con, CIK, "ACME", cheap_company())
+    add_company(con, CIK, "ACME", cheap_company(), close_on_as_of=False)
     add_buy(con, CIK, "0001234-24-000001")
     con.execute("INSERT INTO tickers VALUES (?, 'ACME', 'ACME Corp', 'Nasdaq', DATE '2024-08-01')", [CIK])
     con.close()
