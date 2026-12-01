@@ -5,7 +5,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `docs/m13-preregistration`  PR: PR_URL
+- Branch: `docs/m13-preregistration`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/64
 - Diff: `git diff 588b9f4..HEAD` (docs only)
 - Approval: Conor, 2026-11-29 (M13 on the roadmap), and the standing instruction to start each
   next priority. This note comes before any M13 run.
