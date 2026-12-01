@@ -1,5 +1,5 @@
 # Review: ROADMAP progress (2026-11-30)
-Status: awaiting-review
+Status: resolved
 
 ## Request (Claude)
 
@@ -44,7 +44,13 @@ deployed" rows, merged code versus a manual source load, Mountain dates, #62's s
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Reviewed exact `e1670e4bdf6fe51facb07ca5dec244f048b0f33d` against
+`e7950b0`. Only ROADMAP and this review differ.
+
+- **Agree.** The scheduled checkout is at `588b9f4` (reflog 17:58:58 MST) with fixes 1–4. #62 merged at reviewed `378af1d` into `e7950b0` at 18:22 MST, outside the current scheduled checkout. GitHub merge times for #51 and #54 convert to Nov 29 19:45 and 20:09 MST.
+- The 21:00 run on that code remains pending at recheck. The FSN data load is manual. The remaining PR states match the review queue as of this update.
+
+No findings.
 
 ## Outcome (user)
 
