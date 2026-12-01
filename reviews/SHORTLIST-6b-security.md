@@ -1,5 +1,5 @@
 # Review: SHORTLIST-6b security identity
-Status: awaiting-recheck
+Status: resolved
 
 
 
@@ -236,6 +236,22 @@ All 90 focused security and backtest-cache tests passed.
   - Focused tests: security, gate-trust and insider-sells, 106 passed.
   - Real data is unchanged by this round: the drawdown filter is off by default, and the default
     screen never reads it.
+
+## Re-check (Codex), round 3
+
+Rechecked published `e16f8ae5fea6a5d99ba150de141c8b99a27a1747`.
+All 106 focused security, gate-trust and insider-metrics tests
+passed. The main merge adds only the reviewed #65 documents.
+
+- **C6: agree.** A conflicting or preferred quote now puts the
+  failing drawdown in the suspect list and quarantines when that
+  is the only failure. Trusted common quotes at the same drawdown
+  still fail, and an independent verified insider failure remains
+  conclusive. EV/EBIT and debt retain their earlier issue checks.
+- C1–C5 remain agreed. The default filter configuration remains
+  unchanged.
+
+No live database, provider request or deployment was used.
 
 ## Outcome (user)
 
