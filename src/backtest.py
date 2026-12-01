@@ -76,7 +76,12 @@ _DATED_INPUTS = {
               "owner_name, is_director, is_officer, officer_title, filed, txn_date, security_title, txn_code, "
               "acq_disp, shares, price, shares_owned_following, ownership_form, nature_of_ownership, "
               "is_10b5_1, footnotes, form_type, period_of_report"),
-    "prices": ("prices", "price_date", "cik, price_date, close_raw"),
+    # The ticker too: the cover match uses the priced symbol (shortlist fix 6b, Codex C2).
+    "prices": ("prices", "price_date", "cik, price_date, close_raw, ticker"),
+    # Cover reads with their pairs, dated by the filing (shortlist fix 6b, Codex C2).
+    "security": ("(SELECT r.cik, r.accn, r.filed, r.status, c.symbol, c.kind FROM security_reads r "
+                 "LEFT JOIN security_covers c USING (cik, accn))", "filed",
+                 "cik, accn, filed, status, symbol, kind"),
 }
 _STATIC_INPUTS = {
     "splits": ("splits", "cik, ex_date, ratio"),
