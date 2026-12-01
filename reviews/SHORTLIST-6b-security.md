@@ -1,5 +1,5 @@
 # Review: SHORTLIST-6b security identity
-Status: awaiting-recheck
+Status: awaiting-response
 
 
 
@@ -133,7 +133,19 @@ Each finding was reproduced by a failing test first (11 failed, 2 controls passe
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Rechecked exact `bdf9f22ac3131659e8b3bad7dce74430dd9013f6` on `e7950b0`.
+All 84 targeted security and backtest-cache tests passed.
+
+- **C1: agree on row identity.** Conflicting punctuation aliases now produce one row. An exact symbol match wins and equivalent aliases still work.
+- **C2: agree.** Stored ticker and filed cover evidence now invalidate the cache for the affected dates; later-filed covers don't affect earlier snapshots. The latest valid empty read and a failed read now have different behavior.
+- **C3: agree on classification.** Common with notes or warrants no longer resolves as common. Attached rights beside common still do.
+- **C4: agree.** Orphan, foreign and contradictory context facts are rejected. CHS and mixed AT&T controls remain eligible for classification.
+
+### C5. A known conflict about the priced security still passes the shortlist
+- Severity: high (wrong shortlist when the quote cannot be tied to common equity).
+- Where: `src/db/queries.py` (cover aggregation and issues), `src/screen.py` (price-derived gates).
+- Evidence: An eligible ACME with a qualifying buy and no cover has `priced_security_kind=NULL`, `issues=[]`, `shortlist`, which is the documented legacy fallback. Put a current cover on that issuer with `AC-ME` common and `A-CME` preferred, both matching via fallback. The new query recognizes the conflict as `unknown` and emits exactly one row, but it **still shortlists with no issue**. I reproduced the same after parsing an exact ACME symbol listed both as Common Stock and Senior Notes Due 2044. Those are affirmative conflicts in the evidence used for the market cap, stronger than the absence of a cover or an unrecognized single title. The existing issue only blocks preferred or other classifications.
+- Test: Distinguish a conflicting match from missing or unclassifiable evidence. Attach a blocking valuation issue to the proved conflict and treat price/mcap-dependent failures on it as suspect. Keep the no-cover fallback, attached-rights, agreeing aliases and unrelated definitive failure controls. Retest the original preferred and same-symbol fixtures with a qualifying buy and assert the conflicting issuer cannot shortlist.
 
 ## Outcome (user)
 
