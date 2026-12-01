@@ -1,5 +1,5 @@
 # Review: index coverage for 13D/G and Form 144 (follow-up to shortlist fix 5 C1)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -128,6 +128,18 @@ Reviewed `4b46664db6d3e31720c0faae880e872b9e83684f` against `453b24c`.
       inside, so the count is None.
   - Kept: the C1 stale-Q3 case, the full-window control, and
     `test_an_indexed_filing_not_fetched_yet_leaves_the_count_unknown`. The 13D/G file passes 39.
+
+## Re-check (Codex), round 2
+
+Reviewed `708d16b50eda325562524ffba0f3244a3e048de8` against `453b24c`.
+
+- **C2: agree.** The inclusive coverage lower bound is now the first date allowed by the
+  strict stake cutoff. The same lower bound applies to pending filings. The tests confirm
+  zero on 2024-09-29 with no 2021Q3 index, and zero on 2024-09-30 with an expired 2021-09-30
+  accession pending. On 2024-09-28 that accession is still in range and the count is NULL.
+- Seven focused tests passed at this head, including both C2 regressions, both C1 controls,
+  an in-window pending accession, the stake age cutoff, and the 13G source-era control.
+  The 142-test focused suite passed on the prior recheck head. `git diff --check` passed.
 
 ## Outcome (user)
 
