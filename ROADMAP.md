@@ -408,6 +408,11 @@ Not in scope:
 
 ### M12 Data expansion (size: L, HIGH PRIORITY; next after M10's first live weekly run, ahead of M11)
 
+Progress (2026-11-30): items 1-10 are merged. Items 1-8 and 10's data are deployed on the scheduled
+checkout (ada4741). Items 9 (NT notices, #51) and 10 (going concern, #54) are merged and deployed;
+the first daily run on them is 2026-11-30 21:00. Item 10's `ingest fsn` is manual. Item 11 is not
+started. Phase C is optional.
+
 Request (user, 2026-11-25): add the findings of the data-source research as soon as possible.
 Source: [reviews/R2-data-sources.md](reviews/R2-data-sources.md) (deep-research report,
 2026-11-25). **Claude and Codex: read the full report before building or reviewing any M12 item.**
@@ -689,7 +694,8 @@ Phase B: medium effort (after Phase A)
      join above, which the metadata errors make unreliable, so it is left out at first. Part IV(3)
      and Part III text need per-filing fetches (about 460 a year for priced companies); leave
      them for later.
-   - Status: research recorded in PR #50, review `reviews/M12-9-nt-research.md`.
+   - Status: research recorded in PR #50, review `reviews/M12-9-nt-research.md`. Built and merged in
+     PR #51 (2026-11-29), deployed with ada4741.
    - Built (user, 2026-11-28: "Yes, build it") on `feat/m12-nt-late`, review
      `reviews/M12-B9-nt-late.md`. Migration 16 (`filings_nt`, `filings_nt_snapshots`). `ingest
      companies` loads the notices from the same `submissions.zip` archive as the 8-Ks (a second
@@ -818,7 +824,8 @@ Phase B: medium effort (after Phase A)
      out.
    - Status: research recorded in PR #53, review `reviews/M12-10-fsn-research.md`; built from the
      monthly zips in PR #54 (user: "build it with monthly") on `feat/m12-going-concern`, review
-     `reviews/M12-10-going-concern.md`.
+     `reviews/M12-10-going-concern.md`. Merged 2026-11-30 (main c8cbab0) and deployed; `ingest fsn` is
+     manual.
 11. Faster facts refresh: SEC republishes the bulk zips nightly; the weekly refresh can be days stale.
 
 Phase C: optional, low value for this screener
@@ -841,6 +848,26 @@ Checks:
   is approved.
 - Factor regression on the M5 default variant reported in `reports/` with the factor file dates.
 - Every unverified item above is either confirmed with a fixture or dropped.
+
+### Shortlist correctness fixes (2026-11-28 review; approved by the user 2026-11-29)
+
+Source: `edgar-obsidian-quant-checks/claude-vs-codex-shortlist-2026-11-28.md`, from two sealed
+adversarial reviews (Claude and Codex) of the shortlist and quarantine logic. Each fix is its own
+PR, with failing tests first, a Codex review, and a real-data screen of the 11-13/11-20 scratch
+copy or the 11-28 weekly backup (read-only).
+
+| Fix | What | PR | State (2026-11-30) |
+|---|---|---|---|
+| 1 | FCF deducts capitalized software; generic asset purchases are never capex; an old capex leg is never used (NTWK left the 11-20 shortlist) | #56 | merged, deployed (94f6901) |
+| 2 | `implausible_shares`, `one_class_shares`, `nonpositive_ev` (binary32 quotes read as printed) | #57 | merged; not deployed |
+| 3 | Per-gate trust: a failure on its own suspect input quarantines (`suspect_failed_filters`) | #58 | merged, deployed (ada4741) |
+| 4 | Debt ladder tags, no double count of paper, `debt_scope_unproved` (UPBD, SMID, AR, NXPI) | #59 | merged; not deployed |
+| 5 | Form 4 coverage makes insider unknown, not failed; `price_feed_stale` and per-issuer session staleness | #61 | in review |
+| 6a | No-SIC investment companies (BDCs) are financials | #62 | in review |
+| 6b | Security identity from the cover page: `priced_security_not_common` (CHSCP, HTZWW) | #63 | in review |
+
+Fix 6 is complete when #62 and #63 have both merged. Deployment of each merged fix needs the user's
+yes. Deferred to M11: LPG's capex and UPBD/AN/CRMD debt that exist only in company-specific tags.
 
 ### M11 Quarantine checks (size: M, planned; starts after M12 Phase A)
 
@@ -1091,6 +1118,9 @@ Open questions:
 3. Ship Phase 1 on its own first (no network, no screen change)? Recommendation: yes.
 
 ### M13 Decision quality (size: M, planned; after shortlist fixes 2-6)
+
+Progress (2026-11-30): item 1's pre-registration is written before any run
+(`reports/m13-preregistration-2026-11-30.md`, PR #64, in review). Items 2 and 3 are not started.
 
 Request (user, 2026-11-29): add these three from an outside review (Google's model, read by Claude).
 Nothing is built. Order: 1, then 2 and 3 in either order.
