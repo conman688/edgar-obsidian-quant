@@ -1,5 +1,5 @@
 # Review: index coverage for 13D/G and Form 144 (follow-up to shortlist fix 5 C1)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -88,7 +88,30 @@ Reviewed `8ab54ae9c9464c364c9a714db33a65c865c477b0` against `f22e890`.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Reviewed `4b46664db6d3e31720c0faae880e872b9e83684f` against `453b24c`.
+
+- **C1: agree.** In memory, every other quarter in the stake window was fully indexed. With Q3
+  reaching July 2 and Q4 reaching October 3, ACME's October 3 count stays NULL. Reloading Q3
+  through September 30 yields zero on the same October date. The pre-fix head gave zero with
+  Q3 still stale. The 13G source-era limit is explicit.
+
+### C2. Schedule 13D/G coverage can require filings outside the active stake window
+- Severity: medium (a fully covered holder count is suppressed)
+- Where: `src/db/queries.py:881` (`stakes_coverage_sql`), `src/db/queries.py:852`,
+  `src/db/queries.py:857`, `src/db/queries.py:904`
+- Evidence: Active stakes require `filed > as_of - 1095 days`, but the new coverage call starts
+  at that excluded date and its pending-filings check has no lower bound. With full indexes
+  from 2021Q4 through 2024Q3, ACME's 2024-09-29 count is NULL because the excluded day is
+  2021-09-30 and requires 2021Q3. Loading that extra quarter produces zero. On 2024-09-30,
+  the count is zero without that quarter, but turns NULL if the extra index lists one
+  unfetched ACME filing dated 2021-09-30, then 1,096 days old. The unbounded pending check
+  predates this PR. Neither an index gap nor a pending accession outside the active interval
+  can affect a current count.
+- Test: In `tests/test_m12_13dg.py`, use fully indexed history from 2021Q4 through 2024Q3
+  and assert zero on 2024-09-29 without a 2021Q3 index. Then index a pending `SC 13D`
+  for the priced fixture issuer on 2021-09-30 and assert zero on 2024-09-30. Both failed
+  independently in memory on the recheck head. Keep the existing in-window gap and pending
+  accession controls.
 
 ## Outcome (user)
 
