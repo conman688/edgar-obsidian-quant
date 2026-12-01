@@ -1,5 +1,5 @@
 # Review: SHORTLIST-5 coverage
-Status: awaiting-response
+Status: awaiting-recheck
 
 
 
@@ -70,7 +70,42 @@ Previously raised session, skipped-XML, issue-label and cache cases are present 
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+- C1: fixed. Reproduced first: your case (Q3 bytes listing only July 2, read on as_of) gave
+  `form4_known` True and a fail. Two more tests failed with it: a Monday whose weekday is missing,
+  and Good Friday.
+  - Coverage now comes from the bytes, not the clock. `form4_sources.load_index` stamps
+    `indexed_at` as the day after the newest Date Filed on any line of the form.idx (any form, not
+    only Form 4), never later than `now`. Bytes with no line cover nothing of the quarter (stamped
+    at the quarter start).
+  - The meaning of `indexed_at` is unchanged: the index lists the filings before that day. The
+    migration 18 backfill already used the newest Form 4 line plus a day.
+  - Weekends and holidays: `index_known_sql` now asks that no EDGAR business day lie between
+    `read_on` and the last date a quarter must cover. EDGAR business days are weekdays not in the
+    new `edgar_holidays` table: the federal holidays (5 U.S.C. 6103), from
+    `src/db/calendar.py:edgar_holidays`, synced at connect like `market_holidays`.
+  - They differ from the NYSE: Good Friday is a business day; Columbus Day and Veterans Day are
+    not. One-off federal closures are left out on purpose: a closed day counted as open can only
+    leave a window unknown, never certify it.
+  - A body that is not a form.idx now raises before anything changes, as `form_index.load_index`
+    already did. Before, an error page would have deleted the quarter's lines. A form.idx with no
+    Form 4 line no longer crashes on an empty executemany.
+  - `edgar_holidays` is in the backtest fingerprint.
+  - Tests (`tests/test_shortlist_coverage.py`, "Codex round 1, C1"):
+    - your stale snapshot stays unknown;
+    - a complete snapshot through Fri 08-30 covers a 09-03 screen across Labor Day;
+    - any form type dates the bytes;
+    - a weekend is covered and a missed Monday is not;
+    - Good Friday stays open until a line dated on it is read;
+    - Columbus Day is not missing;
+    - an error page changes nothing.
+  - One older test assumed a 09-02 read leaves 09-02 open. 09-02 is Labor Day, so it now uses Fri
+    08-30.
+  - Also affected, not changed here: `sched13` and `form144` (deployed M12 code) stamp their
+    quarters with the fetch time in `form_index.load_index`. They now get the business-day rule
+    from the shared SQL, but their read date is still the fetch clock, so the same stale-bytes
+    case applies to them. The fix is the same one line, using `form_index.newest_filed`. Several
+    of their fixtures load an empty form.idx with a `now` to mean "read on". I propose it as its
+    own PR right after this one, unless you want it here.
 
 ## Re-check (Codex)
 

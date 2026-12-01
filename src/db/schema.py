@@ -618,10 +618,13 @@ CREATE INDEX IF NOT EXISTS going_concern_cik ON going_concern (cik, filed);
 CREATE TABLE IF NOT EXISTS form4_quarters (
     quarter     VARCHAR   PRIMARY KEY,      -- '2026q3'
     source      VARCHAR   NOT NULL,         -- 'dataset' | 'index'
-    indexed_at  TIMESTAMP NOT NULL          -- when it was read
+    indexed_at  TIMESTAMP NOT NULL          -- the index lists the filings before this day: the day
+                                            -- after its newest line (any form), not the fetch time
 );
 -- NYSE full-day holidays (src/db/calendar.py), synced at connect: the expected session for a date.
 CREATE TABLE IF NOT EXISTS market_holidays (day DATE PRIMARY KEY);
+-- Weekdays EDGAR is closed (federal holidays), synced at connect: an index need not list them.
+CREATE TABLE IF NOT EXISTS edgar_holidays (day DATE PRIMARY KEY);
 -- Backfill: data sets from the ledger (their load time); index quarters from their newest listed
 -- filing, plus a day: the index was read no earlier than that (conservative).
 INSERT OR IGNORE INTO form4_quarters
@@ -783,15 +786,19 @@ def sync_concept_map(con: duckdb.DuckDBPyConnection) -> None:
 
 
 def sync_market_holidays(con: duckdb.DuckDBPyConnection) -> None:
-    """Make market_holidays equal the rule-based NYSE calendar (src/db/calendar.py)."""
-    from src.db.calendar import holidays
-    want = set(holidays())
-    if {r[0] for r in con.execute("SELECT day FROM market_holidays").fetchall()} == want:
+    """Make market_holidays and edgar_holidays equal the rule-based calendars (src/db/calendar.py)."""
+    from src.db.calendar import edgar_closed, holidays
+    for table, days in (("market_holidays", holidays()), ("edgar_holidays", edgar_closed())):
+        _sync_days(con, table, set(days))
+
+
+def _sync_days(con: duckdb.DuckDBPyConnection, table: str, want: set) -> None:
+    if {r[0] for r in con.execute(f"SELECT day FROM {table}").fetchall()} == want:
         return
     con.begin()
     try:
-        con.execute("DELETE FROM market_holidays")
-        con.executemany("INSERT INTO market_holidays VALUES (?)", [(d,) for d in sorted(want)])
+        con.execute(f"DELETE FROM {table}")
+        con.executemany(f"INSERT INTO {table} VALUES (?)", [(d,) for d in sorted(want)])
         con.commit()
     except BaseException:
         con.rollback()

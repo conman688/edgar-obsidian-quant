@@ -802,9 +802,10 @@ def index_known_sql(prefix: str, lookback_days: int = 0, end_lag_days: int = 0, 
     """A boolean SQL expression: whether a form.idx source (form_index: sched13, form144; form4 also
     from its quarterly data sets, which cover their whole quarter) is complete for the dates from
     end - lookback_days to end, where end is $as_of - end_lag_days (review C1, C3 of M12-B7; B8).
-    Every quarter those dates touch must be indexed, each read after the last date it covers
-    (the index read on a day lists the filings before it): end for its own quarter, the
-    quarter's end for an earlier one. And as_of itself (not end: a filing the index already lists is
+    Every quarter those dates touch must be indexed, with no EDGAR business day (a weekday not in
+    edgar_holidays) left between its read_on and the last date it covers: end for its own quarter,
+    the quarter's end for an earlier one. read_on: the index lists the filings before that day
+    (for form4, the day after the newest line the bytes hold, shortlist fix 5 C1). And as_of itself (not end: a filing the index already lists is
     known, even on as_of) must be before the oldest indexed filing naming a priced company that is
     not loaded yet (a failed fetch, --limit or a stopped run); with
     missing_in_window, only such filings dated inside the window count, so one old failure does
@@ -829,8 +830,12 @@ def index_known_sql(prefix: str, lookback_days: int = 0, end_lag_days: int = 0, 
                             {window})
          SELECT coalesce(NOT EXISTS (SELECT 1 FROM need n WHERE NOT EXISTS (
                              SELECT 1 FROM q WHERE q.q_start = n.q_start
-                               AND least(CAST({end} AS DATE),
-                                         CAST(q.q_start + INTERVAL 3 MONTH - INTERVAL 1 DAY AS DATE)) < q.read_on))
+                               AND NOT EXISTS (SELECT 1 FROM (SELECT CAST(unnest(generate_series(
+                                           CAST(q.read_on AS TIMESTAMP),
+                                           CAST(least(CAST({end} AS DATE),
+                                                      CAST(q.q_start + INTERVAL 3 MONTH - INTERVAL 1 DAY AS DATE)) AS TIMESTAMP),
+                                           INTERVAL 1 DAY)) AS DATE) AS d)
+                                   WHERE isodow(d) < 6 AND d NOT IN (SELECT day FROM edgar_holidays))))
                          AND coalesce(CAST($as_of AS DATE) < (SELECT first_missing FROM missing), true), false))"""
 
 

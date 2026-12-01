@@ -40,7 +40,9 @@ def test_no_buy_without_coverage_is_unknown_not_a_fail(con):
 
 def test_a_quarter_read_before_as_of_does_not_cover_it(con):
     add_company(con, CIK, "ACME", cheap_company())
-    covered(con, read_on="2024-09-02 06:00:00")          # lists filings before 09-02: 09-02 uncovered
+    # Lists filings before Fri 08-30: 08-30 uncovered. (A read on 09-02 would now cover: Labor Day,
+    # EDGAR closed, Codex C1.)
+    covered(con, read_on="2024-08-30 06:00:00")
     assert screen_rows(con)["ACME"]["status"] == "quarantine"
 
 
@@ -210,3 +212,84 @@ def test_p3_a_status_change_reaches_the_cache_through_its_index_date(con, tmp_pa
     assert snapshots(con, [AS_OF], "as_first_reported", tmp_path) == 1
     con.execute("UPDATE form4_filings SET status = 'done' WHERE accn = 'p1'")
     assert snapshots(con, [AS_OF], "as_first_reported", tmp_path) == 1
+
+
+# --- Codex round 1, C1: an index read proves only the dates its own lines reach ------------------
+
+def form_idx(lines):
+    """A form.idx: (form, cik, filed) per line."""
+    head = ("Form Type   Company Name                                                  CIK         Date Filed  File Name\n"
+            + "-" * 140 + "\n")
+    return head + "".join(f"{form:<17}{'SOME CO':<62}{cik:<12}{filed.isoformat()}  edgar/data/{cik}/0000000000-24-{i:06d}.txt\n"
+                          for i, (form, cik, filed) in enumerate(lines))
+
+
+def form4_known(con, as_of):
+    from src.db.queries import index_known_sql
+    return con.execute(f"SELECT {index_known_sql('form4', 90, end_lag_days=1, missing_in_window=True)}",
+                       {"as_of": as_of}).fetchall()[0][0]
+
+
+def test_c1_an_old_index_snapshot_read_later_does_not_cover_later_dates(con):
+    """Codex's case: Q3 bytes that list July 2 only, read on as_of, certified July 3 to Sept 2."""
+    from src.ingestion import form4_sources as fs
+    add_company(con, CIK, "ACME", cheap_company())
+    covered(con, quarters=("2024q2",))
+    fs.load_index(con, "2024q3", form_idx([("4", 9999999, date(2024, 7, 2))]))
+    r = screen_rows(con)["ACME"]
+    assert r["form4_known"] is False and r["status"] == "quarantine" and r["pass_insider"] is None
+
+
+def test_c1_a_complete_snapshot_covers_through_its_newest_line_and_a_holiday(con):
+    """Lines through Fri 08-30; Mon 09-02 is Labor Day, so a 09-03 screen is covered."""
+    from src.ingestion import form4_sources as fs
+    add_company(con, CIK, "ACME", cheap_company())
+    covered(con, quarters=("2024q2",))
+    fs.load_index(con, "2024q3", form_idx([("4", 9999999, date(2024, 7, 2)), ("10-Q", 9999998, date(2024, 8, 30))]))
+    r = screen_rows(con)["ACME"]
+    assert r["form4_known"] is True and r["status"] == "fail"
+
+
+def test_c1_any_form_type_dates_the_snapshot(con):
+    """The newest line of any form shows how far the bytes reach, not only Form 4 lines."""
+    from src.ingestion import form4_sources as fs
+    covered(con, quarters=("2024q2",))
+    fs.load_index(con, "2024q3", form_idx([("4", 9999999, date(2024, 7, 2)), ("8-K", 9999998, date(2024, 8, 30))]))
+    assert form4_known(con, date(2024, 9, 3)) is True
+
+
+def test_c1_a_weekend_after_the_newest_line_is_not_missing(con):
+    from src.ingestion import form4_sources as fs
+    covered(con, quarters=("2024q2",))
+    fs.load_index(con, "2024q3", form_idx([("4", 9999999, date(2024, 9, 6))]))         # Friday
+    assert form4_known(con, date(2024, 9, 9)) is True                                  # Monday: Sat-Sun before it
+    assert form4_known(con, date(2024, 9, 10)) is False                                # Monday 09-09 missing
+
+
+def test_c1_good_friday_is_an_edgar_business_day(con):
+    """NYSE closes on Good Friday; EDGAR does not. Lines through Thu 2024-03-28 leave 03-29 open."""
+    from src.ingestion import form4_sources as fs
+    fs.load_index(con, "2024q1", form_idx([("4", 9999999, date(2024, 3, 28))]))
+    assert form4_known(con, date(2024, 4, 1)) is False
+    fs.load_index(con, "2024q1", form_idx([("4", 9999999, date(2024, 3, 29))]))
+    assert form4_known(con, date(2024, 4, 1)) is True
+
+
+def test_c1_columbus_day_is_not_an_edgar_business_day(con):
+    """EDGAR is closed on federal holidays the NYSE trades through (Mon 2024-10-14)."""
+    from src.ingestion import form4_sources as fs
+    covered(con, quarters=("2024q3",), read_on="2024-10-01 06:00:00")
+    fs.load_index(con, "2024q4", form_idx([("4", 9999999, date(2024, 10, 11))]))       # Friday
+    assert form4_known(con, date(2024, 10, 15)) is True
+
+
+def test_c1_a_response_that_is_not_a_form_idx_changes_nothing(con):
+    import pytest
+    from src.ingestion import form4_sources as fs
+    covered(con, quarters=("2024q2",))
+    fs.load_index(con, "2024q3", form_idx([("4", 9999999, date(2024, 8, 30))]))
+    before = con.execute("SELECT * FROM form4_quarters ORDER BY 1").fetchall()
+    with pytest.raises(ValueError):
+        fs.load_index(con, "2024q3", "<html><body>Request Rate Threshold Exceeded</body></html>")
+    assert con.execute("SELECT * FROM form4_quarters ORDER BY 1").fetchall() == before
+    assert con.execute("SELECT count(*) FROM form4_index WHERE quarter = '2024q3'").fetchall() == [(1,)]

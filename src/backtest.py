@@ -94,6 +94,7 @@ _STATIC_INPUTS = {
     "companies": ("companies", "cik, name, is_financial, is_shell"),
     "price_status": ("price_status", "cik, ticker, status"),
     "market_holidays": ("market_holidays", "day"),
+    "edgar_holidays": ("edgar_holidays", "day"),
 }
 
 
