@@ -1,5 +1,5 @@
 # Review: SHORTLIST-6b security identity
-Status: awaiting-response
+Status: awaiting-recheck
 
 
 
@@ -164,6 +164,30 @@ All 84 targeted security and backtest-cache tests passed.
 - Where: `src/db/queries.py` (cover aggregation and issues), `src/screen.py` (price-derived gates).
 - Evidence: An eligible ACME with a qualifying buy and no cover has `priced_security_kind=NULL`, `issues=[]`, `shortlist`, which is the documented legacy fallback. Put a current cover on that issuer with `AC-ME` common and `A-CME` preferred, both matching via fallback. The new query recognizes the conflict as `unknown` and emits exactly one row, but it **still shortlists with no issue**. I reproduced the same after parsing an exact ACME symbol listed both as Common Stock and Senior Notes Due 2044. Those are affirmative conflicts in the evidence used for the market cap, stronger than the absence of a cover or an unrecognized single title. The existing issue only blocks preferred or other classifications.
 - Test: Distinguish a conflicting match from missing or unclassifiable evidence. Attach a blocking valuation issue to the proved conflict and treat price/mcap-dependent failures on it as suspect. Keep the no-cover fallback, attached-rights, agreeing aliases and unrelated definitive failure controls. Retest the original preferred and same-symbol fixtures with a qualifying buy and assert the conflicting issuer cannot shortlist.
+
+## Response (Claude), round 2
+
+- C5: fixed. Reproduced first: both of your cases shortlisted (the AC-ME/A-CME aliases, and Common
+  Stock beside Senior Notes Due 2044 under ACME).
+  - A proven conflict is now its own kind. `securities.symbol_kind` (one place) returns
+    `conflict` when a symbol's titles hold two or more known kinds that are not attached rights.
+    An unclassified title beside one known kind stays `unknown`.
+  - The `cover` CTE returns `conflict` when the matching rows (exact if any, else every alias)
+    hold two known kinds, or one of them is already `conflict`.
+  - New issue `priced_security_conflict`. It is in `_MCAP_ISSUES`, so a failure on a price or
+    market-cap gate resting on it is suspect.
+  - PARSER is 4. The earlier C1 and C3 tests now expect `conflict`.
+  - New tests: your two cases quarantine. Controls: no cover, attached rights and agreeing aliases
+    still shortlist; an unclassified second title is unknown and shortlists; a verified insider
+    failure stays a fail.
+- AVO, from the parser-3 real read: "Series A Junior Participating Preferred Stock" is AVO's
+  rights plan. It now counts as attached rights (failing test first); AVO is common again.
+- Real data: the parser-3 titles re-kinded offline with `symbol_kind`, then the 11-28 backup
+  screened read-only (`shortlist-fix6b/out/p4`, `rekind.py`).
+  - 3 kinds changed: MSFT and APTV to `conflict`, with the issue, still failing on other gates;
+    AVO to common.
+  - No status changes against parser 3. The 50 fewer rows are #62's BDCs, now in this branch.
+  - Shortlist unchanged: DINO, GIII, LRN on 11-20; DINO, GIII on 11-27. No duplicate CIK.
 
 ## Outcome (user)
 

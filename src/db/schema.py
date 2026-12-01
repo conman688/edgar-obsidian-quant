@@ -630,7 +630,7 @@ CREATE TABLE IF NOT EXISTS security_covers (
     accn     VARCHAR NOT NULL,
     symbol   VARCHAR NOT NULL,       -- dei:TradingSymbol as filed
     title    VARCHAR NOT NULL,       -- dei:Security12bTitle in the same context
-    kind     VARCHAR NOT NULL,       -- 'common' | 'preferred' | 'other' | 'unknown'
+    kind     VARCHAR NOT NULL,       -- 'common' | 'preferred' | 'other' | 'unknown' | 'conflict'
     PRIMARY KEY (cik, accn, symbol)
 );
 """),

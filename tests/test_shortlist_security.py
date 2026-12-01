@@ -165,7 +165,7 @@ def test_one_symbol_with_common_and_attached_rights_is_common():
 def test_one_symbol_with_conflicting_kinds_is_unknown():
     status, rows = sec_mod.cover_securities(instance([
         ("x:AMember", "Common Stock", "ABC"), ("x:BMember", "Series A Preferred Stock", "ABC")]), CIK)
-    assert [(s, k) for s, _, k in rows] == [("ABC", "unknown")]
+    assert [(s, k) for s, _, k in rows] == [("ABC", "conflict")]
 
 
 # --- titles from the real full read, 2026-11-30 -------------------------------------------------
@@ -220,7 +220,7 @@ def test_c1_symbols_that_collide_after_normalizing_give_one_row(con):
     stored(con, [("AC-ME", "Common Stock", "common"), ("A-CME", "Series A Preferred Stock", "preferred")])
     assert sum(1 for r in all_rows(valuation(con, AS_OF)) if r["cik"] == CIK) == 1
     rows = [r for r in all_rows(screen(con, AS_OF, Filters())) if r["ticker"] == "ACME"]
-    assert len(rows) == 1 and rows[0]["priced_security_kind"] == "unknown"
+    assert len(rows) == 1 and rows[0]["priced_security_kind"] == "conflict"
 
 
 def test_c1_an_exact_symbol_wins_over_a_punctuation_alias(con):
@@ -281,14 +281,14 @@ def test_c3_common_and_unrelated_notes_under_one_symbol_are_unknown():
     status, rows = sec_mod.cover_securities(instance([
         ("us-gaap:CommonStockMember", "Common Stock", "ACME"),
         ("x:NotesMember", "Senior Notes Due 2044", "ACME")]), CIK)
-    assert [(s, k) for s, _, k in rows] == [("ACME", "unknown")]
+    assert [(s, k) for s, _, k in rows] == [("ACME", "conflict")]
 
 
 def test_c3_common_and_warrants_under_one_symbol_are_unknown():
     status, rows = sec_mod.cover_securities(instance([
         ("us-gaap:CommonStockMember", "Common Stock", "ACME"),
         ("x:WarrantMember", "Warrants to purchase Common Stock", "ACME")]), CIK)
-    assert [(s, k) for s, _, k in rows] == [("ACME", "unknown")]
+    assert [(s, k) for s, _, k in rows] == [("ACME", "conflict")]
 
 
 def test_c4_facts_without_a_context_are_not_evidence():
@@ -321,3 +321,56 @@ def test_c3_common_with_a_rights_plan_preferred_is_common():
         ("us-gaap:CommonStockMember", "Common Stock, par value $0.001 per share", "AVO"),
         ("x:RightsMember", "Series A Junior Participating Preferred Stock, par value $0.001 per share", "AVO")]), CIK)
     assert [(s, k) for s, _, k in rows] == [("AVO", "common")]
+
+
+# --- Codex round 2, C5: a proven conflict about the priced security blocks ----------------------
+
+def test_c5_conflicting_aliases_cannot_shortlist(con):
+    add_company(con, CIK, "ACME", cheap_company())
+    add_buy(con, CIK, "f4")
+    stored(con, [("AC-ME", "Common Stock", "common"), ("A-CME", "Series A Preferred Stock", "preferred")])
+    r = screen_rows(con)["ACME"]
+    assert "priced_security_conflict" in r["issues"] and r["status"] == "quarantine"
+
+
+def test_c5_common_and_notes_under_the_priced_symbol_cannot_shortlist(con):
+    add_company(con, CIK, "ACME", cheap_company())
+    add_buy(con, CIK, "f4")
+    status, rows = sec_mod.cover_securities(instance([
+        ("us-gaap:CommonStockMember", "Common Stock", "ACME"),
+        ("x:NotesMember", "Senior Notes Due 2044", "ACME")]), CIK)
+    stored(con, rows, status=status)
+    r = screen_rows(con)["ACME"]
+    assert "priced_security_conflict" in r["issues"] and r["status"] == "quarantine"
+
+
+def test_c5_an_unclassified_title_alone_is_unknown_not_a_conflict(con):
+    add_company(con, CIK, "ACME", cheap_company())
+    add_buy(con, CIK, "f4")
+    status, rows = sec_mod.cover_securities(instance([
+        ("x:AMember", "Common Stock", "ACME"), ("x:BMember", "Something unusual", "ACME")]), CIK)
+    assert [(s, k) for s, _, k in rows] == [("ACME", "unknown")]
+    stored(con, rows, status=status)
+    r = screen_rows(con)["ACME"]
+    assert r["issues"] == [] and r["status"] == "shortlist"
+
+
+def test_c5_controls_no_cover_rights_and_agreeing_aliases_still_shortlist(con):
+    add_company(con, CIK, "ACME", cheap_company())
+    add_buy(con, CIK, "f4")
+    assert screen_rows(con)["ACME"]["status"] == "shortlist"                       # no cover
+    status, rows = sec_mod.cover_securities(instance([
+        ("us-gaap:CommonStockMember", "Common Stock", "ACME"),
+        ("x:RightsMember", "Preferred Stock Purchase Rights", "ACME")]), CIK)
+    stored(con, rows, status=status, accn="rights")
+    assert screen_rows(con)["ACME"]["status"] == "shortlist"
+    stored(con, [("AC-ME", "Common Stock", "common"), ("A-CME", "Class A Common Stock", "common")],
+           filed=date(2024, 8, 2), accn="agree")
+    assert screen_rows(con)["ACME"]["status"] == "shortlist"
+
+
+def test_c5_a_definitive_failure_elsewhere_stays_a_fail(con):
+    add_company(con, CIK, "ACME", cheap_company())                                  # no buy
+    stored(con, [("AC-ME", "Common Stock", "common"), ("A-CME", "Series A Preferred Stock", "preferred")])
+    r = screen_rows(con)["ACME"]
+    assert r["status"] == "fail" and r["failed_filters"] == ["insider"]

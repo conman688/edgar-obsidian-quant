@@ -27,8 +27,8 @@ from src.ingestion.related_party import _instance_name, _ns_local, _refuse_dtd, 
 
 FORMS = ("10-K", "10-K/A", "10-Q", "10-Q/A", "10-KT")
 FINAL = ("ok", "incomplete", "not_found")
-PARSER = 3                  # 2: titles from the 2026-11-30 full read; 3: contexts checked, rights
-                            # only (Codex C3, C4). Older reads are read again
+PARSER = 4                  # 2: titles from the 2026-11-30 full read; 3: contexts checked, rights
+                            # only (Codex C3, C4); 4: 'conflict' (C5). Older reads are read again
 
 _RIGHTS = re.compile(r"\bwarrants?\b|\brights\b|\bjunior\s+participating\s+preferred\b", re.I)
 _DEBT = re.compile(r"\bnotes?\b|\bdebentures?\b|\bbonds?\b|\bdue\s+(\w+\s+)?(\d{1,2},?\s+)?\d{4}\b", re.I)
@@ -77,6 +77,23 @@ def _contexts(root: ET.Element, cik: int) -> set[str]:
     return out
 
 
+def symbol_kind(titles: set[str]) -> str:
+    """The kind of one symbol listed under these titles. Rights attached to the common (RGS, AVO)
+    leave it common (Codex C3: rights only, not notes, warrants or units). Two or more known kinds
+    otherwise are a proven 'conflict' about what the symbol is, which blocks (Codex C5); an
+    unclassified title beside one known kind is only 'unknown'."""
+    kinds = {kind_of(t) for t in titles}
+    if len(kinds) == 1:
+        return kinds.pop()
+    rest = {t for t in titles if kind_of(t) != "common"}
+    attached = bool(rest) and all(_ATTACHED_RIGHTS.search(t) and kind_of(t) == "other"
+                                  and not re.search(r"\bwarrants?\b", t, re.I) and not _DEBT.search(t)
+                                  for t in rest)
+    if "common" in kinds and attached:
+        return "common"
+    return "conflict" if len(kinds - {"unknown"}) >= 2 else "unknown"
+
+
 def cover_securities(raw: bytes, cik: int) -> tuple[str, list[tuple[str, str, str]]]:
     """(status, [(symbol, title, kind)]) from the XBRL instance of a filing by `cik`. Raises on a
     DTD, malformed XML or a document that is not an instance.
@@ -108,17 +125,7 @@ def cover_securities(raw: bytes, cik: int) -> tuple[str, list[tuple[str, str, st
             half = True
     if not titles and not half:
         return "not_found", []
-    rows = []
-    for symbol, ts in sorted(titles.items()):
-        kinds = {kind_of(t) for t in ts}
-        # One symbol under several titles. Rights attached to the common (RGS) leave it common
-        # (Codex C3: only rights, not notes, warrants or units); any other mix is unknown.
-        rest = {t for t in ts if kind_of(t) != "common"}
-        attached = bool(rest) and all(_ATTACHED_RIGHTS.search(t) and kind_of(t) == "other"
-                                      and not re.search(r"\bwarrants?\b", t, re.I) and not _DEBT.search(t)
-                                      for t in rest)
-        kind = (kinds.pop() if len(kinds) == 1 else "common" if "common" in kinds and attached else "unknown")
-        rows.append((symbol, " | ".join(sorted(ts)), kind))
+    rows = [(symbol, " | ".join(sorted(ts)), symbol_kind(ts)) for symbol, ts in sorted(titles.items())]
     return ("incomplete" if half else "ok"), rows
 
 
