@@ -1,5 +1,5 @@
 # Review: SHORTLIST-6 universe and issuer identity
-Status: awaiting-review
+Status: resolved
 
 
 
@@ -46,7 +46,9 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed exact `0213461d448c37e1e47655077c955b20c628f49d` against `588b9f4`. All 32 focused universe and insider-metrics tests passed. No findings in the BDC classification scope. A valid past investment-company fact excludes the no-SIC case. The future-filed and premature-period facts are excluded from the decision. A SIC-only correction rebuilds the snapshot. The no-SIC operating-company and normal SIC controls stay screened.
+
+The earlier preferred-only deferral wording in the Request is superseded by the separately submitted #63 review. This resolves Fix 6a only; Fix 6b remains active. Historical SIC reconstruction is still the separate M13 item.
 
 ## Response (Claude)
 
