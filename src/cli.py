@@ -410,6 +410,33 @@ def cmd_backtest(args, con=None) -> None:
     print(f"total {time.perf_counter() - t0:,.0f}s")
 
 
+def cmd_m13(args) -> None:
+    """M13 item 1 on the pre-registered read-only copy (never the live file, never written): steps
+    4 and 5, written to reports/m13-<run date>.md and .json."""
+    import hashlib
+    import json
+    import subprocess
+    from src import m13
+    db = Path(args.db).resolve()
+    if db == Path(config.DB_PATH).resolve():
+        sys.exit("m13 runs on a read-only copy, not the live database (pre-registration step 1)")
+    h = hashlib.sha256()
+    with open(db, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 24), b""):
+            h.update(chunk)
+    con = m13.open_read_only(str(db))
+    evidence = json.loads(Path(args.evidence).read_text()) if args.evidence else {}
+    result = m13.run(con, args.start, args.end, Path(args.cache), args.cost_bps, evidence)
+    meta = {"run_date": date.today().isoformat(), "db": db.name, "db_sha256": h.hexdigest(),
+            "commit": subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()}
+    out = Path(args.reports)
+    out.mkdir(parents=True, exist_ok=True)
+    md = out / f"m13-{meta['run_date']}.md"
+    md.write_text(m13.render(result, meta))
+    (out / f"m13-{meta['run_date']}.json").write_text(m13.to_json({"meta": meta, "result": result}))
+    print(f"wrote {md}")
+
+
 def cmd_fetch_factors(args, con=None) -> None:
     """Factor returns for the backtest's attribution section (M12-A5). Touches no database."""
     root, today = Path(args.dir), date.today()
@@ -591,6 +618,16 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--no-leak-check", action="store_true", help="skip the look-ahead control run")
     b.add_argument("--factors", help="factor snapshot folder (default: the newest under data/factors)")
     b.set_defaults(func=cmd_backtest)
+
+    mm = sub.add_parser("m13", help="M13 item 1: power and signal ablation on a read-only copy (pre-registered)")
+    mm.add_argument("--db", required=True, help="the read-only copy named in the report by its sha256")
+    mm.add_argument("--start", type=date.fromisoformat, default=date(2012, 1, 31))
+    mm.add_argument("--end", type=date.fromisoformat, default=date(2026, 10, 31))
+    mm.add_argument("--cost-bps", type=float, default=50, help="one-way trading cost")
+    mm.add_argument("--cache", default=str(config.DATA_DIR / "m13-cache"), help="snapshot cache folder")
+    mm.add_argument("--reports", default="reports")
+    mm.add_argument("--evidence", help="JSON {signal: true} for sources proved complete against form.idx")
+    mm.set_defaults(func=cmd_m13)
 
     ff = sub.add_parser("fetch-factors", help="download French, q5 and AQR factor returns as a dated snapshot "
                                               "for the backtest's attribution (no database)")
