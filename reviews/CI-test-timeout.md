@@ -3,7 +3,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `ci/test-timeout`  PR: (see LINE)
+- Branch: `ci/test-timeout`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/67
 - Diff: `git diff f22e890..HEAD` (one line in `.github/workflows/tests.yml`, plus this file)
 
 ### What changed
