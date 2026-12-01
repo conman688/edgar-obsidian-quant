@@ -408,9 +408,11 @@ Not in scope:
 
 ### M12 Data expansion (size: L, HIGH PRIORITY; next after M10's first live weekly run, ahead of M11)
 
-Progress (2026-11-30): items 1-10 are merged and deployed on the scheduled checkout (ada4741). The
-first daily run with items 9 (NT notices, #51) and 10 (going concern, #54) is 2026-11-30 21:00.
-Item 10's `ingest fsn` is manual. Item 11 is not started. Phase C is optional.
+Progress (2026-11-30, Mountain time): the code of items 1-10 is merged and in the scheduled
+checkout, which was fast-forwarded to 588b9f4 at 17:58. The first scheduled run on that code,
+including items 9 (NT notices, #51) and 10 (going concern, #54), is 2026-11-30 21:00 and is not yet
+verified. Item 10's source load (`ingest fsn`) is manual, not part of the scheduled run. Item 11
+is not started. Phase C is optional.
 
 Request (user, 2026-11-25): add the findings of the data-source research as soon as possible.
 Source: [reviews/R2-data-sources.md](reviews/R2-data-sources.md) (deep-research report,
@@ -694,7 +696,7 @@ Phase B: medium effort (after Phase A)
      and Part III text need per-filing fetches (about 460 a year for priced companies); leave
      them for later.
    - Status: research recorded in PR #50, review `reviews/M12-9-nt-research.md`. Built and merged in
-     PR #51 (2026-11-29), deployed with ada4741.
+     PR #51 (2026-11-29 19:45 MST); in the scheduled checkout (588b9f4).
    - Built (user, 2026-11-28: "Yes, build it") on `feat/m12-nt-late`, review
      `reviews/M12-B9-nt-late.md`. Migration 16 (`filings_nt`, `filings_nt_snapshots`). `ingest
      companies` loads the notices from the same `submissions.zip` archive as the 8-Ks (a second
@@ -823,8 +825,8 @@ Phase B: medium effort (after Phase A)
      out.
    - Status: research recorded in PR #53, review `reviews/M12-10-fsn-research.md`; built from the
      monthly zips in PR #54 (user: "build it with monthly") on `feat/m12-going-concern`, review
-     `reviews/M12-10-going-concern.md`. Merged 2026-11-30 (main c8cbab0) and deployed; `ingest fsn` is
-     manual.
+     `reviews/M12-10-going-concern.md`. Merged 2026-11-29 20:09 MST (main c8cbab0); in the scheduled
+     checkout (588b9f4). Its source load, `ingest fsn`, is manual.
 11. Faster facts refresh: SEC republishes the bulk zips nightly; the weekly refresh can be days stale.
 
 Phase C: optional, low value for this screener
@@ -855,18 +857,19 @@ adversarial reviews (Claude and Codex) of the shortlist and quarantine logic. Ea
 PR, with failing tests first, a Codex review, and a real-data screen of the 11-13/11-20 scratch
 copy or the 11-28 weekly backup (read-only).
 
-| Fix | What | PR | State (2026-11-30) |
+| Fix | What | PR | State (2026-11-30, Mountain time) |
 |---|---|---|---|
-| 1 | FCF deducts capitalized software; generic asset purchases are never capex; an old capex leg is never used (NTWK left the 11-20 shortlist) | #56 | merged, deployed (94f6901) |
-| 2 | `implausible_shares`, `one_class_shares`, `nonpositive_ev` (binary32 quotes read as printed) | #57 | merged; not deployed |
-| 3 | Per-gate trust: a failure on its own suspect input quarantines (`suspect_failed_filters`) | #58 | merged, deployed (ada4741) |
-| 4 | Debt ladder tags, no double count of paper, `debt_scope_unproved` (UPBD, SMID, AR, NXPI) | #59 | merged; not deployed |
-| 5 | Form 4 coverage makes insider unknown, not failed; `price_feed_stale` and per-issuer session staleness | #61 | in review |
-| 6a | No-SIC investment companies (BDCs) are financials | #62 | in review |
-| 6b | Security identity from the cover page: `priced_security_not_common` (CHSCP, HTZWW) | #63 | in review |
+| 1 | FCF deducts capitalized software; generic asset purchases are never capex; an old capex leg is never used (NTWK left the 11-20 shortlist) | #56 | merged 11-29; in the scheduled checkout |
+| 2 | `implausible_shares`, `one_class_shares`, `nonpositive_ev` (binary32 quotes read as printed) | #57 | merged 11-30; in the scheduled checkout |
+| 3 | Per-gate trust: a failure on its own suspect input quarantines (`suspect_failed_filters`) | #58 | merged 11-30; in the scheduled checkout |
+| 4 | Debt ladder tags, no double count of paper, `debt_scope_unproved` (UPBD, SMID, AR, NXPI) | #59 | merged 11-30; in the scheduled checkout |
+| 5 | Form 4 coverage makes insider unknown, not failed; `price_feed_stale` and per-issuer session staleness | #61 | in review (Codex finding answered) |
+| 6a | No-SIC investment companies (BDCs) are financials | #62 | review resolved; merges when CI passes |
+| 6b | Security identity from the cover page: `priced_security_not_common` (CHSCP, HTZWW) | #63 | in review (Codex findings answered) |
 
-Fix 6 is complete when #62 and #63 have both merged. Deployment of each merged fix needs the user's
-yes. Deferred to M11: LPG's capex and UPBD/AN/CRMD debt that exist only in company-specific tags.
+The scheduled checkout is 588b9f4 (fixes 1-4); its first scheduled run is 2026-11-30 21:00, not
+yet verified. Fix 6 is complete when #62 and #63 have both merged. Deployment of each merged fix
+needs the user's yes. Deferred to M11: LPG's capex and UPBD/AN/CRMD debt that exist only in company-specific tags.
 
 ### M11 Quarantine checks (size: M, planned; starts after M12 Phase A)
 
