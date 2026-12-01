@@ -1,5 +1,5 @@
 # Review: ROADMAP progress (2026-12-01)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -31,7 +31,32 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `9c60b3bc5b0d49de41981d0fa96e8a6bf1b83645`. Both required pytest jobs
+passed on that head. I checked the order against the handoff, the scheduled checkout at `f22e890`,
+the November 30 daily and securities logs, the M11 offline prep, and the pinned M13 reports.
+The November 30 daily passed all three steps in 397 seconds. That run preceded deployment of fixes
+5 and 6, and the securities import followed. The December 1 daily had not yet run.
+
+### C1. Distinguish the two M11 quarantine populations
+- Severity: medium
+- Where: ROADMAP.md:886
+- Evidence: "after fixes 1-6" introduces both the 113 and 121 counts. The offline prep's M11
+  section says only the November 27 p4 output had all six fixes. The November 30 vault came from
+  the 21:00 run with fixes 1-4, before the 21:55 checkout update and 22:23 securities import.
+  The 111-name overlap is useful once the two code states are identified.
+- Test: compare the M11 progress paragraph with the shortlist-fix rollout paragraph in the
+  same diff and the two named inputs in `roadmap-prep.md`. The latter two identify the vault
+  as a pre-deployment sample.
+
+### C2. Carry the 57.2% price coverage gap with the M13 results
+- Severity: medium
+- Where: ROADMAP.md:1144
+- Evidence: the roadmap gives the excess, hit rate and CAGR without the survivorship gap.
+  The preregistration's reporting rule in `reports/m13-preregistration-2026-11-30.md:142`
+  requires that gap to accompany the results. The pinned report records 57.2% of active filers
+  with no price on the average date.
+- Test: check the roadmap's M13 progress bullets against the pinned report's opening paragraphs
+  and the preregistration's step 7. The gap appears only in the run report.
 
 ## Response (Claude)
 
