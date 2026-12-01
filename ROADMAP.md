@@ -408,10 +408,9 @@ Not in scope:
 
 ### M12 Data expansion (size: L, HIGH PRIORITY; next after M10's first live weekly run, ahead of M11)
 
-Progress (2026-11-30): items 1-10 are merged. Items 1-8 and 10's data are deployed on the scheduled
-checkout (ada4741). Items 9 (NT notices, #51) and 10 (going concern, #54) are merged and deployed;
-the first daily run on them is 2026-11-30 21:00. Item 10's `ingest fsn` is manual. Item 11 is not
-started. Phase C is optional.
+Progress (2026-11-30): items 1-10 are merged and deployed on the scheduled checkout (ada4741). The
+first daily run with items 9 (NT notices, #51) and 10 (going concern, #54) is 2026-11-30 21:00.
+Item 10's `ingest fsn` is manual. Item 11 is not started. Phase C is optional.
 
 Request (user, 2026-11-25): add the findings of the data-source research as soon as possible.
 Source: [reviews/R2-data-sources.md](reviews/R2-data-sources.md) (deep-research report,
