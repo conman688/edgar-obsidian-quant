@@ -252,14 +252,15 @@ def test_backtest_metrics_sql_is_unchanged_so_its_snapshot_cache_survives():
     # (share_trend_sql), the TTM bridge tiebreak (HOFT), finite lots only (_open_market_trade) and
     # FCF less capitalized software, never from an older capex leg (shortlist fix 1), the share and
     # EV sanity issues (shortlist fix 2), the debt resolver (shortlist fix 4), Form 4 coverage
-    # (shortlist fix 5) and no-SIC investment companies (shortlist fix 6a):
+    # (shortlist fix 5), no-SIC investment companies (shortlist fix 6a) and the priced security's
+    # identity (shortlist fix 6b):
     # every cached snapshot recomputes once.
     import hashlib
     from src.screen import metrics_sql
     assert hashlib.sha256(metrics_sql(90, "as_last_known").encode()).hexdigest() == \
-        "114d95ca302b5aec9175b1ae7d404839c12bfeeca464c0b250a2fa722bc72cb9"
+        "e175a3ceb2671d05031bc18c10001c246bf98c58d310f92a1a26ff8fb14d20a5"
     assert hashlib.sha256(metrics_sql(90, "as_first_reported").encode()).hexdigest() == \
-        "332ee1d53fc5ad449688ce453e7e2c8af7e3cfbbd5f3b57d7e6ae2117c5bd85c"
+        "7cca2557c4e7d956c07720bcee011137881b485e213d82da7ad7c5f89fdea2a0"
 
 
 def test_backtest_snapshot_cache_from_before_a1_is_reused(con, tmp_path):
