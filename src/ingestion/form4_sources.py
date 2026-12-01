@@ -15,13 +15,14 @@ import re
 import time
 import zipfile
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
 import duckdb
 
 from src.db import ledger
+from src.ingestion import form_index
 from src.ingestion.form4_insider import COLUMNS, parse_form4
 
 SCHEMA_VERSION = 1
@@ -166,6 +167,7 @@ def load_dataset(con: duckdb.DuckDBPyConnection, zip_path: Path, quarter: str, s
             SELECT accn, issuer_cik, form_type, filed, ?, 'done', NULL, current_timestamp FROM ds_sub
         """, [f"dataset:{quarter}"])
         ledger.mark(con, key, "form4_dataset", SCHEMA_VERSION, "done", sha256)
+        con.execute("""INSERT OR REPLACE INTO form4_quarters VALUES (?, 'dataset', current_timestamp)""", [quarter])
         con.commit()
     except BaseException:
         con.rollback()
@@ -190,12 +192,26 @@ def parse_form_index(text: str) -> list[tuple[str, int, str, date, str]]:
     return out
 
 
-def load_index(con: duckdb.DuckDBPyConnection, quarter: str, text: str) -> int:
+def load_index(con: duckdb.DuckDBPyConnection, quarter: str, text: str, now: datetime | None = None) -> int:
+    """Replace one quarter's Form 4 lines. A body that is not a form.idx (an error page served with
+    200) raises before anything changes. Coverage (shortlist fix 5): the index lists the filings
+    before the day after its newest line of any form, never later than `now`; bytes with no line
+    cover nothing of the quarter (Codex C1: a stale snapshot fetched today is not today's index)."""
+    if not form_index.is_form_index(text):
+        raise ValueError(f"form4 {quarter}: the response is not an EDGAR form.idx")
     rows = [(quarter, *r) for r in parse_form_index(text)]
+    newest = form_index.newest_filed(text)
+    q_start = datetime(int(quarter[:4]), 3 * int(quarter[-1]) - 2, 1)
+    through = datetime.combine(newest + timedelta(days=1), datetime.min.time()) if newest else q_start
     con.begin()
     try:
         con.execute("DELETE FROM form4_index WHERE quarter = ?", [quarter])
-        con.executemany("INSERT OR IGNORE INTO form4_index VALUES (?, ?, ?, ?, ?, ?)", rows)
+        if rows:                                    # a quarter can list no Form 4 yet
+            con.executemany("INSERT OR IGNORE INTO form4_index VALUES (?, ?, ?, ?, ?, ?)", rows)
+        # A quarter already covered by its data set keeps that.
+        con.execute("""INSERT INTO form4_quarters VALUES (?, 'index', ?)
+                       ON CONFLICT (quarter) DO UPDATE SET indexed_at = excluded.indexed_at
+                       WHERE form4_quarters.source = 'index'""", [quarter, min(through, now or datetime.now())])
         con.commit()
     except BaseException:
         con.rollback()

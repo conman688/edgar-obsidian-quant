@@ -28,6 +28,7 @@ import pyarrow.parquet as pq
 
 from src.db.pit import Policy
 from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, LATE_FILING_DAYS, STALE_DAYS, UNTRUSTED_SHARE_ISSUES,
+                             index_known_sql,
                              cluster_buys_sql, events_8k_sql, form144_coverage_sql, form144_sql,
                              going_concern_coverage_sql, going_concern_sql, insider_flow_sql,
                              institutional_sql, last_results_8k_sql, late_filings_coverage_sql,
@@ -65,7 +66,12 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known")
            st.cagr_1y AS share_cagr_1y, st.cagr_3y AS share_cagr_3y,
            b.n_insiders, b.n_c_suite, b.usd_bought AS insider_buy_90d_usd,
            b.usd_bought / nullif(v.mcap, 0) AS insider_buy_to_mcap,
-           b.buyers, b.accns AS form4_accns
+           b.buyers, b.accns AS form4_accns,
+           -- Form 4 complete for the window (shortlist fix 5): without it "no cluster" is unknown. The
+           -- nightly index read on a day lists only earlier filings, so the same-day read cannot certify
+           -- that day: coverage ends the day before as_of (end_lag_days=1). A filing the index already
+           -- lists up to as_of but that is not loaded is a known gap and leaves the filter unknown.
+           {index_known_sql("form4", insider_window_days, end_lag_days=1, missing_in_window=True)} AS form4_known
     FROM v
     JOIN companies c USING (cik)
     JOIN price_status ps USING (cik)
@@ -87,7 +93,7 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known")
 # that fails on a suspect input is not a verified failure: the row is quarantined and the filter is
 # listed in suspect_failed_filters. A failure on a clean input stays a fail. penny_price is a rule,
 # not doubt about the data, so it suspects nothing. The insider filter has no data issue yet.
-_PRICE_ISSUES = ("stale_price", "price_break", "ticker_change", "held_source_action")
+_PRICE_ISSUES = ("stale_price", "price_feed_stale", "price_break", "ticker_change", "held_source_action")
 # The quote is of another security, or of one the cover lists as two kinds (shortlist fix 6b):
 # every gate that reads the quote doubts it, drawdown included (Codex C6).
 _SECURITY_ISSUES = ("priced_security_not_common", "priced_security_conflict")
@@ -130,7 +136,14 @@ def rank_sql(filters: Filters, source: str) -> str:
     trusted_fails = ", ".join(f"CASE WHEN NOT pass_{g} AND NOT {suspect(g)} THEN '{g}' END" for g in gates)
     suspect_fails = ", ".join(f"CASE WHEN NOT pass_{g} AND {suspect(g)} THEN '{g}' END" for g in gates)
     return f"""
-    WITH j AS (
+    WITH j0 AS (
+        -- A hold that rests only on missing Form 4 evidence names it (shortlist fix 5, Codex).
+        SELECT * REPLACE (list_concat(issues, CASE WHEN {"TRUE" if f.require_insider else "FALSE"}
+                                                    AND n_insiders IS NULL AND NOT form4_known
+                                               THEN ['form4_unknown'] END) AS issues)
+        FROM {source}
+    ),
+    j AS (
         SELECT *,
                {on(f"drawdown_52w > {float(f.min_drawdown or 0)}", f.min_drawdown is not None)} AS pass_drawdown,
                {on("fcf_ttm > 0", f.require_fcf)} AS pass_fcf,
@@ -138,8 +151,9 @@ def rank_sql(filters: Filters, source: str) -> str:
                    f.max_ev_ebit is not None)} AS pass_ev_ebit,
                {on(f"-net_cash_to_mcap <= {float(f.max_net_debt_to_mcap or 0)}",
                    f.max_net_debt_to_mcap is not None)} AS pass_debt,
-               {on("n_insiders IS NOT NULL", f.require_insider)} AS pass_insider
-        FROM {source}
+               {on("CASE WHEN n_insiders IS NOT NULL THEN TRUE WHEN form4_known THEN FALSE END",
+                   f.require_insider)} AS pass_insider
+        FROM j0
     ),
     s AS (
         SELECT *,
@@ -153,7 +167,9 @@ def rank_sql(filters: Filters, source: str) -> str:
     r AS (
         SELECT *,
                CASE WHEN len(failed_filters) > 0 THEN 'fail'
-                    WHEN len(issues) > 0 OR (pass_drawdown AND pass_fcf AND pass_ev_ebit AND pass_debt) IS NULL
+                    -- An unknown filter, the insider one included (fix 5), is never a pass.
+                    WHEN len(issues) > 0 OR (pass_drawdown AND pass_fcf AND pass_ev_ebit AND pass_debt
+                                             AND pass_insider) IS NULL
                          THEN 'quarantine'
                     ELSE 'shortlist' END AS status
         FROM s

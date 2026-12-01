@@ -611,7 +611,28 @@ CREATE TABLE IF NOT EXISTS going_concern_readings (
 );
 CREATE INDEX IF NOT EXISTS going_concern_cik ON going_concern (cik, filed);
 """),
-    # 18 is shortlist fix 5 (form4_quarters, market_holidays) on its branch; versions are a set.
+    (18, """
+-- Shortlist fix 5: when each Form 4 quarter was read, so "no cluster buy" is a verified failure only
+-- when the window is covered (index_known_sql). A data set covers its whole quarter; an index read
+-- on a day lists the filings before it.
+CREATE TABLE IF NOT EXISTS form4_quarters (
+    quarter     VARCHAR   PRIMARY KEY,      -- '2026q3'
+    source      VARCHAR   NOT NULL,         -- 'dataset' | 'index'
+    indexed_at  TIMESTAMP NOT NULL          -- the index lists the filings before this day: the day
+                                            -- after its newest line (any form), not the fetch time
+);
+-- NYSE full-day holidays (src/db/calendar.py), synced at connect: the expected session for a date.
+CREATE TABLE IF NOT EXISTS market_holidays (day DATE PRIMARY KEY);
+-- Weekdays EDGAR is closed (federal holidays), synced at connect: an index need not list them.
+CREATE TABLE IF NOT EXISTS edgar_holidays (day DATE PRIMARY KEY);
+-- Backfill: data sets from the ledger (their load time); index quarters from their newest listed
+-- filing, plus a day: the index was read no earlier than that (conservative).
+INSERT OR IGNORE INTO form4_quarters
+SELECT split_part(split_part(accn, ':', 2), '@', 1), 'dataset', max(updated_at)
+FROM ledger WHERE stage = 'form4_dataset' AND status = 'done' GROUP BY 1;
+INSERT OR IGNORE INTO form4_quarters
+SELECT quarter, 'index', CAST(max(filed) + INTERVAL 1 DAY AS TIMESTAMP) FROM form4_index GROUP BY quarter;
+"""),
     (19, """
 -- Shortlist fix 6b: each listed symbol's security, from the filing's own cover page
 -- (src/ingestion/securities.py). Known from the filing date.
@@ -786,6 +807,28 @@ def sync_concept_map(con: duckdb.DuckDBPyConnection) -> None:
         raise
 
 
+def sync_market_holidays(con: duckdb.DuckDBPyConnection) -> None:
+    """Make market_holidays and edgar_holidays equal the rule-based calendars (src/db/calendar.py)."""
+    from src.db.calendar import edgar_closed, holidays
+    for table, days in (("market_holidays", holidays()), ("edgar_holidays", edgar_closed())):
+        _sync_days(con, table, set(days))
+
+
+def _sync_days(con: duckdb.DuckDBPyConnection, table: str, want: set) -> None:
+    if {r[0] for r in con.execute(f"SELECT day FROM {table}").fetchall()} == want:
+        return
+    con.begin()
+    try:
+        con.execute(f"DELETE FROM {table}")
+        # One set-based statement: a row-by-row executemany here cost ~0.08 s on every fresh
+        # connect, which the test suite does hundreds of times (Codex, #61 CI timing).
+        con.execute(f"INSERT INTO {table} SELECT unnest(?::DATE[])", [sorted(want)])
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+
+
 def connect(path: str = str(config.DB_PATH)) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(path, config={
         "memory_limit": config.DB_MEMORY_LIMIT,
@@ -795,4 +838,5 @@ def connect(path: str = str(config.DB_PATH)) -> duckdb.DuckDBPyConnection:
     migrate(con)
     con.execute(MACROS)
     sync_concept_map(con)
+    sync_market_holidays(con)
     return con

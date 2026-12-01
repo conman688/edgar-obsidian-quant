@@ -60,7 +60,7 @@ def test_hand_edits_survive_a_resync_with_new_data(con, tmp_path):
     p = tmp_path / "Companies" / "ACME.md"
     p.write_text(p.read_text().replace("ticker: ACME", "ticker: ACME\nconviction: high  # my call")
                  + "\nMy thesis: the market hates it.\n")
-    con.execute("UPDATE prices SET close_raw = 11 WHERE cik = ? AND price_date = DATE '2024-08-30'", [CIK])
+    con.execute("UPDATE prices SET close_raw = 11 WHERE cik = ? AND price_date = ?", [CIK, AS_OF])   # newest close
     assert sync_vault(con, tmp_path, AS_OF).written["Companies"] == 1
     text = p.read_text()
     assert "My thesis: the market hates it." in text and "conviction: high  # my call" in text

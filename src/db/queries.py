@@ -119,6 +119,14 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
           AND g.period_end > cfo.period_end - INTERVAL 400 DAY AND g.period_end <= cfo.period_end
         GROUP BY g.cik
     ),
+    feed AS (
+        -- The feed's newest close, and the session it should have: the latest weekday on or before
+        -- as_of that is not an NYSE holiday (shortlist fix 5; as_of is read after that day's close).
+        SELECT (SELECT max(price_date) FROM prices WHERE price_date <= $as_of) AS feed_last,
+               (SELECT max(d) FROM (SELECT CAST(unnest(generate_series(CAST($as_of AS DATE) - INTERVAL 14 DAY,
+                                                                      CAST($as_of AS DATE), INTERVAL 1 DAY)) AS DATE) AS d)
+                WHERE isodow(d) < 6 AND d NOT IN (SELECT day FROM market_holidays)) AS feed_expected
+    ),
     px AS (
         SELECT cik, close_raw, price_date, ticker FROM prices WHERE price_date <= $as_of
         QUALIFY row_number() OVER (PARTITION BY cik ORDER BY price_date DESC) = 1
@@ -267,6 +275,7 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
     base AS (
         SELECT px.cik, px.price_date, px.close_raw,
                datediff('day', px.price_date, $as_of) AS price_age_days,
+               feed.feed_last, feed.feed_expected,
                cover.kind AS priced_security_kind,
                brk.cik IS NOT NULL AS price_break,
                tkc.cik IS NOT NULL AS ticker_change,
@@ -342,6 +351,7 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
         LEFT JOIN capsw USING (cik) LEFT JOIN capex_generic USING (cik) LEFT JOIN acquisitions_paid USING (cik)
         LEFT JOIN capsw_seen USING (cik) LEFT JOIN gen_legs USING (cik)
         LEFT JOIN hi USING (cik) LEFT JOIN brk USING (cik) LEFT JOIN tkc USING (cik) LEFT JOIN held USING (cik)
+        CROSS JOIN feed
         LEFT JOIN cover ON cover.cik = px.cik
     )
     SELECT *,
@@ -371,7 +381,12 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
             CASE WHEN round(CASE WHEN abs(close_raw - round(close_raw, 4)) <= {QUOTE_SNAP_REL} * abs(close_raw)
                                  THEN round(close_raw, 4) ELSE close_raw END * shares_adj + debt - cash_like, 2) <= 0
                  THEN 'nonpositive_ev' END,
-            CASE WHEN price_age_days > {STALE_PRICE_DAYS} THEN 'stale_price' END,
+            -- No close for the expected session (shortlist fix 5, Codex): one issuer's gap while the
+            -- feed is current, as well as the old 7-day case.
+            CASE WHEN price_age_days > {STALE_PRICE_DAYS} OR price_date < feed_expected THEN 'stale_price' END,
+            -- The feed itself stopped (no priced company has a recent close), not one quiet stock
+            -- (shortlist fix 5, review S6).
+            CASE WHEN feed_last < feed_expected THEN 'price_feed_stale' END,
             -- The priced symbol is preferred, notes or warrants on its own cover page: not the common
             -- equity a market cap and EV need (shortlist fix 6b; CHS priced on CHSCP).
             CASE WHEN priced_security_kind IN ('preferred', 'other') THEN 'priced_security_not_common' END,
@@ -815,29 +830,45 @@ STAKE_MAX_AGE_DAYS = 3 * 365
 XML_13G_FROM = date(2024, 12, 18)       # structured 13D/13G required; legacy 13G is not loaded
 
 
-def index_known_sql(prefix: str, lookback_days: int = 0) -> str:
-    """A boolean SQL expression: whether a form.idx source (form_index: sched13, form144) is
-    complete for the dates from $as_of - lookback_days to $as_of (review C1, C3 of M12-B7; B8).
-    Every quarter those dates touch must be indexed, each read after the last date it covers
-    (the index read on a day lists the filings before it): as_of for its own quarter, the
-    quarter's end for an earlier one. And as_of must be before the oldest indexed filing naming
-    a priced company that is not loaded yet (a failed fetch, --limit or a stopped run).
+def index_known_sql(prefix: str, lookback_days: int = 0, end_lag_days: int = 0, missing_in_window: bool = False) -> str:
+    """A boolean SQL expression: whether a form.idx source (form_index: sched13, form144; form4 also
+    from its quarterly data sets, which cover their whole quarter) is complete for the dates from
+    end - lookback_days to end, where end is $as_of - end_lag_days (review C1, C3 of M12-B7; B8).
+    Every quarter those dates touch must be indexed, with no EDGAR business day (a weekday not in
+    edgar_holidays) left between its read_on and the last date it covers: end for its own quarter,
+    the quarter's end for an earlier one. read_on: the index lists the filings before that day
+    (for form4, the day after the newest line the bytes hold, shortlist fix 5 C1). And as_of itself (not end: a filing the index already lists is
+    known, even on as_of) must be before the oldest indexed filing naming a priced company that is
+    not loaded yet (a failed fetch, --limit or a stopped run); with
+    missing_in_window, only such filings dated inside the window count, so one old failure does
+    not leave every later window unknown (shortlist fix 5).
     Outside, a count of 0 would pass a missing input as a good value."""
-    assert prefix in ("sched13", "form144"), prefix
+    assert prefix in ("sched13", "form144", "form4"), prefix
+    cik = "filer_cik" if prefix == "form4" else "cik"      # form4_index lists issuers and owners
+    # What counts as read. A Form 4 skipped for having no ownership XML was never parsed, so it
+    # cannot prove there was no buy (shortlist fix 5, Codex): only 'done' does.
+    proof = "('done')" if prefix == "form4" else "('done', 'skipped')"
+    end = f"(CAST($as_of AS DATE) - INTERVAL {int(end_lag_days)} DAY)"
+    window = (f"AND filed >= CAST({end} - INTERVAL {int(lookback_days)} DAY AS DATE)" if missing_in_window else "")
     return f"""(WITH q AS (SELECT make_date(CAST(left(quarter, 4) AS INTEGER), 3 * CAST(right(quarter, 1) AS INTEGER) - 2, 1)
                                AS q_start, CAST(indexed_at AS DATE) AS read_on
                     FROM {prefix}_quarters),
               need AS (SELECT CAST(unnest(generate_series(
-                                  CAST(date_trunc('quarter', CAST($as_of AS DATE) - INTERVAL {int(lookback_days)} DAY) AS DATE),
-                                  CAST(date_trunc('quarter', CAST($as_of AS DATE)) AS DATE), INTERVAL 3 MONTH)) AS DATE) AS q_start),
+                                  CAST(date_trunc('quarter', {end} - INTERVAL {int(lookback_days)} DAY) AS DATE),
+                                  CAST(date_trunc('quarter', {end}) AS DATE), INTERVAL 3 MONTH)) AS DATE) AS q_start),
               missing AS (SELECT min(filed) AS first_missing FROM {prefix}_index
-                          WHERE accn IN (SELECT accn FROM {prefix}_index WHERE cik IN (SELECT cik FROM price_status))
-                            AND accn NOT IN (SELECT accn FROM {prefix}_filings WHERE status IN ('done', 'skipped')))
+                          WHERE accn IN (SELECT accn FROM {prefix}_index WHERE {cik} IN (SELECT cik FROM price_status))
+                            AND accn NOT IN (SELECT accn FROM {prefix}_filings WHERE status IN {proof})
+                            {window})
          SELECT coalesce(NOT EXISTS (SELECT 1 FROM need n WHERE NOT EXISTS (
                              SELECT 1 FROM q WHERE q.q_start = n.q_start
-                               AND least(CAST($as_of AS DATE),
-                                         CAST(q.q_start + INTERVAL 3 MONTH - INTERVAL 1 DAY AS DATE)) < q.read_on))
-                         AND coalesce($as_of < (SELECT first_missing FROM missing), true), false))"""
+                               AND NOT EXISTS (SELECT 1 FROM (SELECT CAST(unnest(generate_series(
+                                           CAST(q.read_on AS TIMESTAMP),
+                                           CAST(least(CAST({end} AS DATE),
+                                                      CAST(q.q_start + INTERVAL 3 MONTH - INTERVAL 1 DAY AS DATE)) AS TIMESTAMP),
+                                           INTERVAL 1 DAY)) AS DATE) AS d)
+                                   WHERE isodow(d) < 6 AND d NOT IN (SELECT day FROM edgar_holidays))))
+                         AND coalesce(CAST($as_of AS DATE) < (SELECT first_missing FROM missing), true), false))"""
 
 
 def stakes_coverage_sql() -> str:

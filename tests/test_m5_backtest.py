@@ -266,3 +266,17 @@ def test_return_across_a_held_source_action_is_unknown(con):   # review PRICES-t
     rel = con.sql(bt.returns_sql("snap"))
     r = dict(zip(rel.columns, rel.fetchall()[0]))
     assert r["ret_1m"] is None and r["price_break_1m"] is True
+
+
+def test_the_same_change_on_an_even_number_of_rows_still_invalidates(tmp_path):
+    """DuckDB's multi-column hash is linear in each column: one identical change on two rows
+    cancelled under bit_xor, so a cached snapshot survived it (found merging fixes 5 and 6b:
+    four price rows renamed to one new ticker). Each row hash is mixed once more."""
+    import duckdb
+    from src.backtest import _input_hashes
+    con = connect(":memory:")
+    for d in ("2024-01-02", "2024-01-03"):
+        con.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (1, 'ACME', ?, 10.0, 't')", [d])
+    before = _input_hashes(con, "as_first_reported")(date(2024, 1, 31))
+    con.execute("UPDATE prices SET ticker = 'ACMEP'")
+    assert _input_hashes(con, "as_first_reported")(date(2024, 1, 31)) != before
