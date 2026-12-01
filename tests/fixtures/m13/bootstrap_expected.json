@@ -1,0 +1,417 @@
+{
+  "settings": {
+    "block_months": 12,
+    "draws": 10000,
+    "seed": 20261130,
+    "mature_months": 25,
+    "start_indices_first_five": [
+      [
+        11,
+        9,
+        6
+      ],
+      [
+        4,
+        12,
+        6
+      ],
+      [
+        12,
+        0,
+        10
+      ],
+      [
+        6,
+        8,
+        6
+      ],
+      [
+        5,
+        7,
+        12
+      ]
+    ]
+  },
+  "months": [
+    {
+      "as_of": "2018-01-31",
+      "mature": true,
+      "benchmark": 0.0625,
+      "picks": [
+        {
+          "return_net": 0.125,
+          "signals": {
+            "drop_weak": false,
+            "drop_strong": true,
+            "drop_mixed": false
+          }
+        },
+        {
+          "return_net": 0.0,
+          "signals": {
+            "drop_weak": true,
+            "drop_strong": false,
+            "drop_mixed": true
+          }
+        }
+      ]
+    },
+    {
+      "as_of": "2018-02-28",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2018-03-31",
+      "mature": true,
+      "benchmark": 0.0625,
+      "picks": [
+        {
+          "return_net": 0.0625,
+          "signals": {
+            "drop_weak": true,
+            "drop_strong": false,
+            "drop_mixed": false
+          }
+        },
+        {
+          "return_net": 0.125,
+          "signals": {
+            "drop_weak": null,
+            "drop_strong": false,
+            "drop_mixed": false
+          }
+        },
+        {
+          "return_net": 0.1875,
+          "signals": {
+            "drop_weak": false,
+            "drop_strong": true,
+            "drop_mixed": true
+          }
+        }
+      ]
+    },
+    {
+      "as_of": "2018-04-30",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2018-05-31",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2018-06-30",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2018-07-31",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2018-08-31",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2018-09-30",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2018-10-31",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2018-11-30",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": [
+        {
+          "return_net": null,
+          "signals": {
+            "drop_weak": true,
+            "drop_strong": false,
+            "drop_mixed": false
+          }
+        },
+        {
+          "return_net": 0.375,
+          "signals": {
+            "drop_weak": false,
+            "drop_strong": false,
+            "drop_mixed": false
+          }
+        }
+      ]
+    },
+    {
+      "as_of": "2018-12-31",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2019-01-31",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2019-02-28",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2019-03-31",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2019-04-30",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2019-05-31",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": [
+        {
+          "return_net": 0.3125,
+          "signals": {
+            "drop_weak": false,
+            "drop_strong": true,
+            "drop_mixed": true
+          }
+        },
+        {
+          "return_net": -0.03125,
+          "signals": {
+            "drop_weak": true,
+            "drop_strong": false,
+            "drop_mixed": true
+          }
+        }
+      ]
+    },
+    {
+      "as_of": "2019-06-30",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2019-07-31",
+      "mature": true,
+      "benchmark": 0.046875,
+      "picks": [
+        {
+          "return_net": 0.046875,
+          "signals": {
+            "drop_weak": false,
+            "drop_strong": false,
+            "drop_mixed": true
+          }
+        }
+      ]
+    },
+    {
+      "as_of": "2019-08-31",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2019-09-30",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": [
+        {
+          "return_net": null,
+          "signals": {
+            "drop_weak": null,
+            "drop_strong": false,
+            "drop_mixed": false
+          }
+        },
+        {
+          "return_net": 0.0,
+          "signals": {
+            "drop_weak": false,
+            "drop_strong": false,
+            "drop_mixed": false
+          }
+        }
+      ]
+    },
+    {
+      "as_of": "2019-10-31",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2019-11-30",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2019-12-31",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": []
+    },
+    {
+      "as_of": "2020-01-31",
+      "mature": true,
+      "benchmark": 0.03125,
+      "picks": [
+        {
+          "return_net": -0.09375,
+          "signals": {
+            "drop_weak": true,
+            "drop_strong": false,
+            "drop_mixed": false
+          }
+        },
+        {
+          "return_net": 0.15625,
+          "signals": {
+            "drop_weak": false,
+            "drop_strong": true,
+            "drop_mixed": true
+          }
+        },
+        {
+          "return_net": 0.140625,
+          "signals": {
+            "drop_weak": false,
+            "drop_strong": false,
+            "drop_mixed": false
+          }
+        }
+      ]
+    },
+    {
+      "as_of": "2020-02-29",
+      "mature": false,
+      "benchmark": null,
+      "picks": [
+        {
+          "return_net": null,
+          "signals": {
+            "drop_weak": true,
+            "drop_strong": false,
+            "drop_mixed": false
+          }
+        }
+      ]
+    },
+    {
+      "as_of": "2020-03-31",
+      "mature": false,
+      "benchmark": null,
+      "picks": []
+    },
+    {
+      "as_of": "2020-04-30",
+      "mature": false,
+      "benchmark": null,
+      "picks": []
+    }
+  ],
+  "baseline": {
+    "states": {
+      "measured": 5,
+      "empty": 18,
+      "unmeasured": 2,
+      "immature": 3
+    },
+    "E": 0.041666666666666664,
+    "H": 0.5454545454545454,
+    "E_ci95": [
+      0.03125,
+      0.109375
+    ],
+    "H_ci95": [
+      0.3333333333333333,
+      0.6666666666666666
+    ],
+    "valid": 9820,
+    "dropped": 180
+  },
+  "ablations": {
+    "drop_weak": {
+      "states": {
+        "measured": 6,
+        "empty": 18,
+        "unmeasured": 1,
+        "immature": 3
+      },
+      "E": 0.14973958333333334,
+      "H": 0.875,
+      "D": 0.10807291666666669,
+      "paired_valid": 9820,
+      "paired_dropped": 180,
+      "D_star_nonpositive": 0,
+      "p": 0.00010182262498727217,
+      "bonferroni_lower": 0.08489583333333332,
+      "holm_p": 0.0003054678749618165,
+      "helps": true
+    },
+    "drop_strong": {
+      "states": {
+        "measured": 5,
+        "empty": 18,
+        "unmeasured": 2,
+        "immature": 3
+      },
+      "E": -0.0203125,
+      "H": 0.2857142857142857,
+      "D": -0.06197916666666667,
+      "paired_valid": 9820,
+      "paired_dropped": 180,
+      "D_star_nonpositive": 9820,
+      "p": 1.0,
+      "bonferroni_lower": -0.171875,
+      "holm_p": 1.0,
+      "helps": false
+    },
+    "drop_mixed": {
+      "states": {
+        "measured": 3,
+        "empty": 20,
+        "unmeasured": 2,
+        "immature": 3
+      },
+      "E": 0.028645833333333332,
+      "H": 0.6,
+      "D": -0.013020833333333332,
+      "paired_valid": 5645,
+      "paired_dropped": 4355,
+      "D_star_nonpositive": 4312,
+      "p": 0.7639036486007793,
+      "bonferroni_lower": -0.07161458333333333,
+      "holm_p": 1.0,
+      "helps": false
+    }
+  }
+}
