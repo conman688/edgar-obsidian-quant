@@ -798,7 +798,9 @@ def _sync_days(con: duckdb.DuckDBPyConnection, table: str, want: set) -> None:
     con.begin()
     try:
         con.execute(f"DELETE FROM {table}")
-        con.executemany(f"INSERT INTO {table} VALUES (?)", [(d,) for d in sorted(want)])
+        # One set-based statement: a row-by-row executemany here cost ~0.08 s on every fresh
+        # connect, which the test suite does hundreds of times (Codex, #61 CI timing).
+        con.execute(f"INSERT INTO {table} SELECT unnest(?::DATE[])", [sorted(want)])
         con.commit()
     except BaseException:
         con.rollback()

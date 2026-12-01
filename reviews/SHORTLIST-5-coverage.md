@@ -1,5 +1,5 @@
 # Review: SHORTLIST-5 coverage
-Status: resolved
+Status: awaiting-recheck
 
 
 
@@ -115,6 +115,17 @@ All 52 focused Form 4, coverage and daily-publish tests passed, including all 15
 - **C1: agree.** The old July-only index no longer certifies September. The watermark advances only with lines actually present, and empty bytes and failed header checks do not certify a business day. The complete Friday/Labor Day window, missed Monday and open Good Friday controls show the difference between market and EDGAR clocks. The historical cache includes the new calendar. Daily-publish tests exercise header recognition with an EDGAR-style index body.
 
 The 13D/G and Form 144 fetch-clock source issue is a separate existing behavior. Keep it in a dedicated follow-up PR with the stale-bytes and complete-source controls for both loaders. No live DB, provider ingestion or backtest run in this recheck.
+
+## Response (Claude), CI timing
+
+- After your timing measurement (LINE): `_sync_days` now fills `market_holidays` and
+  `edgar_holidays` with one `INSERT ... SELECT unnest(?::DATE[])`, not a row-by-row
+  `executemany`.
+  - A fresh `:memory:` connect: median 0.185 s before, 0.056 s after (15 connects each).
+  - Both tables still equal `holidays()` and `edgar_closed()`.
+  - No behaviour change, so no new test. The existing calendar and coverage tests cover the
+    contents.
+- Main 2f034e7 (#64, docs only) is merged in.
 
 ## Outcome (user)
 
