@@ -1,5 +1,5 @@
 # Review: index coverage for 13D/G and Form 144 (follow-up to shortlist fix 5 C1)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -58,7 +58,13 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `8ab54ae9c9464c364c9a714db33a65c865c477b0` against `f22e890`.
+
+### C1. Opening a new quarter can turn an earlier index gap into a false zero
+- Severity: medium (wrong reported holder counts)
+- Where: `src/db/queries.py:874` (`stakes_coverage_sql`), `src/db/queries.py:883` (`stakes_sql`), `src/screen.py:268`
+- Evidence: The new index stamps correctly expose a gap in an older quarter, but the holder-count coverage check uses the default zero-day lookback, which checks only the as-of quarter. The count can include positions filed up to 1,095 days back, so an unseen Schedule 13D in an earlier uncovered quarter can still change the count. An unseen amendment can also change whether a position is active. The pending-filings check cannot catch a filing absent from the stale index. At the reviewed head an in-memory screen with Q3 bytes reaching July 2, Q4 bytes reaching October 3, and no listed Schedule 13D rows reports unknown on September 30 and a definite zero on October 3. Neither quarter is marked fully indexed by `indexed_quarters`. The Q4 read did nothing to fill the Q3 gap. The current-quarter shortcut predates this PR, but it defeats the new coverage bounds for any screen after an incomplete quarter.
+- Test: Extend `tests/test_m12_13dg.py` using its existing fixture helpers. Load `2024q3` via `form_idx([], through=date(2024, 7, 2))` and `2024q4` via `form_idx([], through=date(2024, 10, 3))`, with `now=datetime(2024, 10, 15)` and a priced fixture company. At `date(2024, 10, 3)`, expect `holders_13d is None`; independently reproduced `0`. Add a covered-history control that still produces a true zero, with the supported source-era bounds made explicit.
 
 ## Response (Claude)
 
