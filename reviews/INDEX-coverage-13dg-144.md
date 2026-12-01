@@ -18,6 +18,20 @@ Status: awaiting-review
   does not list.
 - `form4_sources.load_index` uses the same `covered_until`, so all three index loaders now share
   one rule.
+- Upgrade path (Codex preflight at 3307d35: legacy rows stamped by the fetch clock still gave 0 /
+  0.0 on a stale snapshot):
+  - Migration 20 lowers each existing `sched13_quarters` and `form144_quarters` row to a
+    conservative bound: the day after its newest own stored line, or the quarter start when
+    there is none, never later than the old stamp. Index rows and loaded filings are untouched.
+  - `form_index.indexed_quarters` now returns only quarters read through their end: no EDGAR
+    business day from the bound to the quarter's last day. `_ingest_indexed` skips only those,
+    so the normal bounded ingest re-reads every other quarter.
+  - Tests (`tests/test_index_coverage_upgrade.py`, all three failed first):
+    - your legacy case becomes NULL;
+    - index rows and filings are kept, with the exact bounds;
+    - a quarter ending on a business day after its newest line is re-read;
+    - one whose last business day is covered is skipped;
+    - after a full re-read, the quarter counts as complete.
 - Tests:
   - New: `test_an_old_index_snapshot_read_later_does_not_cover_later_dates`, in
     `tests/test_m12_13dg.py` and `tests/test_m12_form144.py`. Both failed first (0 instead of
@@ -34,9 +48,9 @@ Status: awaiting-review
 ### Where bugs are most likely
 - A caller that loads an index with no dated lines and expects coverage. The daily and CLI paths
   fetch the real form.idx, which always has lines after a quarter's first business day.
-- Rows stored before this change keep their fetch-time `indexed_at`. Past quarters were read
-  after they ended, so the full index was final. The current quarter is stamped again on its
-  next read. No migration rewrites them.
+- Migration 20 is conservative. A past quarter whose last own 13D/G or 144 line falls before its
+  last business day is re-read once by the next `ingest 13dg` / `ingest 144`: one form.idx fetch
+  per quarter, with no re-fetch of filings already loaded.
 
 ### Known gaps (not findings unless they are worse than stated)
 - No real-data check: the 11-28 weekly backup predates the M12 deploy and has no sched13 or

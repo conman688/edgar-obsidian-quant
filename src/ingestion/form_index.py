@@ -106,7 +106,18 @@ def load_index(con: duckdb.DuckDBPyConnection, src: Source, quarter: str, text: 
 
 
 def indexed_quarters(con: duckdb.DuckDBPyConnection, src: Source) -> set[str]:
-    return {r[0] for r in con.execute(f"SELECT quarter FROM {src.prefix}_quarters").fetchall()}
+    """Quarters read through their end: no EDGAR business day (a weekday not in edgar_holidays)
+    from the coverage bound to the quarter's last day. The bounded ingest skips these and reads
+    every other quarter again, a stale or partial snapshot included (Codex, #61 C1 follow-up)."""
+    return {r[0] for r in con.execute(f"""
+        SELECT quarter FROM (
+            SELECT quarter, CAST(indexed_at AS DATE) AS read_on,
+                   CAST(make_date(CAST(left(quarter, 4) AS INTEGER), 3 * CAST(right(quarter, 1) AS INTEGER) - 2, 1)
+                        + INTERVAL 3 MONTH - INTERVAL 1 DAY AS DATE) AS q_end
+            FROM {src.prefix}_quarters) q
+        WHERE NOT EXISTS (SELECT 1 FROM (SELECT CAST(unnest(generate_series(
+                              CAST(q.read_on AS TIMESTAMP), CAST(q.q_end AS TIMESTAMP), INTERVAL 1 DAY)) AS DATE) AS d)
+                          WHERE isodow(d) < 6 AND d NOT IN (SELECT day FROM edgar_holidays))""").fetchall()}
 
 
 def pending_filings(con: duckdb.DuckDBPyConnection, src: Source,
