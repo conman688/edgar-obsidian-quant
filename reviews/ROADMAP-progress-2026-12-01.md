@@ -3,7 +3,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `docs/roadmap-progress-1201`  PR: (see LINE)
+- Branch: `docs/roadmap-progress-1201`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/70
 - Diff: `git diff 0cf4bd0..HEAD -- ROADMAP.md` (docs only)
 - Asked for by the user, 2026-12-01: "is the roadmap updated to reflect progress".
 
