@@ -633,6 +633,28 @@ FROM ledger WHERE stage = 'form4_dataset' AND status = 'done' GROUP BY 1;
 INSERT OR IGNORE INTO form4_quarters
 SELECT quarter, 'index', CAST(max(filed) + INTERVAL 1 DAY AS TIMESTAMP) FROM form4_index GROUP BY quarter;
 """),
+    (19, """
+-- Shortlist fix 6b: each listed symbol's security, from the filing's own cover page
+-- (src/ingestion/securities.py). Known from the filing date.
+CREATE TABLE IF NOT EXISTS security_reads (
+    cik      INTEGER   NOT NULL,
+    accn     VARCHAR   NOT NULL,
+    filed    DATE      NOT NULL,
+    status   VARCHAR   NOT NULL,     -- 'ok' | 'incomplete' | 'not_found' | 'error'
+    error    VARCHAR,
+    read_at  TIMESTAMP NOT NULL,
+    parser   INTEGER   NOT NULL,     -- securities.PARSER: an older read is read again
+    PRIMARY KEY (cik, accn)
+);
+CREATE TABLE IF NOT EXISTS security_covers (
+    cik      INTEGER NOT NULL,
+    accn     VARCHAR NOT NULL,
+    symbol   VARCHAR NOT NULL,       -- dei:TradingSymbol as filed
+    title    VARCHAR NOT NULL,       -- dei:Security12bTitle in the same context
+    kind     VARCHAR NOT NULL,       -- 'common' | 'preferred' | 'other' | 'unknown' | 'conflict'
+    PRIMARY KEY (cik, accn, symbol)
+);
+"""),
     (20, """
 -- 13D/G and Form 144 quarters indexed before the coverage fix carry the fetch time, which proves
 -- nothing about how far the bytes reached (Codex, #61 C1 follow-up). Lower each to a conservative
@@ -811,7 +833,9 @@ def _sync_days(con: duckdb.DuckDBPyConnection, table: str, want: set) -> None:
     con.begin()
     try:
         con.execute(f"DELETE FROM {table}")
-        con.executemany(f"INSERT INTO {table} VALUES (?)", [(d,) for d in sorted(want)])
+        # One set-based statement: a row-by-row executemany here cost ~0.08 s on every fresh
+        # connect, which the test suite does hundreds of times (Codex, #61 CI timing).
+        con.execute(f"INSERT INTO {table} SELECT unnest(?::DATE[])", [sorted(want)])
         con.commit()
     except BaseException:
         con.rollback()

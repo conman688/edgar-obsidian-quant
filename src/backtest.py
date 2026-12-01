@@ -76,7 +76,12 @@ _DATED_INPUTS = {
               "owner_name, is_director, is_officer, officer_title, filed, txn_date, security_title, txn_code, "
               "acq_disp, shares, price, shares_owned_following, ownership_form, nature_of_ownership, "
               "is_10b5_1, footnotes, form_type, period_of_report"),
-    "prices": ("prices", "price_date", "cik, price_date, close_raw"),
+    # The ticker too: the cover match uses the priced symbol (shortlist fix 6b, Codex C2).
+    "prices": ("prices", "price_date", "cik, price_date, close_raw, ticker"),
+    # Cover reads with their pairs, dated by the filing (shortlist fix 6b, Codex C2).
+    "security": ("(SELECT r.cik, r.accn, r.filed, r.status, c.symbol, c.kind FROM security_reads r "
+                 "LEFT JOIN security_covers c USING (cik, accn))", "filed",
+                 "cik, accn, filed, status, symbol, kind"),
     # Form 4 coverage inputs (shortlist fix 5): what was indexed, what was read, and when each quarter
     # was read (dated by quarter start: a read changes coverage from that quarter on).
     # Each indexed accession with its read status, dated by the index's own filed date: a status
@@ -105,18 +110,20 @@ def _input_hashes(con: duckdb.DuckDBPyConnection, policy: Policy) -> Callable[[d
     prefix: dict[str, tuple[list[date], list[int]]] = {}
     for name, (table, day, cols) in _DATED_INPUTS.items():
         day = day.format(key=key)
-        rows = con.execute(f"SELECT {day} AS d, bit_xor(hash({cols})) FROM {table} GROUP BY 1 ORDER BY 1").fetchall()
+        # hash(hash(...)): DuckDB's multi-column hash is linear in each column, so one identical
+        # change on an even number of rows cancelled under bit_xor; mixing once more stops that.
+        rows = con.execute(f"SELECT {day} AS d, bit_xor(hash(hash({cols}))) FROM {table} GROUP BY 1 ORDER BY 1").fetchall()
         days, acc, x = [], [], 0
         for d, h in rows:
             x ^= int(h)
             days.append(d)
             acc.append(x)
         prefix[name] = (days, acc)
-    static = [int(con.execute(f"SELECT coalesce(bit_xor(hash({cols})), 0) FROM {table}").fetchall()[0][0])
+    static = [int(con.execute(f"SELECT coalesce(bit_xor(hash(hash({cols}))), 0) FROM {table}").fetchall()[0][0])
               for table, cols in _STATIC_INPUTS.values()]
     # The SQL calls macros by name (split_factor, form4_effective); their bodies are inputs too
     # (review C5). Read from the connection, so a redefinition by any path is seen.
-    macros = con.execute("""SELECT coalesce(bit_xor(hash(function_name, parameters::VARCHAR, macro_definition)), 0)
+    macros = con.execute("""SELECT coalesce(bit_xor(hash(hash(function_name, parameters::VARCHAR, macro_definition))), 0)
                             FROM duckdb_functions()
                             WHERE function_type IN ('macro', 'table_macro') AND NOT internal""").fetchall()
     static.append(int(macros[0][0]))

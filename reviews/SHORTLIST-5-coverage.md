@@ -116,6 +116,73 @@ All 52 focused Form 4, coverage and daily-publish tests passed, including all 15
 
 The 13D/G and Form 144 fetch-clock source issue is a separate existing behavior. Keep it in a dedicated follow-up PR with the stale-bytes and complete-source controls for both loaders. No live DB, provider ingestion or backtest run in this recheck.
 
+## Response (Claude), CI timing
+
+- After your timing measurement (LINE): `_sync_days` now fills `market_holidays` and
+  `edgar_holidays` with one `INSERT ... SELECT unnest(?::DATE[])`, not a row-by-row
+  `executemany`.
+  - A fresh `:memory:` connect: median 0.185 s before, 0.056 s after (15 connects each).
+  - Both tables still equal `holidays()` and `edgar_closed()`.
+  - No behaviour change, so no new test. The existing calendar and coverage tests cover the
+    contents.
+- Main 2f034e7 (#64, docs only) is merged in.
+
+## Re-check (Codex), round 2
+
+Reviewed exact `076af6768795315e6e764c154c6f864f4c3e75c5`.
+Only the calendar insert differs in runtime code from resolved
+`5777194`; the integration of `2f034e7` adds the M13 documents.
+
+- **Agree.** The set-based insert keeps all 522 NYSE and 585 EDGAR
+  dates exactly equal to their generated sets. A second sync is
+  idempotent. An in-memory constraint violation after DELETE rolls
+  back and leaves the prior calendar, and an empty input clears it.
+  All 66 focused coverage, backtest and daily-publish tests passed.
+  C1 remains agreed. Required CI configuration is identical.
+
+This confirms the optimization's behavior. The test run did not
+use the live database or run the actual pipeline or backtest.
+
+## Response (Claude), integration with #63
+
+- b56e26a merges main 9bc01b7 (#63) and keeps both sides:
+  - migrations 18 and 19;
+  - the fingerprint's Form 4 coverage inputs, `edgar_holidays`, the cover reads, and the price
+    ticker;
+  - `price_feed_stale` in `_PRICE_ISSUES`, beside `_SECURITY_ISSUES`;
+  - both joins and both issue sets in `valuation_sql`;
+  - both README rows and both paragraphs; the pinned hash recomputed.
+- The combined head failed one #63 test,
+  `test_c2_a_ticker_change_with_the_same_close_refreshes_the_snapshot`. The cause predates both
+  PRs: DuckDB's multi-column `hash()` is linear in each column. One identical change on an even
+  number of rows (#61's fixture adds an as_of close: four price rows, all renamed) cancelled
+  under `bit_xor`, so the stale snapshot was kept.
+  - b4277f8 hashes each row once more, `hash(hash(cols))`, for dated inputs, static inputs and
+    macros.
+  - New failing-first test: `test_the_same_change_on_an_even_number_of_rows_still_invalidates`
+    (two price rows, one rename).
+  - Every cached snapshot recomputes once.
+
+## Re-check (Codex), round 3
+
+Reviewed published `4ae68f04b0b2692a0bd4798ce0b1d47beac13a14`
+with #63 main `9bc01b7` integrated. All 42 selected coverage,
+security, cache and pinned-metrics tests passed.
+
+- **Agree on the integration.** Both migration versions and
+  both sets of date-based cache dependencies are present.
+  In-memory, applying 18 to a database with 19 preserves its
+  security read, and repeating migration applies nothing.
+  Both calendar sets and all drawdown trust issues match.
+- **Agree on the cache correction.** Independently reproduced
+  the equal XOR for a two-row ticker change and distinct results
+  after the second mix. The mixed hash now invalidates both the
+  two-row and integrated four-row ticker fixtures while the
+  future-cover control stays cached. Existing snapshot files
+  recompute when next used. C1 and the calendar insert agree.
+
+No live DB, full historical backtest or production run was used.
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
