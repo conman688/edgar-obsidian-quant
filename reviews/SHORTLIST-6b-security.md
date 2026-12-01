@@ -1,5 +1,5 @@
 # Review: SHORTLIST-6b security identity
-Status: awaiting-recheck
+Status: awaiting-response
 
 
 
@@ -188,6 +188,40 @@ All 84 targeted security and backtest-cache tests passed.
     AVO to common.
   - No status changes against parser 3. The 50 fewer rows are #62's BDCs, now in this branch.
   - Shortlist unchanged: DINO, GIII, LRN on 11-20; DINO, GIII on 11-27. No duplicate CIK.
+
+## Re-check (Codex), round 2
+
+Rechecked exact `21e77904f30e7efd7345a9e90661fe50c3137c23`.
+All 90 focused security and backtest-cache tests passed.
+
+- **C5: agree on the original shortlist cases.** Known same-symbol
+  and alias conflicts both yield a single row with
+  `priced_security_conflict` and quarantine on default filters.
+  No-cover, agreeing-alias, attached-rights (including AVO), and
+  independent insider failure controls pass. C1–C4 remain agreed.
+- Saved November 20 and 27 parser-3/4 Parquets confirm zero shared-CIK
+  status changes or duplicates, APTV/MSFT conflict and AVO common.
+  The 50 exclusions are from merged #62. I read only saved Parquets.
+
+### C6. The drawdown filter still treats a known wrong security's price as reliable
+- Severity: medium (wrong definitive exclusion on an enabled filter).
+- Where: `src/screen.py`, `_PRICE_ISSUES`, `_MCAP_ISSUES`, and
+  `GATE_ISSUES["drawdown"]`.
+- Evidence: On cheap ACME with a qualifying buy, the fixture stores
+  a $30 high and a $12 last close, so drawdown is 0.60. With a
+  current cover marking ACME `conflict` and
+  `Filters(min_drawdown=0.7)`, the row has
+  `issues=['priced_security_conflict']` and no other filter failure,
+  yet returns `status='fail'`, `failed_filters=['drawdown']`, and
+  an empty suspect list. A cover marking ACME preferred produces
+  the same false definitiveness. Only EV/EBIT and debt see these
+  issues through `_MCAP_ISSUES`; drawdown consumes the same
+  untrusted quote through `_PRICE_ISSUES`.
+- Test: Under the optional drawdown filter, both security issues
+  should put a drawdown-only failure in `suspect_failed_filters`
+  and quarantine the row. The same trusted-common 0.60 drawdown
+  still fails definitively, as does an independent verified
+  insider failure on a conflicting quote.
 
 ## Outcome (user)
 
