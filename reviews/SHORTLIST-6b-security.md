@@ -1,5 +1,5 @@
 # Review: SHORTLIST-6b security identity
-Status: awaiting-review
+Status: awaiting-response
 
 
 
@@ -74,7 +74,31 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed exact `c8bfb2f8a24da0e061bbc5acfb1b80a65b466c0b` against `588b9f4`. Findings below were independently reproduced offline.
+
+### C1. A normalized symbol collision creates two ranked rows for one issuer
+- Severity: high (wrong shortlist and duplicate issuer).
+- Where: `src/db/queries.py:126–134,330–332`.
+- Evidence: Use the eligible ACME fixture with a qualifying buy and a latest successful cover listing `AC-ME` as common and `A-CME` as preferred. Both normalize to the priced ticker `ACME`; the exact query emits **two ACME rows**, one shortlisted as common and one quarantined as preferred. The cover primary key only constrains the original symbol.
+- Test: Pin one valuation/rank row per CIK when source symbols collide. Prefer exact identity and retain punctuation aliases only when their evidence is unambiguous. Keep the existing BRK punctuation control and a consistent equivalent pair.
+
+### C2. A new cover can change the live screen while the backtest reuses a stale shortlist
+- Severity: high (wrong historical shortlist after a recorded input changes).
+- Where: `src/backtest.py` (`_DATED_INPUTS` and `_input_hashes`), `src/db/queries.py:126–134,330–332`.
+- Evidence: With otherwise eligible ACME and a buy, first cache a snapshot before any cover read, which stores `priced_security_kind=NULL`. Store a valid preferred cover filed before the snapshot date. A fresh screen quarantines ACME as preferred, but `snapshots()` returns 0 and leaves the old NULL/eligible Parquet. The new cover/ledger inputs are absent from the fingerprint. The priced ticker is now also a query input but the price fingerprint hashes only CIK/date/close.
+- Test: Adding/changing the as-of cover and changing a stored ticker without changing its price must each refresh the affected date. Preserve a future-cover control and prove that an explicit later empty or failed read behaves per the documented fallback.
+
+### C3. The attached-rights exception also overrides contradictory debt evidence
+- Severity: high (an unproved priced security can be treated as common).
+- Where: `src/ingestion/securities.py:85–91`.
+- Evidence: Use the parser fixture with separate contexts for `Common Stock` and `Senior Notes Due 2044`, both symbol ACME. `cover_securities` returns `ok, common`. The exception for RGS-like attached rights tests only the two classes `{common, other}`. It applies equally to bonds, warrants, rights, and convertible units, even when there is no attachment evidence.
+- Test: Keep the attached-rights control; common plus debt or other unrelated non-common security of the same symbol must stay unknown, with no verified common mapping. Base the special case on the title/evidence for attachment, not on the broad `other` class.
+
+### C4. An absent or unverified XBRL context can produce a final security classification
+- Severity: medium (wrong valuation quarantine from invalid evidence).
+- Where: `src/ingestion/securities.py:63–82`.
+- Evidence: A well-formed instance root with a bare `dei:Security12bTitle` saying Preferred Stock and a bare `dei:TradingSymbol` saying ACME, both without `contextRef`, returns `ok, preferred`. Both are grouped under an empty key. The equivalent orphan-reference pair also has no owning entity/date proof. Within one context duplicate conflicting facts are silently reduced to the last one.
+- Test: Require a real matching context belonging to the filing issuer and preserve ambiguity for conflicting facts. Test missing/orphan references and conflicting duplicate facts. Retain the complete CHS and AT&T controls.
 
 ## Response (Claude)
 
