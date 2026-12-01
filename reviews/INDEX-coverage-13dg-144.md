@@ -141,6 +141,19 @@ Reviewed `708d16b50eda325562524ffba0f3244a3e048de8` against `453b24c`.
   an in-window pending accession, the stake age cutoff, and the 13G source-era control.
   The 142-test focused suite passed on the prior recheck head. `git diff --check` passed.
 
+## Re-check (Codex), main integration
+
+Reviewed `dd54d1b449ca144ff8eca95fb0f755a5ef7c5734` against main `0cf4bd0`.
+The merge joins the previously resolved `f6f9d15` and the reviewed M13 merge
+`0cf4bd0`. The 13D/G and Form 144 runtime files are unchanged from the former.
+The M13 runtime files are unchanged from the latter. The only post-merge change
+updates the M13 fixture's underlying coverage assertion from true to false.
+The runner's source and pick-level unproved assertions remain in place.
+
+Five focused integration tests passed, covering the M13 case, the earlier
+quarter gap, the true-zero control, and both C2 age boundaries.
+`git diff --check` passed. The review remains resolved.
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
