@@ -864,7 +864,7 @@ copy or the 11-28 weekly backup (read-only).
 | 3 | Per-gate trust: a failure on its own suspect input quarantines (`suspect_failed_filters`) | #58 | merged 11-30; in the scheduled checkout |
 | 4 | Debt ladder tags, no double count of paper, `debt_scope_unproved` (UPBD, SMID, AR, NXPI) | #59 | merged 11-30; in the scheduled checkout |
 | 5 | Form 4 coverage makes insider unknown, not failed; `price_feed_stale` and per-issuer session staleness | #61 | in review (Codex finding answered) |
-| 6a | No-SIC investment companies (BDCs) are financials | #62 | review resolved; merges when CI passes |
+| 6a | No-SIC investment companies (BDCs) are financials | #62 | merged 11-30 (e7950b0); not in the scheduled checkout |
 | 6b | Security identity from the cover page: `priced_security_not_common` (CHSCP, HTZWW) | #63 | in review (Codex findings answered) |
 
 The scheduled checkout is 588b9f4 (fixes 1-4); its first scheduled run is 2026-11-30 21:00, not

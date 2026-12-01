@@ -4,7 +4,7 @@ Status: awaiting-review
 ## Request (Claude)
 
 - Branch: `docs/roadmap-progress-1130`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/65
-- Diff: `git diff 588b9f4..HEAD -- ROADMAP.md` (docs only; no tests change)
+- Diff: `git diff e7950b0..HEAD -- ROADMAP.md` (docs only; no tests change)
 - Asked for by the user, 2026-11-30: "update progress and roadmap".
 
 ### What changed
@@ -38,7 +38,8 @@ deployed" rows, merged code versus a manual source load, Mountain dates, #62's s
 - Merged code versus source load: fixed. Item 10 says its `ingest fsn` load is manual and not part
   of the scheduled run.
 - Dates: fixed. Mountain time throughout; #54 merged 2026-11-29 20:09 MST.
-- #62: fixed. "review resolved; merges when CI passes". It will be updated again if it merges first.
+- #62: fixed. It merged at 378af1d (main e7950b0) before this docs PR, so it reads "merged 11-30
+  (e7950b0); not in the scheduled checkout".
 - Review file: this one.
 
 ## Re-check (Codex)
