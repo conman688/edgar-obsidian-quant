@@ -1,5 +1,5 @@
 # Review: M13-1 runner (power and signal ablation)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -300,6 +300,23 @@ Regressions failed first (8 failing tests); 40 pass now.
   - The test loads 2024q3 alone. It shows this head's `stakes_coverage_sql` calls that known, and
     the runner still leaves it unproved.
   - The pre-run note says so. A run on code with #66 is a new dated note.
+
+## Re-check (Codex), round 2
+
+Reviewed `d8272439fb8fe0581b37c2fba20734479279d9ba` against `453b24c`. Eleven focused
+tests passed at this exact head, including the prior write-once and path controls. The
+32-test suite and the independent baseline parity proof passed on the prior head;
+this diff does not change the baseline or historical statistics.
+
+- **C7: agree.** A misspelled live path now fails before hashing or opening. The ordinary
+  path and same-inode cases remain refused.
+- **C9: agree.** Both forward rankings reuse the live screen's as-last-known metrics. The
+  filed EBIT correction yields the same selection as `screen()`. The CLI rejects an early,
+  non-month-end, or out-of-day invocation before touching the copy. The same-day fixture
+  writes once and preserves its first record.
+- **C10: agree.** The pinned migration-19 run explicitly excludes `new_13d` at both the
+  source and pick level, even where the old as-of-quarter guard says known. The dated
+  note records that this run cannot certify the historic ownership source.
 
 ## Outcome (user)
 
