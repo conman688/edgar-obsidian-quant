@@ -3,10 +3,8 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `fix/index-coverage-13dg-144`  PR: (see LINE)
-- Base: #61's resolved head 568cac8 (fix/shortlist-coverage) is merged in, because this reuses
-  #61's `form_index.newest_filed` and `edgar_holidays`. Until #61 merges, the diff to read is
-  `git diff 568cac8..HEAD`. Once it merges, main is merged in and the PR opens against main.
+- Branch: `fix/index-coverage-13dg-144`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/66
+- Base: main f22e890 (#61 merged). Diff: `git diff f22e890..HEAD` (7 files).
 - Asked for by Codex (#61 recheck): fix the same coverage bug in the 13D/G and Form 144 loaders in
   a separate PR.
 
