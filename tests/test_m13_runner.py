@@ -336,8 +336,82 @@ def test_a_calendar_shorter_than_one_block_is_refused():
 def test_c8_a_manual_forward_record_from_a_copy(tmp_path):
     path = fixture_file(tmp_path)
     con = m13.open_read_only(str(path))
-    rec = m13.forward(con, AS_OF, tmp_path / "cache", [], commit="c", db_sha256=sha(path))
+    rec = m13.forward(con, AS_OF, [], commit="c", db_sha256=sha(path))
     con.close()
     assert rec["as_of"] == "2024-09-03" and rec["default"] == [CIK] and rec["candidate"] is None
     assert rec["top5"] == [CIK] and "migrations" in rec["provenance"]
     assert m13.write_forward(rec, tmp_path).exists()
+
+
+# --- Codex re-check round 1: C7, C9, C10 -----------------------------------------------------------
+
+def test_c7_a_live_path_that_does_not_exist_is_refused_before_any_read(monkeypatch, tmp_path):
+    from src import cli
+    fake_live = tmp_path / "edgar.duckdb"
+    fake_live.write_bytes(b"live")
+    monkeypatch.setattr(m13, "open_read_only", lambda p: pytest.fail("opened"))
+    with pytest.raises(SystemExit, match="does not exist"):
+        cli.main(["m13", "--db", str(fake_live), "--live", str(tmp_path / "edgr.duckdb")])
+
+
+def restate_ebit_negative(path, filed="2024-08-29"):
+    import duckdb
+    c = duckdb.connect(str(path))
+    c.execute(f"""INSERT INTO xbrl_facts SELECT * REPLACE (-5000000.0 AS value, DATE '{filed}' AS filed, 'restate-1' AS accn)
+                  FROM xbrl_facts WHERE cik = ? AND tag = 'OperatingIncomeLoss'""", [CIK])
+    c.close()
+
+
+def test_c9_the_forward_lists_are_the_live_screens(tmp_path):
+    """An EBIT restatement filed 2024-08-29 fails ACME on the live (as_last_known) screen; the first
+    report would keep it. The record must hold the live screen's lists."""
+    from src.screen import Filters, screen
+    path = fixture_file(tmp_path)
+    restate_ebit_negative(path)
+    con = m13.open_read_only(str(path))
+    live = lambda f: sorted(c for c, s in screen(con, AS_OF, f).select("cik, status").fetchall() if s == "shortlist")
+    rec = m13.forward(con, AS_OF, [], commit="c", db_sha256="d")
+    assert rec["default"] == live(Filters()) == []
+    assert sorted(rec["top5"]) == live(VARIANTS["value"])
+    con.close()
+
+
+@pytest.mark.parametrize("as_of, today, ok", [
+    (date(2026, 11, 30), date(2026, 11, 30), False),      # before the forward hold-out
+    (date(2026, 12, 30), date(2026, 12, 30), False),      # not a month-end
+    (date(2026, 12, 31), date(2027, 1, 4), False),        # retrospective: not recorded that day
+    (date(2026, 12, 31), date(2026, 12, 31), True)])
+def test_c9_only_a_prospective_month_end_recorded_that_day(as_of, today, ok):
+    assert (m13.forward_date_problem(as_of, today) is None) is ok
+
+
+def test_c9_the_cli_writes_a_valid_month_end_once_and_refuses_others(monkeypatch, tmp_path):
+    from src import cli
+    path = fixture_file(tmp_path)
+    live = tmp_path / "live.duckdb"
+    live.write_bytes(b"live")
+    args = ["m13-forward", "--db", str(path), "--live", str(live), "--reports", str(tmp_path / "rep")]
+    monkeypatch.setattr(m13, "today", lambda: date(2027, 1, 4))
+    with pytest.raises(SystemExit, match="recorded on the day"):
+        cli.main(args + ["--as-of", "2026-12-31"])
+    assert not (tmp_path / "rep" / "forward").exists()
+    monkeypatch.setattr(m13, "today", lambda: date(2026, 12, 31))
+    cli.main(args + ["--as-of", "2026-12-31"])
+    assert (tmp_path / "rep" / "forward" / "2026-12-31.json").exists()
+    with pytest.raises(FileExistsError):
+        cli.main(args + ["--as-of", "2026-12-31"])
+
+
+def test_c10_new_13d_stays_unproved_on_this_head(con, tmp_path):
+    """Only 2024q3 read: this head's 13D coverage would call that known. It stays unproved, for
+    the source and for every pick, until the reviewed full-window coverage is in the runner."""
+    from src.ingestion import sched13 as s13
+    from tests.test_m12_13dg import form_idx
+    add_company(con, CIK, "ACME", cheap_company())
+    add_buy(con, CIK, "b1")
+    s13.load_index(con, "2024q3", form_idx([]))                 # this head: read now, 2024q3 only
+    from src.db.queries import stakes_coverage_sql
+    assert con.execute(f"SELECT has_13d FROM ({stakes_coverage_sql()})", {"as_of": AS_OF}).fetchall()[0][0] is True
+    cov = m13.source_coverage(con, [AS_OF])
+    assert cov["new_13d"]["all"] is False and "unproved" in cov["new_13d"]["reason"]
+    assert m13.labels(con, ranked(con), AS_OF)[CIK]["new_13d"] is None

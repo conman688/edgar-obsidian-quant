@@ -193,7 +193,7 @@ def labels(con: duckdb.DuckDBPyConnection, ranked: str, as_of: date, insider_win
             "late_filing": True if "late_filing" in sig else None,
             "8k_red_flag": True if sig & set(RED_FLAGS) else None,
             "cluster_sell": ("cluster_sell" in sig) if cluster_known else None,
-            "new_13d": ("new_13d" in sig) if has_13d else None,
+            "new_13d": None,          # unproved on this head (Codex C10; see source_coverage)
         }
     return out
 
@@ -312,6 +312,8 @@ def summarise_coverage(dates: list[date], flags: list[bool]) -> dict:
             "gaps": [d.isoformat() for d, f in zip(dates[first:], flags[first:]) if not f] if first is not None else []}
 
 
+NEW_13D_UNPROVED = ("this run's code checks 13D coverage for the as_of quarter only, not the 3-year stake window "
+                    "(#66 is not in it): unproved, not tested (Codex C10)")
 INDEX_UNPROVED = ("no dated, verifiable comparison with EDGAR's full-index form.idx (per quarter and per "
                   "pick) exists yet: unproved, not tested")
 
@@ -320,17 +322,19 @@ def source_coverage(con: duckdb.DuckDBPyConnection, dates: list[date]) -> dict:
     """Per signal: known on every date or not, the first date known and the gaps after it.
     late_filing and 8k_red_flag are unproved: their step-5 index comparison does not exist, and no
     flag stands in for it (Codex C3); a later comparison is a new dated note and a full re-run."""
-    from src.db.queries import going_concern_coverage_sql, stakes_coverage_sql
-    known: dict[str, list[bool]] = {"going_concern": [], "new_13d": [], "cluster_sell": []}
+    from src.db.queries import going_concern_coverage_sql
+    known: dict[str, list[bool]] = {"going_concern": [], "cluster_sell": []}
     for d in dates:
         p = {"as_of": d}
         known["going_concern"].append(bool(con.execute(f"SELECT fsn_through IS NOT NULL FROM ({going_concern_coverage_sql()})", p).fetchall()[0][0]))
-        known["new_13d"].append(bool(con.execute(f"SELECT has_13d FROM ({stakes_coverage_sql()})", p).fetchall()[0][0]))
         known["cluster_sell"].append(bool(con.execute(f"SELECT {routine_known_sql(d)}", p).fetchall()[0][0]))
     out = {}
     for s in SIGNALS:
         if s in ("late_filing", "8k_red_flag"):
             out[s] = {"all": False, "first": None, "gaps": [], "reason": INDEX_UNPROVED}
+            continue
+        if s == "new_13d":
+            out[s] = {"all": False, "first": None, "gaps": [], "reason": NEW_13D_UNPROVED}
             continue
         c = summarise_coverage(dates, known[s])
         c["reason"] = "" if c["all"] else (f"source not known on every month: first known {c['first']}, "
@@ -393,19 +397,35 @@ def run_all(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir, c
     return {"baseline": {"md": md, "results": data["results"], "meta": data["meta"]}, "m13": result}
 
 
-def forward(con: duckdb.DuckDBPyConnection, as_of: date, cache_dir, helped: list[str], *, commit: str,
-            db_sha256: str) -> dict:
-    """Step 6 for one month-end, by hand (Codex C8): default, top-5 and the candidate from a
-    read-only copy of that date, with provenance. Scheduling it is Conor's call."""
-    from pathlib import Path
+FORWARD_FROM = date(2026, 12, 31)
 
-    from src.backtest import panel_sql, snapshots
-    cache = Path(cache_dir)
-    snapshots(con, [as_of], "as_first_reported", cache)
-    f = str(cache / "as_first_reported" / f"metrics-{as_of.isoformat()}.parquet")
-    con.execute(f"CREATE OR REPLACE TEMP TABLE m13f_panel AS {panel_sql(f'read_parquet({f!r})')}")
+
+def today() -> date:
+    return date.today()
+
+
+def forward_date_problem(as_of: date, on: date) -> str | None:
+    """Step 6 records the live screen of a month-end from 2026-12-31, on that day, before any
+    return is known (Codex C9). None when as_of qualifies."""
+    from src.backtest import month_ends
+    if as_of < FORWARD_FROM:
+        return f"{as_of} is before the forward hold-out ({FORWARD_FROM})"
+    if month_ends(as_of, as_of) != [as_of]:
+        return f"{as_of} is not a month-end"
+    if as_of != on:
+        return f"a month-end is recorded on the day ({as_of}); today is {on}"
+    return None
+
+
+def forward(con: duckdb.DuckDBPyConnection, as_of: date, helped: list[str], *, commit: str,
+            db_sha256: str) -> dict:
+    """Step 6 for one month-end, by hand: the live screen's lists (as_last_known, no backtest price
+    floor, Codex C9) of default and value, from a read-only copy of that day, with provenance.
+    Scheduling it is Conor's call."""
+    from src.screen import metrics_sql
+    metrics = f"({metrics_sql(90, 'as_last_known')})"
     for name in ("default", "value"):
-        con.execute(f"CREATE OR REPLACE TEMP TABLE m13f_{name} AS {rank_sql(VARIANTS[name], 'm13f_panel')}")
+        con.execute(f"CREATE OR REPLACE TEMP TABLE m13f_{name} AS {rank_sql(VARIANTS[name], metrics)}", {"as_of": as_of})
     lab = labels(con, "m13f_default", as_of)
     picks = [c for (c,) in con.execute("SELECT cik FROM m13f_default WHERE as_of = ? AND status = 'shortlist' "
                                        "ORDER BY rank, cik", [as_of]).fetchall()]

@@ -31,7 +31,7 @@ follows, before any return is read:
 | `late_filing` | The step-5 completeness check against EDGAR's full-index form.idx, per quarter and per pick | Unproved until that check is run: a later NT snapshot is no proof of the history |
 | `8k_red_flag` | The same index check | Unproved until run. A loaded 8-K whose items are NULL is unknown, not a negative |
 | `cluster_sell` | Point 1, on every month | Fails before December 2014 |
-| `new_13d` | `stakes_coverage_sql` (`has_13d`, the full 3-year stake window since #66) on every month | Fails unless the copy holds a historical 13D/G index |
+| `new_13d` | Unproved on this run. The run's code predates #66, whose coverage checks the full 3-year stake window, and its own check reads only the as-of quarter (Codex review, C10) | Not tested; a later run on code with #66 is a new dated note |
 
 For NT and 8-K, no dated, verifiable comparison with form.idx exists, and the runner takes no flag in
 its place: both are recorded as unproved, with that reason, and not tested. If that comparison is
@@ -58,6 +58,10 @@ exactly one, for this pre-registered run, once the runner is reviewed (relayed b
   and the newest close.
 - The report names the copy's SHA-256 and the exact runner commit. The copy is read once, for
   this run; a repeat needs a new note.
+
+Step 6's record (`m13-forward`) is the live screen (as_last_known, the screen's own filters, no
+backtest price floor) of a month-end from 2026-12-31. It is written once, on that day, from a
+read-only copy of that day. Any other date is refused before anything is read (Codex review, C9).
 
 If every signal fails its gate, the step-5 family is empty. The report then says so, and step 6
 follows `default` and the top-5 list only.

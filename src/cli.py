@@ -415,6 +415,8 @@ def _m13_copy(args) -> tuple[Path, str]:
     link, Codex C7), before anything reads it."""
     import hashlib
     import os
+    if not Path(args.live).is_file():
+        sys.exit(f"--live {args.live} does not exist: name the live database file")
     db = Path(args.db).resolve()
     for live in {Path(args.live), Path(config.DB_PATH)}:
         if live.exists() and (db == live.resolve() or os.path.samefile(db, live)):
@@ -453,10 +455,13 @@ def cmd_m13_forward(args) -> None:
     """Step 6 for one month-end, by hand, from a read-only copy of that date: reports/forward/<date>.json,
     written once."""
     from src import m13
+    problem = m13.forward_date_problem(args.as_of, m13.today())
+    if problem:
+        sys.exit(f"not recorded: {problem}")
     db, digest = _m13_copy(args)
     con = m13.open_read_only(str(db))
-    rec = m13.forward(con, args.as_of, Path(args.cache or db.parent / "m13-cache"),
-                      [s for s in (args.helped or "").split(",") if s], commit=_commit(), db_sha256=digest)
+    rec = m13.forward(con, args.as_of, [s for s in (args.helped or "").split(",") if s],
+                      commit=_commit(), db_sha256=digest)
     print(f"wrote {m13.write_forward(rec, Path(args.reports))}")
 
 
@@ -657,7 +662,6 @@ def build_parser() -> argparse.ArgumentParser:
     mf.add_argument("--live", required=True)
     mf.add_argument("--as-of", type=date.fromisoformat, required=True)
     mf.add_argument("--helped", help="signals that helped in step 5, comma-separated (none: no candidate)")
-    mf.add_argument("--cache")
     mf.add_argument("--reports", default="reports")
     mf.set_defaults(func=cmd_m13_forward)
 

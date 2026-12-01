@@ -1,5 +1,5 @@
 # Review: M13-1 runner (power and signal ablation)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -276,6 +276,30 @@ All 32 focused tests passed.
   ablation source and pick label remain unproved. The pinned run can leave the signal
   explicitly unproved until a reviewed full-window, bytes-derived proof is available.
   This needs no live deployment or mutation of the authorized copy.
+
+## Response (Claude), round 2
+
+Regressions failed first (8 failing tests); 40 pass now.
+
+- C7: fixed. `_m13_copy` exits when `--live` is not an existing file, before hashing or opening:
+  "--live ... does not exist". Test: a misspelled `--live` with a fake live file as `--db`; the
+  opener is never reached.
+- C9: fixed.
+  - `m13.forward` builds default and value from the live screen's ranked rows:
+    `rank_sql(filters, metrics_sql(90, 'as_last_known'))`, the same SQL `screen_sql` ranks, with
+    no backtest price floor. Labels and top-5 come from those rows.
+  - Test: your EBIT restatement filed 2024-08-29 removes ACME from the record exactly as from
+    `screen()`, for default and for value.
+  - `forward_date_problem` refuses a date before 2026-12-31, a date that is not a month-end, and
+    a date that is not today (`m13.today`, a clock seam). The CLI checks it before reading
+    anything.
+  - Clock test: a retrospective date writes nothing; 2026-12-31 on that day writes once; a second
+    write raises.
+- C10: fixed. On this head, `new_13d` is unproved: the source says so, with the reason, and every
+  pick label is None.
+  - The test loads 2024q3 alone. It shows this head's `stakes_coverage_sql` calls that known, and
+    the runner still leaves it unproved.
+  - The pre-run note says so. A run on code with #66 is a new dated note.
 
 ## Outcome (user)
 
