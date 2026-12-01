@@ -49,6 +49,10 @@ class Filters:
     insider_window_days: int = 90
 
 
+# us-gaap figures only an investment company reports (shortlist fix 6).
+INVESTMENT_COMPANY_TAGS = ("InvestmentCompanyTotalReturn", "NetAssetValuePerShare")
+
+
 def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known") -> str:
     """One row of screen inputs per priced, non-financial company as of $as_of. No filters."""
     return f"""
@@ -68,6 +72,14 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known")
     LEFT JOIN st USING (cik)
     LEFT JOIN b ON b.issuer_cik = v.cik
     WHERE NOT c.is_financial AND NOT c.is_shell
+      -- Investment companies with no SIC code (BDCs: PSEC, ARCC, ...) are financials too: an issuer
+      -- with no SIC that has reported ASC 946 financial highlights or NAV per share by as_of
+      -- (shortlist fix 6). An issuer with a SIC code is judged by it.
+      AND NOT (c.sic IS NULL AND v.cik IN (SELECT cik FROM xbrl_facts
+                                           WHERE taxonomy = 'us-gaap' AND tag IN {INVESTMENT_COMPANY_TAGS}
+                                             AND filed <= $as_of
+                                             -- the project's PIT guards (db/pit.py), as for any fact
+                                             AND period_end <= $as_of AND period_end <= filed + INTERVAL 7 DAY))
     """
 
 
