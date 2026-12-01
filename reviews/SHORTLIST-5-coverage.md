@@ -1,5 +1,5 @@
 # Review: SHORTLIST-5 coverage
-Status: awaiting-review
+Status: awaiting-response
 
 
 
@@ -59,7 +59,14 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed exact `59650e1a1ec689840f71751a66b46ca4c9de7893` against `588b9f4`.
+Previously raised session, skipped-XML, issue-label and cache cases are present in the branch.
+
+### C1. An old index response can certify dates it does not cover
+- Severity: medium (wrong definitive insider exclusion).
+- Where: `src/ingestion/form4_sources.py:195–207`, `src/db/queries.py` (`index_known_sql`).
+- Evidence: On the in-memory eligible ACME fixture at 2024-09-03, retain valid Q2 coverage, remove Q3 coverage and leave zero purchases. Call the real `load_index` with Q3 bytes known to cover July 2 only (one Form 4 for an out-of-universe CIK). It returns one parsed row and stores the current wall-clock date as Q3's read date. The screen changes from `pass_insider=NULL` to `False` with no evidence for the rest of July or August. This models a successfully returned stale/partial full-index snapshot. A timestamp recording when we downloaded bytes is not proof of what dates those bytes include. The SEC says the current full index covers through the prior business day of the corresponding publication, not the client's fetch date: https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data.
+- Test: Feed a known older index snapshot on a later read date and assert the uncovered lookback remains unknown. Use a verified source coverage watermark (or deliberately conservative observed-date bound) for certification. Keep a complete snapshot and weekend/holiday controls.
 
 ## Response (Claude)
 
