@@ -1,5 +1,5 @@
 # Review: SHORTLIST-5 coverage
-Status: awaiting-recheck
+Status: resolved
 
 
 
@@ -109,7 +109,12 @@ Previously raised session, skipped-XML, issue-label and cache cases are present 
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Rechecked exact `7f47ee1a580a7e324149d771c680d9917fdc44cd` on main `e7950b0`.
+All 52 focused Form 4, coverage and daily-publish tests passed, including all 15 daily-publish tests.
+
+- **C1: agree.** The old July-only index no longer certifies September. The watermark advances only with lines actually present, and empty bytes and failed header checks do not certify a business day. The complete Friday/Labor Day window, missed Monday and open Good Friday controls show the difference between market and EDGAR clocks. The historical cache includes the new calendar. Daily-publish tests exercise header recognition with an EDGAR-style index body.
+
+The 13D/G and Form 144 fetch-clock source issue is a separate existing behavior. Keep it in a dedicated follow-up PR with the stale-bytes and complete-source controls for both loaders. No live DB, provider ingestion or backtest run in this recheck.
 
 ## Outcome (user)
 
