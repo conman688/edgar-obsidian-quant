@@ -61,34 +61,34 @@ def test_titles_are_classified(title, kind):
 
 
 def test_chs_cover_lists_only_preferred():
-    status, rows = sec_mod.cover_securities(instance(CHS))
+    status, rows = sec_mod.cover_securities(instance(CHS), CIK)
     assert status == "ok"
     assert {(s, k) for s, _, k in rows} == {("CHSCP", "preferred"), ("CHSCO", "preferred")}
 
 
 def test_att_cover_pairs_each_symbol_with_its_own_title():
-    status, rows = sec_mod.cover_securities(instance(ATT))
+    status, rows = sec_mod.cover_securities(instance(ATT), CIK)
     assert status == "ok"
     assert {(s, k) for s, _, k in rows} == {("T", "common"), ("T PRA", "preferred"), ("T 26D", "other")}
 
 
 def test_a_single_class_cover_uses_the_undimensioned_context():
-    status, rows = sec_mod.cover_securities(instance([(None, "Common Stock, $0.01 par value", "ACME")]))
+    status, rows = sec_mod.cover_securities(instance([(None, "Common Stock, $0.01 par value", "ACME")]), CIK)
     assert status == "ok" and rows == [("ACME", "Common Stock, $0.01 par value", "common")]
 
 
 def test_a_context_with_only_a_title_or_only_a_symbol_is_incomplete_not_guessed():
-    status, rows = sec_mod.cover_securities(instance(CHS + [("x:OrphanMember", None, "CHSCX")]))
+    status, rows = sec_mod.cover_securities(instance(CHS + [("x:OrphanMember", None, "CHSCX")]), CIK)
     assert status == "incomplete" and {s for s, _, _ in rows} == {"CHSCP", "CHSCO"}
 
 
 def test_no_cover_securities_is_not_found():
-    assert sec_mod.cover_securities(instance([])) == ("not_found", [])
+    assert sec_mod.cover_securities(instance([]), CIK) == ("not_found", [])
 
 
 def test_a_dtd_is_refused():
     with pytest.raises(ValueError):
-        sec_mod.cover_securities(b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><x/>')
+        sec_mod.cover_securities(b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><x/>', CIK)
 
 
 # --- screen -----------------------------------------------------------------------------
@@ -158,13 +158,13 @@ def test_one_symbol_with_common_and_attached_rights_is_common():
     filing; rights that trade with the common do not make the symbol non-common."""
     status, rows = sec_mod.cover_securities(instance([
         ("us-gaap:CommonStockMember", "Common Stock, $0.05 par value", "RGS"),
-        ("x:RightsMember", "Preferred Stock Purchase Rights", "RGS")]))
+        ("x:RightsMember", "Preferred Stock Purchase Rights", "RGS")]), CIK)
     assert status == "ok" and [(s, k) for s, _, k in rows] == [("RGS", "common")]
 
 
 def test_one_symbol_with_conflicting_kinds_is_unknown():
     status, rows = sec_mod.cover_securities(instance([
-        ("x:AMember", "Common Stock", "ABC"), ("x:BMember", "Series A Preferred Stock", "ABC")]))
+        ("x:AMember", "Common Stock", "ABC"), ("x:BMember", "Series A Preferred Stock", "ABC")]), CIK)
     assert [(s, k) for s, _, k in rows] == [("ABC", "unknown")]
 
 
@@ -202,3 +202,113 @@ def test_a_read_under_an_older_parser_is_read_again(con):
     stored(con, [("ACME", "Common Units", "other")])
     con.execute("UPDATE security_reads SET parser = ?", [sec_mod.PARSER - 1])
     assert not sec_mod.is_final(con, CIK, "cov1")
+
+
+# --- Codex round 1 -----------------------------------------------------------------------------
+
+def all_rows(rel):
+    return [dict(zip(rel.columns, t)) for t in rel.fetchall()]
+
+
+def test_c1_symbols_that_collide_after_normalizing_give_one_row(con):
+    """AC-ME (common) and A-CME (preferred) both normalize to ACME: one row per issuer, unknown."""
+    from src.db.queries import valuation
+    from src.screen import Filters, screen
+    from tests.test_m4_screen import AS_OF
+    add_company(con, CIK, "ACME", cheap_company())
+    add_buy(con, CIK, "f4")
+    stored(con, [("AC-ME", "Common Stock", "common"), ("A-CME", "Series A Preferred Stock", "preferred")])
+    assert sum(1 for r in all_rows(valuation(con, AS_OF)) if r["cik"] == CIK) == 1
+    rows = [r for r in all_rows(screen(con, AS_OF, Filters())) if r["ticker"] == "ACME"]
+    assert len(rows) == 1 and rows[0]["priced_security_kind"] == "unknown"
+
+
+def test_c1_an_exact_symbol_wins_over_a_punctuation_alias(con):
+    add_company(con, CIK, "ACME", cheap_company())
+    stored(con, [("ACME", "Common Stock", "common"), ("AC-ME", "Series A Preferred Stock", "preferred")])
+    assert val_row(con)["priced_security_kind"] == "common"
+
+
+def test_c1_aliases_that_agree_are_kept(con):
+    add_company(con, CIK, "BRK-B", cheap_company())
+    stored(con, [("BRK.B", "Class B Common Stock", "common"), ("BRK/B", "Class B Common Stock", "common")])
+    assert val_row(con)["priced_security_kind"] == "common"
+
+
+def test_c2_a_new_cover_refreshes_the_backtest_snapshot(con, tmp_path):
+    import pyarrow.parquet as pq
+    from src.backtest import snapshots
+    from tests.test_m4_screen import AS_OF
+    add_company(con, CIK, "ACME", cheap_company())
+    add_buy(con, CIK, "f4")
+    read = lambda: pq.read_table(next((tmp_path / "as_first_reported").glob("metrics-*.parquet"))).column("priced_security_kind").to_pylist()
+    assert snapshots(con, [AS_OF], "as_first_reported", tmp_path) == 1 and read() == [None]
+    stored(con, [("ACME", "Preferred Stock", "preferred")])
+    assert snapshots(con, [AS_OF], "as_first_reported", tmp_path) == 1 and read() == ["preferred"]
+
+
+def test_c2_a_ticker_change_with_the_same_close_refreshes_the_snapshot(con, tmp_path):
+    from src.backtest import snapshots
+    from tests.test_m4_screen import AS_OF
+    add_company(con, CIK, "ACME", cheap_company())
+    stored(con, [("ACME", "Common Stock", "common"), ("ACMEP", "Preferred Stock", "preferred")])
+    assert snapshots(con, [AS_OF], "as_first_reported", tmp_path) == 1
+    con.execute("UPDATE prices SET ticker = 'ACMEP' WHERE cik = ?", [CIK])
+    assert snapshots(con, [AS_OF], "as_first_reported", tmp_path) == 1
+
+
+def test_c2_a_cover_filed_after_the_snapshot_date_does_not_refresh_it(con, tmp_path):
+    from src.backtest import snapshots
+    from tests.test_m4_screen import AS_OF
+    add_company(con, CIK, "ACME", cheap_company())
+    assert snapshots(con, [AS_OF], "as_first_reported", tmp_path) == 1
+    stored(con, [("ACME", "Preferred Stock", "preferred")], filed=date(2024, 10, 1))
+    assert snapshots(con, [AS_OF], "as_first_reported", tmp_path) == 0
+
+
+def test_c2_a_later_failed_read_keeps_the_earlier_cover_and_a_later_empty_cover_is_unknown(con):
+    """An error read is no answer: the earlier cover stands. A not_found read is the newest cover,
+    and it lists no symbol: unknown, as documented for a symbol the cover does not list."""
+    add_company(con, CIK, "ACME", cheap_company())
+    stored(con, [("ACME", "Preferred Stock", "preferred")], filed=date(2024, 3, 1), accn="old")
+    sec_mod.store(con, CIK, "err", date(2024, 8, 1), "error", [], error="HTTPError: 503")
+    assert val_row(con)["priced_security_kind"] == "preferred"
+    sec_mod.store(con, CIK, "none", date(2024, 8, 2), "not_found", [], error=None)
+    assert val_row(con)["priced_security_kind"] is None
+
+
+def test_c3_common_and_unrelated_notes_under_one_symbol_are_unknown():
+    status, rows = sec_mod.cover_securities(instance([
+        ("us-gaap:CommonStockMember", "Common Stock", "ACME"),
+        ("x:NotesMember", "Senior Notes Due 2044", "ACME")]), CIK)
+    assert [(s, k) for s, _, k in rows] == [("ACME", "unknown")]
+
+
+def test_c3_common_and_warrants_under_one_symbol_are_unknown():
+    status, rows = sec_mod.cover_securities(instance([
+        ("us-gaap:CommonStockMember", "Common Stock", "ACME"),
+        ("x:WarrantMember", "Warrants to purchase Common Stock", "ACME")]), CIK)
+    assert [(s, k) for s, _, k in rows] == [("ACME", "unknown")]
+
+
+def test_c4_facts_without_a_context_are_not_evidence():
+    raw = instance([], extra=f'<dei:Security12bTitle>Preferred Stock</dei:Security12bTitle>'
+                             f'<dei:TradingSymbol>ACME</dei:TradingSymbol>')
+    assert sec_mod.cover_securities(raw, CIK) == ("incomplete", [])
+
+
+def test_c4_facts_naming_a_missing_context_are_not_evidence():
+    raw = instance([], extra=f'<dei:Security12bTitle contextRef="nope">Preferred Stock</dei:Security12bTitle>'
+                             f'<dei:TradingSymbol contextRef="nope">ACME</dei:TradingSymbol>')
+    assert sec_mod.cover_securities(raw, CIK) == ("incomplete", [])
+
+
+def test_c4_a_context_of_another_entity_is_not_evidence():
+    status, rows = sec_mod.cover_securities(instance(CHS, cik=99999), CIK)
+    assert (status, rows) == ("incomplete", [])
+
+
+def test_c4_conflicting_facts_in_one_context_are_not_paired():
+    raw = instance([("x:AMember", "Common Stock", "ACME")],
+                   extra='<dei:Security12bTitle contextRef="c0">Series A Preferred Stock</dei:Security12bTitle>')
+    assert sec_mod.cover_securities(raw, CIK) == ("incomplete", [])

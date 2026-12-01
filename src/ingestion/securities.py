@@ -27,7 +27,8 @@ from src.ingestion.related_party import _instance_name, _ns_local, _refuse_dtd, 
 
 FORMS = ("10-K", "10-K/A", "10-Q", "10-Q/A", "10-KT")
 FINAL = ("ok", "incomplete", "not_found")
-PARSER = 2                  # 2: titles from the 2026-11-30 full read; older reads are read again
+PARSER = 3                  # 2: titles from the 2026-11-30 full read; 3: contexts checked, rights
+                            # only (Codex C3, C4). Older reads are read again
 
 _RIGHTS = re.compile(r"\bwarrants?\b|\brights\b|\bjunior\s+participating\s+preferred\b", re.I)
 _DEBT = re.compile(r"\bnotes?\b|\bdebentures?\b|\bbonds?\b|\bdue\s+(\w+\s+)?(\d{1,2},?\s+)?\d{4}\b", re.I)
@@ -60,24 +61,48 @@ def kind_of(title: str) -> str:
     return "unknown"
 
 
-def cover_securities(raw: bytes) -> tuple[str, list[tuple[str, str, str]]]:
-    """(status, [(symbol, title, kind)]) from an XBRL instance. Raises on a DTD, malformed XML or
-    a document that is not an instance."""
+# Rights that trade attached to the common under its symbol (RGS: "Preferred Stock Purchase Rights").
+_ATTACHED_RIGHTS = re.compile(r"\brights\b", re.I)
+
+
+def _contexts(root: ET.Element, cik: int) -> set[str]:
+    """Ids of the instance's contexts whose entity is this issuer (scheme http://www.sec.gov/CIK)."""
+    out = set()
+    for ctx in root.iter(f"{_XBRLI}context"):
+        ident = ctx.find(f"{_XBRLI}entity/{_XBRLI}identifier")
+        if (ident is not None and ident.get("scheme") == "http://www.sec.gov/CIK"
+                and (ident.text or "").strip().isdigit() and int(ident.text) == cik and ctx.get("id")):
+            out.add(ctx.get("id"))
+    return out
+
+
+def cover_securities(raw: bytes, cik: int) -> tuple[str, list[tuple[str, str, str]]]:
+    """(status, [(symbol, title, kind)]) from the XBRL instance of a filing by `cik`. Raises on a
+    DTD, malformed XML or a document that is not an instance.
+    A title and a symbol pair only inside one context that exists and names this issuer (Codex C4).
+    Anything else is a half: a fact with no context or an unknown one, another entity's context, a
+    context with only one of the two, or one with conflicting values for either. Halves make the
+    read `incomplete` and are never paired by guess."""
     _refuse_dtd(raw)
     root = ET.fromstring(raw)
     if root.tag != f"{_XBRLI}xbrl":
         raise ValueError(f"not an XBRL instance: root element {root.tag}")
-    by: dict[str, dict[str, str]] = {}
+    own = _contexts(root, cik)
+    by: dict[str, dict[str, set[str]]] = {}
+    half = False
     for el in root:
         ns, local = _ns_local(el.tag)
         if ns.startswith("http://xbrl.sec.gov/dei/") and local in ("Security12bTitle", "TradingSymbol"):
-            by.setdefault(el.get("contextRef") or "", {})[local] = " ".join((el.text or "").split())
+            ref = el.get("contextRef")
+            if ref not in own:
+                half = True
+                continue
+            by.setdefault(ref, {}).setdefault(local, set()).add(" ".join((el.text or "").split()))
     titles: dict[str, set[str]] = {}
-    half = False
     for d in by.values():
-        title, symbol = d.get("Security12bTitle"), d.get("TradingSymbol")
-        if title and symbol:
-            titles.setdefault(symbol, set()).add(title)
+        ts, ss = d.get("Security12bTitle", set()) - {""}, d.get("TradingSymbol", set()) - {""}
+        if len(ts) == 1 and len(ss) == 1:
+            titles.setdefault(next(iter(ss)), set()).add(next(iter(ts)))
         else:
             half = True
     if not titles and not half:
@@ -85,9 +110,13 @@ def cover_securities(raw: bytes) -> tuple[str, list[tuple[str, str, str]]]:
     rows = []
     for symbol, ts in sorted(titles.items()):
         kinds = {kind_of(t) for t in ts}
-        # One symbol under several titles (RGS: common with its purchase rights): rights or
-        # warrants attached to the common leave it common; any other mix is unknown, not a guess.
-        kind = (kinds.pop() if len(kinds) == 1 else "common" if kinds == {"common", "other"} else "unknown")
+        # One symbol under several titles. Rights attached to the common (RGS) leave it common
+        # (Codex C3: only rights, not notes, warrants or units); any other mix is unknown.
+        rest = {t for t in ts if kind_of(t) != "common"}
+        attached = bool(rest) and all(_ATTACHED_RIGHTS.search(t) and kind_of(t) == "other"
+                                      and not re.search(r"\bwarrants?\b", t, re.I) and not _DEBT.search(t)
+                                      for t in rest)
+        kind = (kinds.pop() if len(kinds) == 1 else "common" if "common" in kinds and attached else "unknown")
         rows.append((symbol, " | ".join(sorted(ts)), kind))
     return ("incomplete" if half else "ok"), rows
 
@@ -142,7 +171,7 @@ def fetch(con: duckdb.DuckDBPyConnection, sec: Sec, ciks: list[int], as_of: date
             continue
         try:
             raw = sec.get(_doc_url(cik, f["accn"], _instance_name(sec.get(_doc_url(cik, f["accn"], "index.json")))))
-            status, rows = cover_securities(raw)
+            status, rows = cover_securities(raw, cik)
             error = None
         except Exception as e:                      # noqa: BLE001 - see docstring
             status, rows, error = "error", [], f"{type(e).__name__}: {e}"[:500]

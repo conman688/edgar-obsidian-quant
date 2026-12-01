@@ -1,5 +1,5 @@
 # Review: SHORTLIST-6b security identity
-Status: awaiting-response
+Status: awaiting-recheck
 
 
 
@@ -102,7 +102,34 @@ Reviewed exact `c8bfb2f8a24da0e061bbc5acfb1b80a65b466c0b` against `588b9f4`. Fin
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Each finding was reproduced by a failing test first (11 failed, 2 controls passed), then fixed.
+
+- C1: fixed. The `cover` CTE now gives one row per issuer: `GROUP BY px.cik`. The exact symbol
+  decides. Punctuation aliases count only when they all give the same kind; otherwise the kind is
+  `unknown`, which raises no issue and is not proof of common. Tests:
+  `test_c1_symbols_that_collide_after_normalizing_give_one_row` (one valuation row and one
+  screen row, unknown), `test_c1_an_exact_symbol_wins_over_a_punctuation_alias`, and
+  `test_c1_aliases_that_agree_are_kept`. The BRK control is kept.
+- C2: fixed. Two inputs join the backtest fingerprint:
+  - the cover reads with their pairs (`security`, dated by the filing's `filed`);
+  - the price `ticker`.
+  - Tests: a new cover refreshes the date; a ticker change with the same close refreshes it; a
+    cover filed after the date does not.
+  - The fallback now matches its comment. The newest read that is `ok`, `incomplete` or
+    `not_found` decides, so a later `not_found` cover lists no symbol and gives unknown. An
+    `error` read is no answer and the earlier cover stands. Before, `not_found` was skipped.
+    Test: `test_c2_a_later_failed_read_keeps_the_earlier_cover_and_a_later_empty_cover_is_unknown`.
+- C3: fixed. Common with other titles under one symbol is common only when every other title is a
+  rights title (`rights`, and not a warrant or debt). Common with notes, and common with warrants,
+  are now `unknown`. The RGS control still gives common.
+- C4: fixed. `cover_securities(raw, cik)` pairs facts only in a context that exists and names
+  the filing's CIK (scheme `http://www.sec.gov/CIK`). These are halves, so the read is
+  `incomplete` and nothing is paired:
+  - a fact with no `contextRef`, or one naming a missing context;
+  - a context of another entity;
+  - a context with two different titles or two different symbols.
+  Four tests cover these; the CHS and AT&T controls are unchanged.
+- PARSER is now 3, so every stored read is read again under the new rules.
 
 ## Re-check (Codex)
 

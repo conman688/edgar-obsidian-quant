@@ -125,12 +125,25 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
     ),
     cover AS (
         -- The priced symbol's security on the newest cover read by as_of (shortlist fix 6b). No
-        -- read, or a symbol the cover does not list, is unknown: NULL, never a guess.
-        SELECT r.cik, c.symbol, c.kind FROM (
-            SELECT cik, accn FROM security_reads
-            WHERE filed <= $as_of AND status IN ('ok', 'incomplete')
-            QUALIFY row_number() OVER (PARTITION BY cik ORDER BY filed DESC, accn DESC) = 1) r
-        JOIN security_covers c USING (cik, accn)
+        -- read, or a symbol the cover does not list (a not_found read lists none), is unknown:
+        -- NULL, never a guess. An error read is no answer and is skipped (Codex C2).
+        -- One row per issuer (Codex C1): the exact symbol decides; else punctuation aliases
+        -- (BRK.B for BRK-B) only when they all agree, and 'unknown' when they do not.
+        SELECT px.cik,
+               CASE WHEN count(*) FILTER (WHERE upper(c.symbol) = upper(px.ticker)) > 0
+                    THEN CASE WHEN count(DISTINCT c.kind) FILTER (WHERE upper(c.symbol) = upper(px.ticker)) = 1
+                              THEN any_value(c.kind) FILTER (WHERE upper(c.symbol) = upper(px.ticker))
+                              ELSE 'unknown' END
+                    WHEN count(DISTINCT c.kind) = 1 THEN any_value(c.kind)
+                    ELSE 'unknown' END AS kind
+        FROM px
+        JOIN (SELECT cik, accn FROM security_reads
+              WHERE filed <= $as_of AND status IN ('ok', 'incomplete', 'not_found')
+              QUALIFY row_number() OVER (PARTITION BY cik ORDER BY filed DESC, accn DESC) = 1) r USING (cik)
+        JOIN security_covers c ON c.cik = r.cik AND c.accn = r.accn
+             AND regexp_replace(upper(c.symbol), '[^A-Z0-9]', '', 'g')
+               = regexp_replace(upper(px.ticker), '[^A-Z0-9]', '', 'g')
+        GROUP BY px.cik
     ),
     hi AS (
         -- Prices move opposite to share counts: a 10-for-1 split divides old prices by 10.
@@ -328,8 +341,6 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
         LEFT JOIN capsw_seen USING (cik) LEFT JOIN gen_legs USING (cik)
         LEFT JOIN hi USING (cik) LEFT JOIN brk USING (cik) LEFT JOIN tkc USING (cik) LEFT JOIN held USING (cik)
         LEFT JOIN cover ON cover.cik = px.cik
-             AND regexp_replace(upper(cover.symbol), '[^A-Z0-9]', '', 'g')
-               = regexp_replace(upper(px.ticker), '[^A-Z0-9]', '', 'g')
     )
     SELECT *,
         -- An older capex or software leg is never used as current (review S2, LPG): FCF unknown.
