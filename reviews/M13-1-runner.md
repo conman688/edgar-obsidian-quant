@@ -3,7 +3,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `feat/m13-backtest-power`  PR: (see LINE)
+- Branch: `feat/m13-backtest-power`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/68
 - Diff: `git diff 453b24c..HEAD`
 - Plan: `reports/m13-preregistration-2026-11-30.md` (resolved, #64) and the new dated
   `reports/m13-prerun-note-2026-12-01.md`. No run, no live data.
