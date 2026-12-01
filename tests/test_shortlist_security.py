@@ -312,3 +312,12 @@ def test_c4_conflicting_facts_in_one_context_are_not_paired():
     raw = instance([("x:AMember", "Common Stock", "ACME")],
                    extra='<dei:Security12bTitle contextRef="c0">Series A Preferred Stock</dei:Security12bTitle>')
     assert sec_mod.cover_securities(raw, CIK) == ("incomplete", [])
+
+
+def test_c3_common_with_a_rights_plan_preferred_is_common():
+    """Real re-read 2026-11-30: AVO (0001802974-26-000043) lists its rights plan as "Series A Junior
+    Participating Preferred Stock" under the common's symbol. That is attached rights, not a class."""
+    status, rows = sec_mod.cover_securities(instance([
+        ("us-gaap:CommonStockMember", "Common Stock, par value $0.001 per share", "AVO"),
+        ("x:RightsMember", "Series A Junior Participating Preferred Stock, par value $0.001 per share", "AVO")]), CIK)
+    assert [(s, k) for s, _, k in rows] == [("AVO", "common")]

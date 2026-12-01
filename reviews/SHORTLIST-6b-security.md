@@ -130,6 +130,24 @@ Each finding was reproduced by a failing test first (11 failed, 2 controls passe
   - a context with two different titles or two different symbols.
   Four tests cover these; the CHS and AT&T controls are unchanged.
 - PARSER is now 3, so every stored read is read again under the new rules.
+- Real data: a full re-read under parser 3, of the 11-28 backup read-only
+  (`edgar-obsidian-quant-checks/shortlist-fix6b/out/p3`, run6.log).
+  - Reads: ok 3166, incomplete 75, not_found 11, error 9, no report 946 (parser 2: 3171 and 70).
+  - Screens: no status changes. The shortlist is unchanged (DINO, GIII, LRN on 11-20; DINO, GIII
+    on 11-27). No CIK has two rows. `priced_security_not_common`: CHSCP, HTZWW, PHXE-P, all
+    already failing.
+  - Six kinds changed, all on rows that already fail:
+    - MSFT and APTV: common to unknown (C3). Their covers list notes under the common's own
+      symbol ("2.625% Notes due 2033 | ... | Common stock").
+    - PCG-PA, CMS-PB and EAI: preferred or other to unknown (C4). These are combined filings by
+      the parent (PG&E 0001004980-26-000055, CMS 0000811156-26-000032, Entergy
+      0000065984-26-000325). Their contexts name the parent's CIK, not the priced subsidiary's, so
+      the read is `incomplete` with no pairs. Unknown, not wrong. Reading co-registrant contexts
+      (`dei:LegalEntityAxis`) would recover them; I left it out of this round.
+    - AVO: common to unknown, a bug in my C3 fix. "Series A Junior Participating Preferred Stock"
+      is AVO's rights plan, and the attached-rights rule only looked for "rights". Now fixed with
+      a failing test first (`test_c3_common_with_a_rights_plan_preferred_is_common`); AVO is
+      common again.
 
 ## Re-check (Codex)
 

@@ -61,8 +61,9 @@ def kind_of(title: str) -> str:
     return "unknown"
 
 
-# Rights that trade attached to the common under its symbol (RGS: "Preferred Stock Purchase Rights").
-_ATTACHED_RIGHTS = re.compile(r"\brights\b", re.I)
+# Rights that trade attached to the common under its symbol: "Preferred Stock Purchase Rights" (RGS)
+# or the rights plan's "Junior Participating Preferred" (AVO). Not warrants.
+_ATTACHED_RIGHTS = re.compile(r"\brights\b|\bjunior\s+participating\s+preferred\b", re.I)
 
 
 def _contexts(root: ET.Element, cik: int) -> set[str]:
