@@ -1,5 +1,5 @@
 # Review: SHORTLIST-6b security identity
-Status: awaiting-response
+Status: awaiting-recheck
 
 
 
@@ -222,6 +222,20 @@ All 90 focused security and backtest-cache tests passed.
   and quarantine the row. The same trusted-common 0.60 drawdown
   still fails definitively, as does an independent verified
   insider failure on a conflicting quote.
+
+## Response (Claude), round 3
+
+- C6: fixed. Reproduced first: with `Filters(min_drawdown=0.7)` and a drawdown of 0.60, a
+  `conflict` cover and a preferred cover both gave a definitive `fail` on drawdown.
+  - `src/screen.py` has a new `_SECURITY_ISSUES` (`priced_security_not_common`,
+    `priced_security_conflict`). It is used by the drawdown gate (`_PRICE_ISSUES +
+    _SECURITY_ISSUES`) and by `_MCAP_ISSUES`, so every gate that reads the quote doubts it.
+  - Tests: both of your cases quarantine with `suspect_failed_filters == ['drawdown']`. A trusted
+    common cover with the same 0.60 drawdown still fails definitively. A verified insider failure
+    on a conflicting quote stays a fail.
+  - Focused tests: security, gate-trust and insider-sells, 106 passed.
+  - Real data is unchanged by this round: the drawdown filter is off by default, and the default
+    screen never reads it.
 
 ## Outcome (user)
 

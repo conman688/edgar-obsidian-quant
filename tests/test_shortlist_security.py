@@ -374,3 +374,36 @@ def test_c5_a_definitive_failure_elsewhere_stays_a_fail(con):
     stored(con, [("AC-ME", "Common Stock", "common"), ("A-CME", "Series A Preferred Stock", "preferred")])
     r = screen_rows(con)["ACME"]
     assert r["status"] == "fail" and r["failed_filters"] == ["insider"]
+
+
+# --- Codex round 3, C6: the drawdown gate does not trust a quote of the wrong security ----------
+
+def drawdown_row(con, cover):
+    from src.screen import Filters
+    add_company(con, CIK, "ACME", cheap_company())
+    add_buy(con, CIK, "f4")
+    if cover:
+        stored(con, cover)
+    return screen_rows(con, filters=Filters(min_drawdown=0.7))["ACME"]        # drawdown is 0.60
+
+
+def test_c6_a_conflicting_quote_makes_a_drawdown_failure_suspect(con):
+    r = drawdown_row(con, [("AC-ME", "Common Stock", "common"), ("A-CME", "Series A Preferred Stock", "preferred")])
+    assert r["status"] == "quarantine" and r["suspect_failed_filters"] == ["drawdown"]
+
+
+def test_c6_a_preferred_quote_makes_a_drawdown_failure_suspect(con):
+    r = drawdown_row(con, [("ACME", "Preferred Stock", "preferred")])
+    assert r["status"] == "quarantine" and r["suspect_failed_filters"] == ["drawdown"]
+
+
+def test_c6_a_trusted_common_quote_fails_drawdown(con):
+    r = drawdown_row(con, [("ACME", "Common Stock", "common")])
+    assert r["status"] == "fail" and r["failed_filters"] == ["drawdown"] and r["suspect_failed_filters"] == []
+
+
+def test_c6_a_verified_insider_failure_on_a_conflicting_quote_stays_a_fail(con):
+    add_company(con, CIK, "ACME", cheap_company())                                  # no buy
+    stored(con, [("AC-ME", "Common Stock", "common"), ("A-CME", "Series A Preferred Stock", "preferred")])
+    r = screen_rows(con)["ACME"]
+    assert r["status"] == "fail" and r["failed_filters"] == ["insider"]

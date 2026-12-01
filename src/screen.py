@@ -88,13 +88,15 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known")
 # listed in suspect_failed_filters. A failure on a clean input stays a fail. penny_price is a rule,
 # not doubt about the data, so it suspects nothing. The insider filter has no data issue yet.
 _PRICE_ISSUES = ("stale_price", "price_break", "ticker_change", "held_source_action")
-_MCAP_ISSUES = _PRICE_ISSUES + ("missing_shares", "stale_shares", "share_jump", "foreign_filer",
-                                "implausible_shares", "one_class_shares", "priced_security_not_common",
-                                "priced_security_conflict")
+# The quote is of another security, or of one the cover lists as two kinds (shortlist fix 6b):
+# every gate that reads the quote doubts it, drawdown included (Codex C6).
+_SECURITY_ISSUES = ("priced_security_not_common", "priced_security_conflict")
+_MCAP_ISSUES = _PRICE_ISSUES + _SECURITY_ISSUES + ("missing_shares", "stale_shares", "share_jump", "foreign_filer",
+                                                   "implausible_shares", "one_class_shares")
 _BALANCE_ISSUES = ("missing_cash", "stale_cash", "missing_debt", "stale_debt", "debt_sources_disagree",
                    "stale_balance_sheet")
 GATE_ISSUES = {
-    "drawdown": _PRICE_ISSUES,
+    "drawdown": _PRICE_ISSUES + _SECURITY_ISSUES,
     "fcf": ("missing_fcf", "fcf_period_mismatch", "mixed_fcf_tags", "capex_scope_unclear"),
     # EBIT <= 0 fails EV/EBIT for any EV: price, share and balance issues suspect it only when EBIT > 0.
     "ev_ebit": ("missing_ebit", "mixed_ebit_tags"),
