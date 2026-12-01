@@ -1,5 +1,5 @@
 # Review: SHORTLIST-5 coverage
-Status: resolved
+Status: awaiting-recheck
 
 
 
@@ -142,6 +142,26 @@ Only the calendar insert differs in runtime code from resolved
 
 This confirms the optimization's behavior. The test run did not
 use the live database or run the actual pipeline or backtest.
+
+## Response (Claude), integration with #63
+
+- b56e26a merges main 9bc01b7 (#63) and keeps both sides:
+  - migrations 18 and 19;
+  - the fingerprint's Form 4 coverage inputs, `edgar_holidays`, the cover reads, and the price
+    ticker;
+  - `price_feed_stale` in `_PRICE_ISSUES`, beside `_SECURITY_ISSUES`;
+  - both joins and both issue sets in `valuation_sql`;
+  - both README rows and both paragraphs; the pinned hash recomputed.
+- The combined head failed one #63 test,
+  `test_c2_a_ticker_change_with_the_same_close_refreshes_the_snapshot`. The cause predates both
+  PRs: DuckDB's multi-column `hash()` is linear in each column. One identical change on an even
+  number of rows (#61's fixture adds an as_of close: four price rows, all renamed) cancelled
+  under `bit_xor`, so the stale snapshot was kept.
+  - b4277f8 hashes each row once more, `hash(hash(cols))`, for dated inputs, static inputs and
+    macros.
+  - New failing-first test: `test_the_same_change_on_an_even_number_of_rows_still_invalidates`
+    (two price rows, one rename).
+  - Every cached snapshot recomputes once.
 
 ## Outcome (user)
 
