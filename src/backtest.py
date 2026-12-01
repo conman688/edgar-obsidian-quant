@@ -110,18 +110,20 @@ def _input_hashes(con: duckdb.DuckDBPyConnection, policy: Policy) -> Callable[[d
     prefix: dict[str, tuple[list[date], list[int]]] = {}
     for name, (table, day, cols) in _DATED_INPUTS.items():
         day = day.format(key=key)
-        rows = con.execute(f"SELECT {day} AS d, bit_xor(hash({cols})) FROM {table} GROUP BY 1 ORDER BY 1").fetchall()
+        # hash(hash(...)): DuckDB's multi-column hash is linear in each column, so one identical
+        # change on an even number of rows cancelled under bit_xor; mixing once more stops that.
+        rows = con.execute(f"SELECT {day} AS d, bit_xor(hash(hash({cols}))) FROM {table} GROUP BY 1 ORDER BY 1").fetchall()
         days, acc, x = [], [], 0
         for d, h in rows:
             x ^= int(h)
             days.append(d)
             acc.append(x)
         prefix[name] = (days, acc)
-    static = [int(con.execute(f"SELECT coalesce(bit_xor(hash({cols})), 0) FROM {table}").fetchall()[0][0])
+    static = [int(con.execute(f"SELECT coalesce(bit_xor(hash(hash({cols}))), 0) FROM {table}").fetchall()[0][0])
               for table, cols in _STATIC_INPUTS.values()]
     # The SQL calls macros by name (split_factor, form4_effective); their bodies are inputs too
     # (review C5). Read from the connection, so a redefinition by any path is seen.
-    macros = con.execute("""SELECT coalesce(bit_xor(hash(function_name, parameters::VARCHAR, macro_definition)), 0)
+    macros = con.execute("""SELECT coalesce(bit_xor(hash(hash(function_name, parameters::VARCHAR, macro_definition))), 0)
                             FROM duckdb_functions()
                             WHERE function_type IN ('macro', 'table_macro') AND NOT internal""").fetchall()
     static.append(int(macros[0][0]))
