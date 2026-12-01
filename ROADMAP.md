@@ -1230,6 +1230,27 @@ M13 after shortlist fixes 2-6
 
 M1 and M3 can run in parallel. M5 (backtest) should finish before trusting M4's defaults.
 
+Remaining work, in order (user, 2026-12-01: "set the order"):
+
+1. Finish what is in flight:
+   - merge #66 (13D/G and Form 144 coverage), #69 (M13 results) and #70 (this roadmap);
+   - check the 2026-12-01 21:00 daily, the first scheduled run with fixes 5 and 6.
+2. M11 Phase 1: a reason for every quarantined name, from stored data only. Nothing changes status.
+3. M13 item 3: CIK lineage and SIC as of the date, then the backtest replayed and the changes reported.
+4. M13 item 2: S-3 / 424B offering flags, informational.
+5. M11 Phase 2: resolve quarantined inputs from filings, including company-specific tags (LPG,
+   UPBD, AN, CRMD).
+6. M12 item 11: faster facts refresh.
+7. Optional, only if wanted: M12 Phase C, executive pay (M7), and the `queries.py` split with no
+   change in behaviour.
+
+Each needs the user's yes separately, at any point in the order:
+- deploying merged work;
+- live data loads (`ingest 13dg`, `ingest 144`, `ingest 13f` history, `fetch-factors`, the NT/8-K
+  form.idx check);
+- a monthly schedule for M13's forward record (`m13-forward`, from 2026-12-31);
+- whether the screen stays a 2-3 name watchlist or the "about 20 names" outcome is revisited.
+
 ## Risks and open questions
 
 | Risk | Impact | Mitigation |

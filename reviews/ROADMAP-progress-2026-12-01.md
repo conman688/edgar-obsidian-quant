@@ -15,6 +15,9 @@ Status: awaiting-review
 - M13: item 1 has run: snapshot, code and results (#69 in review). Items 2 and 3 are not started,
   with the prep files named.
 - M11: not started, with the regrouped quarantine counts from your prep.
+- `## Order`: the remaining work in order. The user said "set the order" to Claude's proposed
+  sequence: in-flight PRs, M11 Phase 1, M13 item 3, M13 item 2, M11 Phase 2, M12 item 11, then
+  the optional items. The decisions that need the user's yes are listed separately.
 
 ### How to verify
 - `git -C /Users/conor123/edgar-obsidian-quant log -1` shows f22e890; data/logs/daily.log has the
