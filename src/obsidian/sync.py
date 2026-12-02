@@ -444,6 +444,7 @@ def sync_vault(con: duckdb.DuckDBPyConnection, vault: Path, as_of: date, filters
             "form144_90d_usd": _r(r["form144_90d_usd"], 0) if not r["form144_unchecked_90d"] else None,
             "form144_unchecked_90d": r["form144_unchecked_90d"],
             "nt_count_2y": r["nt_count_2y"],
+            "shelf_90d": r["shelf_90d"], "prospectus_90d": r["prospectus_90d"],
             "going_concern": r["going_concern"],
             "drawdown_52w": _r(r["drawdown_52w"]),
             "mcap": _r(r["mcap"], 0), "as_of": as_of, "price_date": r["price_date"], "issues": list(r["issues"]), "flags": list(r["flags"]),

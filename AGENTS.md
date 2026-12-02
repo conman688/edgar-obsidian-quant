@@ -51,6 +51,9 @@ locks the database.
   the others are counted and named as left out, never summed.
 - NT 10-K / NT 10-Q notices (M12) are read only from their filing date; their report date is
   never used to decide whether the late report came.
+- S-3 and 424B filings (M13 item 2) are read only from their filing date. Their counts are NULL
+  without a dated snapshot whose offering filings are loaded. The flags say "shelf" or
+  "prospectus activity" only: the form tells neither the security offered nor who sells.
 - Going-concern readings (M12) are read only from the Financial Statement and Notes zip's
   publication (Last-Modified), never the 10-K's filing date, and only with every month of the
   450-day window loaded. A changed reading in republished bytes counts only from those bytes'

@@ -14,7 +14,7 @@ import pytest
 
 from src.db.schema import connect
 from src.ingestion import reference
-from src.ingestion.events_8k import load_8k_zip, load_nt_zip
+from src.ingestion.events_8k import load_8k_zip, load_nt_zip, load_offering_zip
 from src.obsidian.sync import sync_vault
 from src.obsidian.writer import split_note
 from tests.test_failure_modes import CIK
@@ -97,6 +97,7 @@ def test_a_snapshot_with_8ks_loaded_still_reruns_until_nt_is_loaded(con, tmp_pat
     load_8k_zip(con, path, SHA)
     assert not reference.is_loaded(con, SHA)
     assert load_nt_zip(con, path, SHA) == 1
+    load_offering_zip(con, path, SHA)               # M13 item 2: the fourth stage of the same snapshot
     assert reference.is_loaded(con, SHA)
 
 
