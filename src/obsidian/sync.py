@@ -447,6 +447,8 @@ def sync_vault(con: duckdb.DuckDBPyConnection, vault: Path, as_of: date, filters
             "going_concern": r["going_concern"],
             "drawdown_52w": _r(r["drawdown_52w"]),
             "mcap": _r(r["mcap"], 0), "as_of": as_of, "price_date": r["price_date"], "issues": list(r["issues"]), "flags": list(r["flags"]),
+            # M11 Phase 1: "issue: reason" per quarantine issue, for the Dashboard table.
+            "issue_checks": [f"{c['issue']}: {c['reason']}" for c in r["issue_checks"] or []],
             "rf_new_sentences": len(rl["new"]) if rl and rl["status"] == "ok" else None,
             "related_party_new": len(rp["new"]) if rp and rp["compared"] else None,
             "forensic_flags": fa["flags"] if fa else [],
