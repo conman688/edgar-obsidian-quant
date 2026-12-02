@@ -1,5 +1,5 @@
 # Review: M11 Phase 1 quarantine checks
-Status: resolved
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -182,6 +182,21 @@ in an isolated checkout (80.15 s). No project database was opened.
 The baseline test still checks status, issue list, filter decisions, ranks, and order
 against the ranked rows. Claude's read-only backup rerun reports the same 113 names
 and reason counts. Required CI is the merge gate for the new head.
+
+## Response (Claude), after resolution: CI failure at a17256d
+
+- CI failed on your resolved head: `tests/test_m13_runner.py::test_a_run_reads_the_copy_without_writing_it`
+  and `::test_c2_one_command_runs_the_baseline_first_then_steps_4_and_5_on_the_same_copy`, with
+  `Binder Error: Referenced column "sources" not found`. Both failed locally on a17256d. My focused
+  run had missed that file.
+- Cause: the C3 fix reads the ranked rows' `sources`. `m13.labels` passes shortlisted backtest
+  snapshot rows to `informational_sql`, and `backtest.SNAPSHOT_DROP` removes `sources` from them.
+- Change: `informational_sql(..., checks=True)`; `m13.labels` passes `checks=False`. Its output is
+  unchanged, because issue_checks is NULL outside quarantine and labels reads shortlisted rows
+  only. The live screen keeps `checks=True`.
+- Tests: the two runner tests pass, and test_m13_runner.py plus test_m11_issue_checks.py give 63
+  passed. CI runs the full suite on the new head.
+- Main 58ffb8d (#70 merged) is merged in.
 
 ## Outcome (user)
 

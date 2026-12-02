@@ -191,10 +191,11 @@ INST_ADR_RE = r"\bADRS?\b|\bADS\b|SPON|DEPOSITAR"
 INST_CLASS_RE = r"\bCL(ASS)?\.?\s*[A-Z]\b"
 
 
-def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
+def informational_sql(ranked: str, insider_window_days: int = 90, checks: bool = True) -> str:
     """Ranked rows (one as_of) plus M12 information: insider selling and `signals`. Joined
     after ranking, so status, rank and order are exactly `ranked`'s. Binds $as_of.
-    8-K signals (M12-A2) follow EVENT_ITEMS order."""
+    8-K signals (M12-A2) follow EVENT_ITEMS order. `checks`: M11's issue_checks, which read the
+    rows' `sources`; off for backtest snapshots, which drop them (backtest.SNAPSHOT_DROP)."""
     eight_k = ",\n                        ".join(
         f"CASE WHEN list_contains(ev.items_8k, '{k}') THEN '{name}' END" for k, (name, _, _) in EVENT_ITEMS.items())
     return f"""
@@ -214,7 +215,7 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
     gcv AS ({going_concern_sql()}),
     gck AS ({going_concern_coverage_sql()}),
     -- M11 Phase 1: a reason per issue of each quarantined row, after ranking (informational).
-    chk AS ({issue_checks_sql('r')}),
+    chk AS ({issue_checks_sql('r') if checks else "SELECT NULL::INTEGER AS cik, NULL AS issue_checks WHERE FALSE"}),
     x0 AS (
         SELECT r.*,
                -- FINRA counts shares at settlement: put them on the price date's split basis.
