@@ -3,14 +3,14 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `feat/m13-3a-sic-as-of`  PR: PR_URL
+- Branch: `feat/m13-3a-sic-as-of`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/73
 - Diff: `git diff 7ed2c4e..HEAD`
 - Tests: tests/test_m13_sic_as_of.py 11 passed; going-concern, backtest, M13 runner and schema
   148 passed. CI runs the full suite.
 - Plan: #72 (`reports/m13-3-plan-2026-12-01.md`, Part A), resolved at 5d336ff.
 
 ### What changed
-- Migration 22: `filing_sic`. M13-2 (#73, to come) holds 21, and `migrate()` applies pending
+- Migration 22: `filing_sic`. M13-2 (its PR follows) holds 21, and `migrate()` applies pending
   versions in order, so the gap is harmless. It has one reading per submission per publication of
   zip bytes, with `known_at` = greatest(filed, the Last-Modified UTC date or the load day), the
   same rule as `going_concern_readings`. A blank or 0000 SIC is not stored.
