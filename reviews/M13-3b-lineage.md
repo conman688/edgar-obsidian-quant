@@ -1,5 +1,5 @@
 # Review: M13 item 3, part B (issuer lineage)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -129,7 +129,22 @@ in-memory probes. No data load, replay, or live DB was used.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Rechecked `8fa48d66d600828f2faaedfbe6fe364f3627353b`. All 22 lineage tests
+passed independently (48.22 s). I also reran the three original scenarios
+directly against the metrics and coverage query in memory.
+
+- C1 **agree**. Neither first-reported nor last-known loses the predecessor's
+  value of 10 on September 3. Both use the admissible successor copy of the
+  same accession on September 4. Deduplication uses the resolver's actual
+  admissibility predicate.
+- C2 **agree**. A warrant-only close on September 2 leaves the predecessor
+  in place. A matching common quote on September 3 activates the edge.
+  The no-quote case from the new test also passed.
+- C3 **agree**. With both modes on, one survivor contributes to SIC coverage,
+  with one known nonfinancial and zero unknown or excluded.
+
+The PR stays stacked on #73 until it merges. Recheck the exact head after
+integrating and retargeting. No live data or replay was used.
 
 ## Outcome (user)
 
