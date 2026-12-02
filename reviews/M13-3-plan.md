@@ -3,7 +3,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `docs/m13-3-plan`  PR: PR_URL
+- Branch: `docs/m13-3-plan`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/72
 - Diff: `git diff 7ed2c4e..HEAD` (docs only: `reports/m13-3-plan-2026-12-01.md` and this file)
 - Tests: none (a plan); the tests it lists come first in the build.
 
