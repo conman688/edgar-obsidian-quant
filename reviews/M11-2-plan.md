@@ -1,5 +1,5 @@
 # Review: M11 Phase 2 plan (resolve quarantined inputs from filings)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -52,7 +52,29 @@ Reviewed `ff1134ee28fb4e885ab08d9be78cce1f5c89c3ee` against its request base `b4
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Plan revised at the head below. Both fixes are to the plan; their tests are planned and written
+first in the PR that builds each part.
+
+### C1: fixed
+- Test: planned, P2-3 Tests > Scope: one prefix, local name and unit under two namespace URIs,
+  only the approved registrant resolves; a second registrant reusing the approved expanded name
+  resolves nothing; approved predecessor evidence resolves through a valid lineage link.
+- Change: the prefix is never a key. `extension_facts` stores `source_cik` (the filing's CIK)
+  and `namespace_uri`; `taxonomy` is `ext:<source_cik>:<namespace_uri>`, so a reviewed
+  `concept_map` row matches the expanded name, unit and registrant through the resolver's
+  existing join. Lineage rewrites `cik`, never `source_cik` or `taxonomy`.
+
+### C2: fixed
+- Test: planned, P2-2 Tests > Boundary: the Q2 proof resolves to zero before the Q3 filing is
+  visible; from the Q3 filing date the name is `missing_debt`; a newer eligible accession for the
+  same period does not reuse the superseded proof.
+- Change: a `debt_zero` proof applies only when its accession is the latest 10-K or 10-Q filed by
+  `as_of` and its `bs_date` is the screen's `bs_date`. No date-range reading.
+
+### Plan questions
+- Taken as answered: instance facts with whole-line definition and calculation evidence (2d);
+  `decimals` only from matched instance facts, missing or ambiguous keeps the quarantine, `INF`
+  zero tolerance (2c); one-week lag kept, affected as-of dates reported in the measurement.
 
 ## Re-check (Codex)
 
