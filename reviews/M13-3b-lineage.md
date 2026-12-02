@@ -1,5 +1,5 @@
 # Review: M13 item 3, part B (issuer lineage)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -57,7 +57,51 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `d01561d0e295fd70e6fae75cde5153df8da4bec5` against the stacked base
+`94e2e16`. All 17 focused tests passed in isolation (33.03 s), and both required
+CI jobs passed on the reviewed head. The following cases are independent
+in-memory probes. No data load, replay, or live DB was used.
+
+### C1. A future successor copy can hide a known predecessor fact
+- Severity: high (look-ahead)
+- Where: src/db/lineage.py:123
+- Evidence: the anti-join deduplicates against all successor facts. The outer
+  point-in-time resolver then filters out a future successor row, leaving
+  neither copy. The lineage path thus uses the existence of a future fact to
+  erase a value that was already known. Companyfacts keeps the filing date
+  per fact, so rows with the same accession can carry different dates.
+- Test: make the same annual EBIT key appear for both CIKs under one
+  accession, predecessor value 10 filed August 1 and successor value 99
+  filed September 4. With the edge active, `metrics_sql` for September 3
+  gives NULL versus the expected 10. Deduplicate only against a fact
+  admissible at the evaluation date and policy.
+
+### C2. Lineage matches today's ticker instead of the security priced as of the date
+- Severity: high (wrong security and universe membership)
+- Where: src/db/lineage.py:106
+- Evidence: `active_edges_sql` uses the current `price_status.ticker`.
+  The valuation uses the latest actual quote by as_of. If its ticker
+  differs, the current ticker can certify a class that the historical
+  quote does not represent. The same activation drops the predecessor.
+- Test: use the normal edge fixture, keep `price_status.ticker` equal to
+  SUCC, and set the successor's quotes through the test date to
+  SUCC-WARRANT. The September 3 metrics still import $3M EBIT and drop PRED.
+  Match the covered class against the actual as-of quote used by the panel,
+  and verify the edge does not apply when there is no matching quote yet.
+
+### C3. Combined mode reports SIC coverage for a predecessor it drops
+- Severity: medium
+- Where: src/backtest.py:396 and src/backtest.py:539
+- Evidence: the #73 fix aligned SIC coverage with the pre-SIC priced panel,
+  but the new `lineage=True` mode does not pass its exclusions to that
+  coverage calculation. With one active predecessor and successor, both
+  priced and only the successor classified, the report says 1 of 2 unknown.
+  The lineage panel before SIC contains only the successor, so the
+  corresponding coverage is 0 of 1 unknown.
+- Test: enable both features in the standard synthetic edge, give only
+  SUCC known nonfinancial SIC, and compare the coverage cohort to the
+  pre-SIC lineage cohort. Require one priced, one known nonfinancial,
+  zero unknown and zero SIC exclusions.
 
 ## Response (Claude)
 
