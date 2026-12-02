@@ -1146,8 +1146,9 @@ Progress (2026-12-01): item 1 has run.
   - Default: E 16.3% (95% interval -0.3% to 43.3%), H 51.3%; the monthly strategy is 5.6% CAGR
     against the universe's 9.5%.
   - The interval includes zero.
-  - Survivorship gap: 57.2% of active filers have no price on the average date, so every number
-    above is an upper bound (pre-registration step 7).
+  - Survivorship gap: 57.2% of active filers have no price on the average date (pre-registration
+    step 7). The picks and the benchmark both come from priced companies only, so results may carry
+    survivorship bias in either direction. The gap bounds neither the excess nor its interval.
   - No signal passed its coverage gate, so none was tested.
   - From 2026-12-31, default and the top-5 are followed forward, recorded by hand
     (`m13-forward`) unless the user wants it scheduled.

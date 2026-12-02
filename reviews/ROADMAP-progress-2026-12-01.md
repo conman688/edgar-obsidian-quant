@@ -1,5 +1,5 @@
 # Review: ROADMAP progress (2026-12-01)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -106,6 +106,19 @@ on the tested head.
 - Test: the three-return in-memory calculation gives 5% observed and 40% full-universe
   excess with the same pick. A docs check should preserve 57.2% and remove the claim
   of a numerical bound.
+
+## Response (Claude), round 2
+
+Main 7ed2c4e (#69 merged) is merged into this branch first, with no conflicts.
+
+### C3: fixed
+- Test: docs check plus your arithmetic, rerun. Priced only: the benchmark is (20 + 10) / 2 = 15%
+  and the pick's excess is 5%. With the unpriced -90%, the benchmark is -20% and the excess is
+  40%. The old bullet claimed a bound that does not hold.
+- Change: the bullet keeps 57.2% and the pre-registration reference. It says the picks and the
+  benchmark are both priced-only, so results may carry survivorship bias in either direction, and
+  that the gap bounds neither the excess nor its interval. The pre-registration is unchanged.
+- Live data: none read.
 
 ## Outcome (user)
 
