@@ -1,5 +1,5 @@
 # Review: M13 item 2 (S-3 / 424B offering flags)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -45,7 +45,40 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `ece31a76695493f095a431c7d0ba799962a166f3` against `58ffb8d`. The
+difference from the PR creation head `f2c3e1d` is the review-file link.
+All 11 focused tests passed (34.73 s), including order and shortlist parity.
+Both probes below used an in-memory database and local temporary fixtures.
+
+### C1. A dated archive can give a false zero for an issuer it never covered
+- Severity: medium
+- Where: src/db/queries.py:723 and src/screen.py:302
+- Evidence: freshness is global: a dated SHA with the offering stage marked done
+  yields one horizon for every screen row. The loader validates declared pages
+  only for companies it reads, and the reference table and saved prices can
+  retain a company absent from a later archive. On such a company the screen
+  coalesces missing results to zero even though no submission page was read.
+- Test: start with the normal ACME screen fixture and load a dated submissions
+  ZIP containing the dating-quorum companies only, with no ACME file. Both
+  ACME counts become 0 and `offering_known_through` equals its screen date.
+  Require unknown for an absent or skipped issuer, while a complete read of
+  an included issuer with no matching filings may yield zero. An independently
+  loaded positive can still inform the flag within the filing-date window.
+
+### C2. Vault metadata loses the date attached to the counts
+- Severity: medium
+- Where: src/obsidian/sync.py:447
+- Evidence: with coverage through August 14 and a July 1 prospectus, the
+  September 3 note has `as_of: 2024-09-03` and `prospectus_90d: 1` in
+  frontmatter. Only the prose preserves the earlier end date. Any Dataview
+  query or other consumer of frontmatter alone sees an undated count beside
+  September 3, even though the count may be stale.
+- Test: render the old-snapshot fixture to a temporary vault and inspect its
+  frontmatter. Persist `offering_known_through: 2024-08-14` with the counts
+  and keep it NULL when coverage is unknown.
+
+The separate small-cap return study remains open as the request states. This
+review covers the informational flags and counts.
 
 ## Response (Claude)
 
