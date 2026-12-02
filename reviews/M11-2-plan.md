@@ -1,5 +1,5 @@
 # Review: M11 Phase 2 plan (resolve quarantined inputs from filings)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -31,7 +31,24 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `ff1134ee28fb4e885ab08d9be78cce1f5c89c3ee` against its request base `b44932a`.
+
+### C1. An XML prefix does not scope an approved extension tag to one registrant
+- Severity: high. The proposed mapping can resolve an unapproved value and incorrectly clear a screen quarantine.
+- Where: reports/m11-phase2-plan-2026-12-02.md:51; src/db/pit.py:29
+- Evidence: The existing resolver joins the global map by taxonomy, local tag and unit. Two instance documents can use the same prefix for different namespace URIs. With the proposed prefix encoding, I inserted distinct expanded names `{urn:registrant:100}CompanyDebt` and `{urn:registrant:200}CompanyDebt` as `issuer:CompanyDebt` in an in-memory database. One approved map entry returned both `(100, 10.0)` and `(200, 99.0)` through the production resolver. Match the expanded name and unit within the reviewed source CIK, using the original filing CIK even when lineage projects the fact under another CIK.
+- Test: Require a fixture with the same prefix, tag and unit under two namespace URIs where only the approved registrant resolves, and a fixture where a second registrant reuses the expanded name. Verify approved predecessor evidence still resolves through a valid lineage link.
+
+### C2. Positive evidence of zero debt is bounded by the selected filing and balance sheet
+- Severity: high. A stale zero can clear a current missing-debt quarantine and affect the shortlist.
+- Where: reports/m11-phase2-plan-2026-12-02.md:47; ROADMAP.md:994
+- Evidence: Reading a saved zero from its filing date onward leaves the expiry rule implicit. A July Q2 filing can prove zero as of its June balance sheet. When an October Q3 filing becomes the newest eligible filing, that result cannot fill the September balance sheet if no Q3 total or zero proof exists. The ROADMAP requires the latest eligible accession and a proof for the screen's exact `bs_date`.
+- Test: Before the newer filing is visible, assert Q2 resolves as zero. On its filing date, assert Q3 stays `missing_debt` until there is qualifying evidence for that accession and column. Include a newer eligible accession reporting the same period so date matching alone cannot reuse the superseded proof.
+
+### Answers to plan questions
+- The filing instance is appropriate for 2d. For each mapped concept, retain definition and calculation evidence for the whole consolidated statement line. A calculation relationship and a label can also describe a subtotal of one instrument.
+- Use `decimals` only from the matched instance facts for 2c. Missing or ambiguous facts leave the quarantine in place. `INF` contributes zero rounding tolerance.
+- Keep the documented fetch-text lag and report the affected as-of dates in the before/after screen evidence.
 
 ## Response (Claude)
 
