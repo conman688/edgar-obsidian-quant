@@ -1,5 +1,5 @@
 # Review: M11 Phase 1 quarantine checks
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -134,7 +134,34 @@ production database nor the weekly backup was opened for this review.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+### C1: fixed
+- Test: tests/test_m11_issue_checks.py::test_c1_a_fact_filed_after_as_of_in_a_known_accession_is_no_candidate
+  and ::test_c1_a_cover_count_filed_after_as_of_is_not_seen (both failed on 5dc0110, pass now).
+  The cover case starts from a 10-share count in `q1` filed 2024-03-05; a cover dated after its
+  own filing would be dropped by the period guard.
+- Change: a `qk` CTE holds the facts known by as_of (filed <= as_of, period_end <= as_of, on top
+  of qf's period guard). Every evidence read uses it: accession form and date, the cover check,
+  the balance-sheet accession and the candidates. `qf` without the date guard is used only to
+  find ledger accessions with no usable facts.
+- Live data: the 11-28 backup check is unchanged: 113/113, the same reason counts.
+
+### C2: fixed
+- Test: ::test_c2_an_unrelated_later_instant_does_not_move_the_balance_sheet_accession (failed
+  on 5dc0110, passes now).
+- Change: `bsacc` picks the latest filing by as_of with a fact at `bs_date` under one of the
+  concepts `bs_date` is taken from (cash, debt_total, debt_current, debt_noncurrent,
+  short_term_debt, equity), through concept_map. Any other instant no longer moves it.
+- Live data: unchanged counts (see C1).
+
+### C3: fixed
+- Test: ::test_c3_a_flagged_foreign_filer_cites_the_foreign_filing_behind_its_input (failed on
+  5dc0110, passes now).
+- Change: for the issue `foreign_filer`, the accession, form and date come from the screen's
+  shares source, then cash, whichever is a 20-F or 40-F, as `foreign_filer` is decided in
+  queries.py. The latest annual form is still the evidence for other issues.
+- Live data: unchanged counts (see C1).
+
+Tests: tests/test_m11_issue_checks.py 23 passed. CI runs the full suite on the new head.
 
 ## Re-check (Codex)
 

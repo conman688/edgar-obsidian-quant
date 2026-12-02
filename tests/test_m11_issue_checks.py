@@ -265,3 +265,37 @@ def test_vault_note_and_dashboard_show_the_checks(con, tmp_path):
     dash = (tmp_path / "Dashboard.md").read_text()
     assert "issue_checks" in dash.split("## Quarantined")[1].split("```", 2)[1]
     assert sum(sync_vault(con, tmp_path, AS_OF).written.values()) == 0
+
+
+# --- review round 1 (Codex) ---------------------------------------------------------------
+
+def test_c1_a_fact_filed_after_as_of_in_a_known_accession_is_no_candidate(con):
+    tags = cheap_company(debt=False)
+    tags[(GAAP, "ConvertibleNotesPayable", "USD")] = [inst("2024-06-30", 2_000_000, "2024-09-04", "q2")]
+    assert checks(load(con, tags))["missing_debt"]["reason"] == "none_found"
+
+
+def test_c1_a_cover_count_filed_after_as_of_is_not_seen(con):
+    tags = cheap_company()
+    tags[COVER] = [inst("2024-03-01", 10, "2024-03-05", "q1"), inst("2024-07-25", 1_000_000, "2024-09-04", "q2")]
+    r = load(con, tags)
+    assert "implausible_shares" in r["issues"]
+    assert checks(r)["implausible_shares"]["reason"] == "no_cover_count"
+
+
+def test_c2_an_unrelated_later_instant_does_not_move_the_balance_sheet_accession(con):
+    tags = cheap_company(debt=False)
+    tags[(GAAP, "ConvertibleNotesPayable", "USD")] = [inst("2024-06-30", 2_000_000)]
+    tags[(GAAP, "EmployeeStockOptionOutstandingNumber", "shares")] = [
+        fact(None, "2024-06-30", 50_000, "2024-08-30", "q2a", form="10-Q/A", fp="Q2")]
+    c = checks(load(con, tags))["missing_debt"]
+    assert c["reason"] == "tag_candidates" and c["accn"] == "q2"
+    assert [x["tag"] for x in c["candidates"]] == ["ConvertibleNotesPayable"]
+
+
+def test_c3_a_flagged_foreign_filer_cites_the_foreign_filing_behind_its_input(con):
+    tags = cheap_company()
+    tags[COVER] = [fact(None, "2024-06-30", 1_000_000, "2024-08-01", "f", form="20-F")]
+    tags[(GAAP, "Revenues", "USD")] = [fact("2023-01-01", "2023-12-31", 5, "2024-08-26", "domestic")]
+    c = checks(load(con, tags))["foreign_filer"]
+    assert (c["reason"], c["accn"], c["form"], c["filed"].isoformat()) == ("foreign_filer", "f", "20-F", "2024-08-01")

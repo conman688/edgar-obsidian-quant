@@ -27,6 +27,8 @@ SHARE_ISSUES = ("missing_shares", "stale_shares", "one_class_shares", "implausib
 FLOW_ISSUES = ("missing_ebit", "missing_fcf", "stale_financials")
 DEBT_ISSUES = ("missing_debt", "stale_debt")
 CASH_ISSUES = ("missing_cash", "stale_cash", "stale_balance_sheet")
+# The concepts the screen's balance-sheet date is taken from (queries.py: bs).
+BALANCE_SHEET_CONCEPTS = ("cash", "debt_total", "debt_current", "debt_noncurrent", "short_term_debt", "equity")
 
 ANNUAL_FORMS = r"^(10-K|20-F|40-F)"       # 10-K, 10-K/A, 10-KT, 10-K405, 20-F, 40-F and amendments
 FOREIGN_FORMS = r"^(20|40)-F"
@@ -54,12 +56,17 @@ def issue_checks_sql(ranked: str) -> str:
     """One row per quarantined cik in `ranked` (a CTE name): cik, issue_checks. Binds $as_of."""
     return f"""
     SELECT cik, list(chk ORDER BY ord) AS issue_checks FROM (
-    WITH q AS (SELECT cik, issues, bs_date FROM {ranked} WHERE status = 'quarantine'),
+    WITH q AS (SELECT cik, issues, bs_date, sources FROM {ranked} WHERE status = 'quarantine'),
     qf AS MATERIALIZED (
         -- Usable facts of the quarantined companies: the period guard of pit.py, whatever the filing date.
         SELECT f.cik, f.accn, f.form, f.filed, f.taxonomy, f.tag, f.unit, f.period_kind, f.period_end, f.value
         FROM xbrl_facts f SEMI JOIN q ON q.cik = f.cik
         WHERE f.period_end <= f.filed + INTERVAL 7 DAY
+    ),
+    qk AS (
+        -- Facts known by as_of (pit.py): the only base for form, date and evidence (review C1). Each fact
+        -- carries its own filing date, so a fact filed later can share an accession known by as_of.
+        SELECT * FROM qf WHERE filed <= $as_of AND period_end <= $as_of
     ),
     gap AS (
         -- Ledger accessions with no usable fact: form and filing date unknown (C4).
@@ -70,8 +77,7 @@ def issue_checks_sql(ranked: str) -> str:
     ),
     acc AS (
         -- Accessions known by as_of, with their form and filing date.
-        SELECT cik, accn, min(form) AS form, min(filed) AS filed FROM qf
-        WHERE filed <= $as_of AND period_end <= $as_of GROUP BY cik, accn
+        SELECT cik, accn, min(form) AS form, min(filed) AS filed FROM qk GROUP BY cik, accn
     ),
     ann AS (
         SELECT cik, accn, form, filed FROM acc WHERE regexp_matches(form, '{ANNUAL_FORMS}')
@@ -80,8 +86,8 @@ def issue_checks_sql(ranked: str) -> str:
     per AS (
         -- The latest 10-K or 10-Q, and whether it tags a DEI cover count.
         SELECT a.cik, a.accn, a.form, a.filed,
-               EXISTS (SELECT 1 FROM qf WHERE qf.cik = a.cik AND qf.accn = a.accn AND qf.taxonomy = 'dei'
-                       AND qf.tag = 'EntityCommonStockSharesOutstanding' AND qf.period_end <= $as_of) AS has_cover
+               EXISTS (SELECT 1 FROM qk WHERE qk.cik = a.cik AND qk.accn = a.accn AND qk.taxonomy = 'dei'
+                       AND qk.tag = 'EntityCommonStockSharesOutstanding') AS has_cover
         FROM acc a WHERE regexp_matches(a.form, '{PERIODIC_FORMS}')
         QUALIFY row_number() OVER (PARTITION BY a.cik ORDER BY a.filed DESC, a.accn DESC) = 1
     ),
@@ -90,10 +96,13 @@ def issue_checks_sql(ranked: str) -> str:
         QUALIFY row_number() OVER (PARTITION BY cik ORDER BY filed DESC, accn DESC) = 1
     ),
     bsacc AS (
-        -- The accession of the newest balance sheet: the latest filing by as_of with an instant at bs_date.
+        -- The accession of the newest balance sheet: the latest filing by as_of with one of the screen's
+        -- balance-sheet inputs (the concepts bs_date is taken from) at bs_date (review C2). Any other instant,
+        -- such as an amendment's option count, does not move it.
         SELECT q.cik, q.bs_date, f.accn, f.form, f.filed
-        FROM q JOIN qf f ON f.cik = q.cik AND f.period_end = q.bs_date AND f.period_kind = 'instant'
-        WHERE f.filed <= $as_of AND f.taxonomy = 'us-gaap'
+        FROM q JOIN qk f ON f.cik = q.cik AND f.period_end = q.bs_date AND f.period_kind = 'instant'
+        JOIN concept_map m ON m.taxonomy = f.taxonomy AND m.tag = f.tag AND m.unit = f.unit
+             AND m.concept IN {_in(BALANCE_SHEET_CONCEPTS)}
         QUALIFY row_number() OVER (PARTITION BY q.cik ORDER BY f.filed DESC, f.accn DESC) = 1
     ),
     cand AS (
@@ -101,11 +110,20 @@ def issue_checks_sql(ranked: str) -> str:
                           'kind': CASE WHEN tag IN {_in(DEBT_TOTAL_TAGS)} THEN 'total' ELSE 'component' END}}
                          ORDER BY tag, value) AS candidates
         FROM (SELECT DISTINCT f.cik, f.tag, f.value, f.accn, f.period_end
-              FROM qf f JOIN bsacc b ON f.cik = b.cik AND f.accn = b.accn AND f.period_end = b.bs_date
+              FROM qk f JOIN bsacc b ON f.cik = b.cik AND f.accn = b.accn AND f.period_end = b.bs_date
               WHERE f.taxonomy = 'us-gaap' AND f.period_kind = 'instant' AND f.unit = 'USD'
                 AND regexp_matches(f.tag, '{DEBT_TAG}') AND NOT regexp_matches(f.tag, '{DEBT_TAG_EXCLUDED}')
                 AND f.tag NOT IN (SELECT tag FROM concept_map WHERE taxonomy = 'us-gaap'))
         GROUP BY cik
+    ),
+    fsrc AS (
+        -- The 20-F or 40-F behind a flagged foreign_filer: the shares source first, then cash, as the
+        -- screen reads its form (review C3).
+        SELECT s.cik, a.accn, a.form, a.filed
+        FROM (SELECT cik, unnest(sources) AS src FROM q) s
+        JOIN acc a ON a.cik = s.cik AND a.accn = s.src.accns[1]
+        WHERE s.src.item IN ('shares', 'cash') AND regexp_matches(a.form, '{FOREIGN_FORMS}')
+        QUALIFY row_number() OVER (PARTITION BY s.cik ORDER BY s.src.item = 'shares' DESC, a.accn) = 1
     ),
     i AS (SELECT cik, unnest(issues) AS issue, unnest(range(1, len(issues) + 1)) AS ord FROM q),
     j AS (
@@ -115,10 +133,11 @@ def issue_checks_sql(ranked: str) -> str:
                per.accn AS per_accn, per.form AS per_form, per.filed AS per_filed, per.has_cover,
                tenq.accn AS q_accn, tenq.form AS q_form, tenq.filed AS q_filed,
                bsacc.accn AS bs_accn, bsacc.form AS bs_form, bsacc.filed AS bs_filed, bsacc.bs_date,
-               cand.candidates,
+               cand.candidates, fsrc.accn AS f_accn, fsrc.form AS f_form, fsrc.filed AS f_filed,
                (SELECT count(*) FROM acc WHERE acc.cik = i.cik) AS n_acc
         FROM i LEFT JOIN gap USING (cik) LEFT JOIN ann USING (cik) LEFT JOIN per USING (cik)
         LEFT JOIN tenq USING (cik) LEFT JOIN bsacc USING (cik) LEFT JOIN cand USING (cik)
+        LEFT JOIN fsrc USING (cik)
     ),
     k AS (
         SELECT *,
@@ -139,15 +158,18 @@ def issue_checks_sql(ranked: str) -> str:
     )
     SELECT cik, ord, {{
         'issue': issue, 'reason': reason,
-        'accn': CASE reason WHEN 'foreign_filer' THEN ann_accn WHEN 'no_cover_count' THEN per_accn
-                            WHEN 'no_annual_in_stored_facts' THEN q_accn WHEN 'tag_candidates' THEN bs_accn END,
-        'form': CASE reason WHEN 'foreign_filer' THEN ann_form WHEN 'no_cover_count' THEN per_form
-                            WHEN 'no_annual_in_stored_facts' THEN q_form WHEN 'tag_candidates' THEN bs_form END,
-        'filed': CASE reason WHEN 'foreign_filer' THEN ann_filed WHEN 'no_cover_count' THEN per_filed
-                             WHEN 'no_annual_in_stored_facts' THEN q_filed WHEN 'tag_candidates' THEN bs_filed END,
+        'accn': CASE WHEN issue = 'foreign_filer' THEN f_accn WHEN reason = 'foreign_filer' THEN ann_accn WHEN reason = 'no_cover_count' THEN per_accn
+                            WHEN reason = 'no_annual_in_stored_facts' THEN q_accn WHEN reason = 'tag_candidates' THEN bs_accn END,
+        'form': CASE WHEN issue = 'foreign_filer' THEN f_form WHEN reason = 'foreign_filer' THEN ann_form WHEN reason = 'no_cover_count' THEN per_form
+                            WHEN reason = 'no_annual_in_stored_facts' THEN q_form WHEN reason = 'tag_candidates' THEN bs_form END,
+        'filed': CASE WHEN issue = 'foreign_filer' THEN f_filed WHEN reason = 'foreign_filer' THEN ann_filed WHEN reason = 'no_cover_count' THEN per_filed
+                             WHEN reason = 'no_annual_in_stored_facts' THEN q_filed WHEN reason = 'tag_candidates' THEN bs_filed END,
         'detail': CASE reason
             WHEN 'foreign_filer' THEN
-                CASE WHEN ann_accn IS NOT NULL AND foreign_annual
+                CASE WHEN issue = 'foreign_filer' AND f_accn IS NOT NULL
+                     THEN 'the screen''s shares or cash come from ' || f_form || ' (' || f_accn || ', filed ' || f_filed
+                          || '); the concept map is us-gaap only'
+                     WHEN issue <> 'foreign_filer' AND foreign_annual
                      THEN 'latest annual form in the stored facts is ' || ann_form || ' (' || ann_accn || ', filed '
                           || ann_filed || '); the concept map is us-gaap only'
                      ELSE 'shares or cash come from a 20-F or 40-F fact; the concept map is us-gaap only' END
