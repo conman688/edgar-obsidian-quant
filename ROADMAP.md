@@ -412,8 +412,8 @@ Progress (2026-12-01, Mountain time): the code of items 1-10 is in the scheduled
 since 2026-11-30 21:55). The first scheduled run with items 9 (NT notices, #51) and 10 (going
 concern, #54) was 2026-11-30 21:00: status ok, 397 s, no warnings. Item 10's source load (`ingest
 fsn`) is manual, not part of the scheduled run. Item 11 is not started. Phase C is optional.
-- Follow-up to item 7 (13D/G) and item 8 (Form 144), #66 (resolved, CI green; merges after the M13
-  run, not deployed):
+- Follow-up to item 7 (13D/G) and item 8 (Form 144), #66 (merged 2026-12-01 as 3945995, not
+  deployed):
   - index coverage now comes from the bytes' newest line, not the fetch clock;
   - 13D/G counts need the whole 3-year stake window;
   - legacy quarters are re-read.
@@ -883,8 +883,10 @@ was ok, with shortlist DINO and GIII and 121 quarantined. The first scheduled ru
 
 ### M11 Quarantine checks (size: M, planned; starts after M12 Phase A)
 
-Progress (2026-12-01): not started. Codex's offline prep regrouped the quarantine after fixes 1-6:
-113 on the 11-27 backup screen, 121 on the live vault, 111 in both. TSN, MIR and RSI, and CAVA,
+Progress (2026-12-01): not started. Codex's offline prep regrouped two quarantine samples from
+different code states: 113 on the 11-27 backup screen, run with all of fixes 1-6, and 121 on the
+11-30 live vault, from the 21:00 run with fixes 1-4, before the 21:55 deploy of fixes 5 and 6 and
+the 22:23 cover-page import. 111 names are in both. TSN, MIR and RSI, and CAVA,
 OFLX and HUBS, still fit the Phase 1 groups below, as do GRAB and LPG
 (`edgar-obsidian-quant-checks/m13-offline-review-2026-12-01/roadmap-prep.md`).
 
@@ -1140,10 +1142,12 @@ Progress (2026-12-01): item 1 has run.
 - The pre-registration (#64) and the runner (#68) were merged after Codex's review. The
   pre-run note, `reports/m13-prerun-note-2026-12-01.md`, was written before the run.
 - The run used the one authorized live snapshot (sha256 8452d7d3...), read-only, with the pinned
-  code 0cf4bd0. Results: `reports/m13-2026-12-01.md` and `-baseline.md`, PR #69, in review.
+  code 0cf4bd0. Results: `reports/m13-2026-12-01.md` and `-baseline.md`, PR #69, resolved by Codex.
   - Default: E 16.3% (95% interval -0.3% to 43.3%), H 51.3%; the monthly strategy is 5.6% CAGR
     against the universe's 9.5%.
   - The interval includes zero.
+  - Survivorship gap: 57.2% of active filers have no price on the average date, so every number
+    above is an upper bound (pre-registration step 7).
   - No signal passed its coverage gate, so none was tested.
   - From 2026-12-31, default and the top-5 are followed forward, recorded by hand
     (`m13-forward`) unless the user wants it scheduled.
@@ -1233,7 +1237,8 @@ M1 and M3 can run in parallel. M5 (backtest) should finish before trusting M4's 
 Remaining work, in order (user, 2026-12-01: "set the order"):
 
 1. Finish what is in flight:
-   - merge #66 (13D/G and Form 144 coverage), #69 (M13 results) and #70 (this roadmap);
+   - merge #69 (M13 results) and #70 (this roadmap); #66 (13D/G and Form 144 coverage) merged
+     2026-12-01 and is not deployed;
    - check the 2026-12-01 21:00 daily, the first scheduled run with fixes 5 and 6.
 2. M11 Phase 1: a reason for every quarantined name, from stored data only. Nothing changes status.
 3. M13 item 3: CIK lineage and SIC as of the date, then the backtest replayed and the changes reported.

@@ -1,5 +1,5 @@
 # Review: ROADMAP progress (2026-12-01)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -60,7 +60,27 @@ The November 30 daily passed all three steps in 397 seconds. That run preceded d
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Main 3945995 (#66 merged) is merged into this branch first, with no conflicts.
+
+### C1: fixed
+- Test: docs check. Before the fix, ROADMAP.md's M11 progress said "after fixes 1-6" for both
+  counts. `roadmap-prep.md` lines 94-98 say only the 11-27 `p4` Parquet has fixes 1-6, and the
+  11-30 vault predates the 21:55 deploy and the 22:23 import.
+- Change: the M11 progress paragraph names each sample's code state: 113 with fixes 1-6, and 121
+  from the 11-30 21:00 run with fixes 1-4, before fixes 5 and 6 and the cover-page import.
+- Live data: none read.
+
+### C2: fixed
+- Test: docs check. Before the fix, the M13 progress bullets gave E, H and CAGR with no
+  survivorship gap. `reports/m13-2026-12-01.md:5` gives 57.2%, and
+  `reports/m13-preregistration-2026-11-30.md:142` requires it with every number.
+- Change: a bullet under the M13 results: 57.2% of active filers have no price on the average
+  date, so every number is an upper bound.
+- Live data: none read.
+
+### Other changes (state moved since the request)
+- #66: "merged 2026-12-01 as 3945995, not deployed", in the M12 follow-up and in `## Order` step 1.
+- #69: "resolved by Codex" in place of "in review".
 
 ## Re-check (Codex)
 
