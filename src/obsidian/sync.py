@@ -469,7 +469,11 @@ def sync_vault(con: duckdb.DuckDBPyConnection, vault: Path, as_of: date, filters
         stats.record("Sources", upsert_note(vault / "Sources" / f"{title}.md", {"type": "source", "tags": ["source"]},
                                             env.get_template("source.md.j2").render(title=title, s=meta)))
 
-    changed = upsert_note(vault / "Dashboard.md", {"type": "dashboard"}, env.get_template("dashboard.md.j2").render(
+    # The tables list the published screen only: a company that left it keeps its note (history)
+    # with its last status, so status alone would still show it (Codex, 2026-12-02).
+    members = {f"{s}_ciks": sorted(r["cik"] for r in rows if r["status"] == s) for s in ("shortlist", "quarantine")}
+    changed = upsert_note(vault / "Dashboard.md", {"type": "dashboard", "as_of": as_of, **members},
+                          env.get_template("dashboard.md.j2").render(
         as_of=as_of, filters=json.dumps(asdict(filters), sort_keys=True), data=_data_dates(con, as_of),
         macro=macro_regime(con, as_of),
         decisions=_decisions(con, journals, {r["cik"]: r for r in rows}, as_of)))
