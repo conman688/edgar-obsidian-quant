@@ -1,5 +1,5 @@
 # Review: M13 item 3, part A (SIC as of the date)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -135,7 +135,46 @@ Tests: test_m13_sic_as_of.py 15 passed; going-concern, backtest, M13 runner and 
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Rechecked `fb4ddd439d9cf4fc410e5147f3ce850d7d4c7d4b`. All 15 focused tests passed
+in isolation (17.71 s). The new probes used only in-memory databases and temporary ZIPs.
+
+- C1 **agree**. The coverage set now uses the same latest qualifying close, joins
+  and price floor as the panel before the SIC filter. The report shows monthly
+  unknown counts and fractions.
+- C2 **agree** for going-concern. Its parser remains 1 and a SIC-only reread
+  leaves its rows unchanged. The newly introduced SIC ledger has two independent
+  dating issues below.
+- C3 **agree**. The out-of-range fixture stays unknown rather than eligible.
+
+### C4. A newer ZIP's SIC can inherit the date of older bytes
+- Severity: high (look-ahead)
+- Where: src/ingestion/going_concern.py:356
+- Evidence: when Last-Modified is missing, the code reads an exact-hash
+  `published_at` but takes `known_date` from `fsn_files`. That field keeps the
+  minimum known date for the archive *name*, including other hashes. With A read
+  September 10 and replacement B read October 15 under the same ZIP name, adding
+  SIC for B records October 15 in `published_at` and September 10 in `known_at`.
+  B's 6321 reading is therefore visible on September 11, before B existed.
+- Test: seed the same archive name with A then B, both without Last-Modified.
+  Give B a stored exact publication timestamp of October 15, then rerun B with
+  no SIC rows or SIC ledger yet, as on upgrade. The current probe returns B at
+  September 11. Require unknown through October 14 and 6321 on October 15.
+  Cover a legacy ZIP with no going-concern row too, so the exact-version fallback
+  does not depend on a 10-K being present.
+
+### C5. A real republication of earlier bytes never becomes current SIC
+- Severity: high (wrong historical exclusion)
+- Where: src/ingestion/going_concern.py:348
+- Evidence: `fsn_sic_files` has one key per archive name and SHA. In a genuine
+  A → B → A republication, the first A's ledger row makes `sic_done` true for
+  the second A. Going-concern records the third publication; SIC leaves only
+  the first two readings. The code therefore retains B's 6321 and excludes the
+  issuer even after SEC publishes A's 7372 again.
+- Test: load A (7372, Sep 10), B (6321, Oct 15), and A again (7372, Nov 20)
+  with the same archive name and distinct Last-Modified dates. The in-memory
+  probe sees two SIC images and returns 6321 on Nov 20. Require three public
+  readings, 6321 on Nov 19 and 7372 on Nov 20, and idempotence when the current
+  publication is read again.
 
 ## Outcome (user)
 
