@@ -40,7 +40,8 @@ import pyarrow as pa
 
 PAGE_URL = "https://www.sec.gov/data-research/sec-markets-data/financial-statement-notes-data-sets"
 BASE = "https://www.sec.gov"
-PARSER = 1
+# 2: also stores every submission's SIC (M13 item 3, filing_sic); zips loaded at 1 load once more.
+PARSER = 2
 FORMS = ("10-K", "10-KT")
 RECHECK = 2                     # newest loaded zips asked again each run: SEC can republish them
 SENTENCE_MAX = 400              # characters of the deciding sentence kept
@@ -317,6 +318,20 @@ def read_zip(path: Path) -> list[dict]:
     return list(subs.values())
 
 
+def read_sic(path: Path) -> list[dict]:
+    """One dict per submission in the zip's `sub` table with a SIC above 0 (M13 item 3), any form."""
+    out = []
+    with zipfile.ZipFile(path) as zf:
+        for ix, row in _rows(zf, "sub.tsv"):
+            raw = row[ix["sic"]].strip() if "sic" in ix and len(row) > ix["sic"] else ""
+            filed = _ymd(row[ix["filed"]])
+            if not raw.isdigit() or int(raw) == 0 or filed is None:
+                continue
+            out.append({"adsh": row[ix["adsh"]], "cik": int(row[ix["cik"]]), "sic": int(raw),
+                        "form": row[ix["form"]], "filed": filed})
+    return out
+
+
 def load_zip(con: duckdb.DuckDBPyConnection, path: Path, name: str, sha: str,
              last_modified: datetime | None, today: date | None = None) -> int:
     """Load one zip. Returns the 10-Ks new to the table. The bytes the ledger already holds (same
@@ -331,6 +346,7 @@ def load_zip(con: duckdb.DuckDBPyConnection, path: Path, name: str, sha: str,
     lo, hi = file_period(name)
     known = _known_date(last_modified, today)
     recs = read_zip(path)
+    sics = read_sic(path)
     lm_ts = (last_modified.astimezone(timezone.utc).replace(tzinfo=None)
              if last_modified and last_modified.tzinfo else last_modified)
     published = lm_ts or datetime.now(timezone.utc).replace(tzinfo=None)
@@ -359,6 +375,17 @@ def load_zip(con: duckdb.DuckDBPyConnection, path: Path, name: str, sha: str,
                 label = excluded.label, sentence = excluded.sentence, parser = excluded.parser""",
                     [sha, published, name, PARSER, known])
         con.unregister("gc_new")
+        # SIC readings (M13 item 3): the same publication rule; the same bytes read again keep their date.
+        con.register("sic_new", pa.table({
+            "adsh": [r["adsh"] for r in sics], "cik": pa.array([r["cik"] for r in sics], pa.int32()),
+            "sic": pa.array([r["sic"] for r in sics], pa.int32()), "form": [r["form"] for r in sics],
+            "filed": pa.array([r["filed"] for r in sics], pa.date32())}))
+        con.execute("""
+            INSERT INTO filing_sic
+            SELECT adsh, cik, sic, form, filed, ?, ?::TIMESTAMP, ?, greatest(filed, ?::DATE) FROM sic_new
+            ON CONFLICT (adsh, sha256, published_at) DO UPDATE SET sic = excluded.sic""",
+                    [sha, published, name, known])
+        con.unregister("sic_new")
         con.execute("""
             INSERT INTO fsn_files VALUES (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
             ON CONFLICT (name) DO UPDATE SET sha256 = excluded.sha256, last_modified = excluded.last_modified,

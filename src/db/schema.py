@@ -668,6 +668,25 @@ UPDATE form144_quarters q SET indexed_at = least(q.indexed_at, coalesce(
     (SELECT CAST(max(i.filed) + INTERVAL 1 DAY AS TIMESTAMP) FROM form144_index i WHERE i.quarter = q.quarter),
     CAST(make_date(CAST(left(q.quarter, 4) AS INTEGER), 3 * CAST(right(q.quarter, 1) AS INTEGER) - 2, 1) AS TIMESTAMP)));
 """),
+    (22, """
+-- M13 item 3, part A: SIC as of the filing date, from the FSN `sub` table (SEC: the Commission's
+-- assignment as of the filing date). One reading per submission per publication of zip bytes, public
+-- from the later of the filing date and those bytes' Last-Modified (UTC date), as going-concern
+-- readings. The backtest reads, per company, its newest submission with a reading public by as_of.
+CREATE TABLE IF NOT EXISTS filing_sic (
+    adsh          VARCHAR   NOT NULL,
+    cik           INTEGER   NOT NULL,
+    sic           INTEGER   NOT NULL,       -- only 1-9999: a blank or 0000 reading is not stored
+    form          VARCHAR   NOT NULL,
+    filed         DATE      NOT NULL,
+    sha256        VARCHAR   NOT NULL,       -- the zip bytes read
+    published_at  TIMESTAMP NOT NULL,       -- SEC's Last-Modified for those bytes (UTC); load time if none
+    fsn_file      VARCHAR   NOT NULL,
+    known_at      DATE      NOT NULL,
+    PRIMARY KEY (adsh, sha256, published_at)
+);
+CREATE INDEX IF NOT EXISTS filing_sic_cik ON filing_sic (cik, filed);
+"""),
 
 ]
 

@@ -10,7 +10,9 @@ Known biases, reported rather than hidden:
 - Survivorship: prices exist only for companies listed today, so the universe and picks
   miss names that later delisted. `survivorship_gap` says how many filers are missing.
 - A stock whose prices stop inside a window exits at its last close (`exit_gaps`).
-- SIC codes (financial exclusion) and tickers are today's snapshot.
+- Tickers are today's snapshot. SIC codes (financial exclusion) are today's too, unless
+  `sic="as_of"` (M13 item 3): then each month reads the FSN assignment known by then, excludes
+  unknowns from picks and universe alike, and reports the cohort's SIC coverage.
 
 The leak check reruns everything with numbers visible from their period end instead of
 their filing date. That version must score better; if it does not, the harness cannot
@@ -35,7 +37,8 @@ from src.db.pit import Policy
 from src.db.queries import MIN_PRICE, PRICE_BREAK
 from src.obsidian.writer import atomic_write, upsert_note
 from src.ingestion.factors import Snapshot
-from src.screen import Filters, metrics_sql, rank_sql
+from src.screen import FINANCIAL_SIC, SHELL_SIC, Filters, SicMode, metrics_sql, rank_sql
+from src.db.queries import sic_as_of_sql
 
 HORIZONS = (1, 3, 6, 12)
 EXIT_GAP_DAYS = 10          # last close this far before the exit date: stopped trading
@@ -93,6 +96,8 @@ _DATED_INPUTS = {
                        "make_date(CAST(left(quarter, 4) AS INTEGER), 3 * CAST(right(quarter, 1) AS INTEGER) - 2, 1)",
                        "quarter, source, indexed_at"),
 }
+# SIC readings (M13 item 3), dated by the day each is public: an input only with sic="as_of".
+_SIC_INPUT = ("filing_sic", "known_at", "adsh, cik, sic, form, filed, sha256, published_at, known_at")
 _STATIC_INPUTS = {
     "splits": ("splits", "cik, ex_date, ratio"),
     "concept_map": ("concept_map", "concept, taxonomy, tag, unit, priority"),
@@ -103,12 +108,15 @@ _STATIC_INPUTS = {
 }
 
 
-def _input_hashes(con: duckdb.DuckDBPyConnection, policy: Policy) -> Callable[[date], list[int]]:
+def _input_hashes(con: duckdb.DuckDBPyConnection, policy: Policy,
+                  sic: SicMode = "today") -> Callable[[date], list[int]]:
     """Returns a function giving, for a date, the hash of every input visible by then. Facts
-    become visible on their filing date, or their period end for the leaky policy."""
+    become visible on their filing date, or their period end for the leaky policy. With
+    sic="as_of" the SIC readings are a dated input too, from the day each is public."""
     key = "period_end" if policy == "leaky_period_end" else "filed"
     prefix: dict[str, tuple[list[date], list[int]]] = {}
-    for name, (table, day, cols) in _DATED_INPUTS.items():
+    dated = {**_DATED_INPUTS, **({"sic": _SIC_INPUT} if sic == "as_of" else {})}
+    for name, (table, day, cols) in dated.items():
         day = day.format(key=key)
         # hash(hash(...)): DuckDB's multi-column hash is linear in each column, so one identical
         # change on an even number of rows cancelled under bit_xor; mixing once more stops that.
@@ -141,14 +149,20 @@ def _fingerprint(sql: str, hashes: list[int]) -> str:
     return hashlib.sha256(json.dumps([sql, hashes]).encode()).hexdigest()[:24]
 
 
+def _snapshot_dir(cache_dir: Path, policy: Policy, sic: SicMode) -> Path:
+    """One folder per policy; the as-of SIC universe keeps its own, so neither mode overwrites the other."""
+    return cache_dir / (policy if sic == "today" else f"{policy}-sic_as_of")
+
+
 def snapshots(con: duckdb.DuckDBPyConnection, dates: list[date], policy: Policy, cache_dir: Path,
-              insider_window_days: int = 90, progress: Callable[[date, bool], None] | None = None) -> int:
-    """Write metrics-<date>.parquet per date under cache_dir/policy. Returns how many were
+              insider_window_days: int = 90, progress: Callable[[date, bool], None] | None = None,
+              sic: SicMode = "today") -> int:
+    """Write metrics-<date>.parquet per date under the policy's folder. Returns how many were
     (re)computed; a snapshot whose fingerprint still matches is kept."""
-    out = cache_dir / policy
+    out = _snapshot_dir(cache_dir, policy, sic)
     out.mkdir(parents=True, exist_ok=True)
-    sql = metrics_sql(insider_window_days, policy)
-    hashes_at = _input_hashes(con, policy)
+    sql = metrics_sql(insider_window_days, policy, sic)
+    hashes_at = _input_hashes(con, policy, sic)
     computed = 0
     for d in dates:
         path = out / f"metrics-{d.isoformat()}.parquet"
@@ -369,6 +383,24 @@ def survivorship_gap(con: duckdb.DuckDBPyConnection, dates: list[date]) -> float
     return row[0][0]
 
 
+def sic_coverage(con: duckdb.DuckDBPyConnection, dates: list[date]) -> list[dict]:
+    """Per date, the priced cohort before the SIC filter (a priced span covering the date) split by
+    the SIC known then (M13 item 3): unknown, known non-financial, known financial or shell."""
+    out = []
+    for d in dates:
+        priced, unknown, nonfin, excluded = con.execute(f"""
+            WITH p AS (SELECT cik FROM price_status WHERE status = 'ok' AND first_date <= $as_of AND last_date >= $as_of),
+            s AS ({sic_as_of_sql()})
+            SELECT count(*), count(*) FILTER (WHERE s.sic IS NULL),
+                   count(*) FILTER (WHERE s.sic IS NOT NULL AND NOT s.sic BETWEEN {FINANCIAL_SIC[0]} AND {FINANCIAL_SIC[1]}
+                                    AND s.sic <> {SHELL_SIC}),
+                   count(*) FILTER (WHERE s.sic BETWEEN {FINANCIAL_SIC[0]} AND {FINANCIAL_SIC[1]} OR s.sic = {SHELL_SIC})
+            FROM p LEFT JOIN s USING (cik)""", {"as_of": d}).fetchall()[0]
+        out.append({"as_of": d, "priced": priced, "unknown": unknown, "known_nonfinancial": nonfin,
+                    "known_excluded": excluded, "unknown_share": unknown / priced if priced else None})
+    return out
+
+
 # ---- report -----------------------------------------------------------------------
 
 def _pct(v, digits: int = 1) -> str:
@@ -426,6 +458,15 @@ def render_report(results: dict[str, dict[str, dict]], meta: dict) -> str:
               if p == "as_first_reported"}
     lines.append(f"- Picks left out of the 3m figures because the price series broke (10x in a day, or a ticker change): {breaks}.")
     lines.append(f"- Universe and picks: names with a close of at least ${MIN_PRICE:g} on the rebalance date.")
+    cov = meta.get("sic_coverage")
+    if cov:
+        shares = [c["unknown_share"] for c in cov if c["unknown_share"] is not None]
+        lines.append(f"- SIC as of each date (M13 item 3): unknown for {_pct(sum(shares) / len(shares) if shares else None)} "
+                     f"of the priced cohort on an average date, left out of picks and universe alike (an eligibility "
+                     f"rule; its effect can go either way). Per month: {[(str(c['as_of']), c['unknown'], c['known_nonfinancial'], c['known_excluded']) for c in cov]} "
+                     "(unknown, known non-financial, known financial or shell). Separate from the survivorship gap.")
+    else:
+        lines.append("- SIC codes are today's (financial and shell exclusion), for every month.")
     unmeasured = {n: (s["horizons"][3]["unmeasured_dates"], s["monthly"]["months_unmeasured"])
                   for n, by in results.items() for p, s in by.items() if p == "as_first_reported"}
     lines.append(f"- Dates left out because a pick's return was unknown (3m dates, 1m strategy months): {unmeasured}.")
@@ -449,14 +490,16 @@ def write_report(md: str, run_date: date, reports_dir: Path, vault_dir: Path | N
 
 def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir: Path, cost_bps: float = 50,
         leak_check: bool = True, progress: Callable[[str, date, bool], None] | None = None,
-        factors: Snapshot | None = None) -> tuple[str, dict]:
+        factors: Snapshot | None = None, sic: SicMode = "today") -> tuple[str, dict]:
+    if sic == "as_of" and not con.execute("SELECT 1 FROM filing_sic LIMIT 1").fetchall():
+        raise RuntimeError("sic=as_of needs SIC readings in filing_sic (ingest fsn at parser 2); none are loaded")
     dates = month_ends(start, end)
     policies: list[Policy] = ["as_first_reported"] + (["leaky_period_end"] if leak_check else [])
     results: dict[str, dict[str, dict]] = {}
     for policy in policies:
         snapshots(con, dates, policy, cache_dir,
-                  progress=(lambda d, c, p=policy: progress(p, d, c)) if progress else None)
-        files = [str(cache_dir / policy / f"metrics-{d.isoformat()}.parquet") for d in dates]
+                  progress=(lambda d, c, p=policy: progress(p, d, c)) if progress else None, sic=sic)
+        files = [str(_snapshot_dir(cache_dir, policy, sic) / f"metrics-{d.isoformat()}.parquet") for d in dates]
         con.execute(f"CREATE OR REPLACE TEMP TABLE bt_snap AS SELECT * FROM read_parquet({files})")
         con.execute(f"CREATE OR REPLACE TEMP TABLE bt_panel AS {panel_sql('bt_snap')}")
         for name, f in VARIANTS.items():
@@ -472,5 +515,6 @@ def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir: Path,
              for name, by in results.items()} if factors else None)
     meta = {"run_date": date.today(), "start": dates[0], "end": dates[-1], "cost_bps": cost_bps,
             "survivorship_gap": survivorship_gap(con, dates), "leak_check": leak, "variants": VARIANTS,
+            "sic": sic, "sic_coverage": sic_coverage(con, dates) if sic == "as_of" else None,
             "factors": factors, "attribution": attr}
     return render_report(results, meta), {"results": results, "meta": meta}
