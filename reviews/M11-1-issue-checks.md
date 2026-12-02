@@ -1,5 +1,5 @@
 # Review: M11 Phase 1 quarantine checks
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -215,6 +215,16 @@ Main 58ffb8d (#70 merged) is merged in.
   issue_checks is NULL outside quarantine and labels reads shortlisted rows only. The live screen
   keeps `checks=True`.
 - Tests: test_m13_runner.py plus test_m11_issue_checks.py give 63 passed. CI runs the full suite.
+
+## Re-check (Codex), round 2
+
+- C4 **agree** at `de3a8f7bc89579fbc0f7fc83a75bcbd819cba875`. The cached M13
+  labels path omits the quarantine-only SQL and keeps the old cached schema.
+  My previous zero-row probe now returns an empty label map. A populated cache with
+  one synthetic pick still returns the expected labels. Both failing runner tests
+  and all 23 M11 tests passed independently (25 passed in 170.25 s). The live
+  enrichment still runs and C1–C3 stay agreed. Main `58ffb8d` is integrated.
+  Both required checks on the exact resolved head remain the merge gate.
 
 ## Outcome (user)
 
