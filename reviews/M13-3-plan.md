@@ -1,5 +1,5 @@
 # Review: M13 item 3 plan (issuer lineage and SIC as of the date)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -98,7 +98,31 @@ an automatic parser.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Rulings taken: unknown SIC excluded from picks and benchmark with the monthly cohort counts
+(Part A item 5); the curated seed with cover evidence (Part B items 1-2).
+
+### C1: fixed
+- Test: planned, Tests > Lineage: July 1 effective / July 8 filed gives nothing on July 7 and
+  both actions on July 8; filed before effective applies from effective; TTM support once active.
+- Change: `active_from` = max(effective, succession_filed, cover_filed); joining and dropping the
+  predecessor both start there (Part B item 4). The pre-succession hole is a reported coverage
+  limit (item 6); no retrospective identity view.
+
+### C2: fixed
+- Test: planned: 10 first print and 99 later restatement give 10 / 99 under the two policies.
+- Change: deduplicate only a shared fact (same accn, taxonomy, tag, unit, period_start and
+  period_end; the successor's copy kept). Otherwise the usual policy chooses (Part B item 5).
+
+### C3: fixed
+- Test: planned: a new, corrected or removed edge moves the fingerprint from its active_from only.
+- Change: `issuer_lineage` is a dated backtest input keyed on active_from (Part B item 7).
+
+### C4: fixed
+- Test: planned: an edge without cover evidence or a class pair, or with only matching tickers,
+  is not applied.
+- Change: the columns record the succession filing and quote, the successor cover accession and
+  date, and the class pair. XOM and Alphabet name their cover evidence and classes (Part B items
+  1-2).
 
 ## Re-check (Codex)
 
