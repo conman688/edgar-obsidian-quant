@@ -298,9 +298,9 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
            -- window or without a 10-K in it, so a gap never reads as "no doubt".
            CASE WHEN gcv.gc_label IS NOT NULL AND gcv.gc_label <> 'unreadable' THEN gcv.gc_label = 'gc' END AS going_concern,
            gcv.gc_label, gcv.gc_10k_filed, gcv.gc_10k_accn, gcv.gc_sentence, gck.fsn_through,
-           -- S-3 / 424B filings (M13 item 2); counts NULL without a dated snapshot of them.
-           CASE WHEN covoff.has_offering THEN coalesce(off.shelf_n, 0) END AS shelf_90d,
-           CASE WHEN covoff.has_offering THEN coalesce(off.prospectus_n, 0) END AS prospectus_90d,
+           -- S-3 / 424B filings (M13 item 2); counts NULL unless a dated snapshot read this company (C1).
+           CASE WHEN covoff.cik IS NOT NULL THEN coalesce(off.shelf_n, 0) END AS shelf_90d,
+           CASE WHEN covoff.cik IS NOT NULL THEN coalesce(off.prospectus_n, 0) END AS prospectus_90d,
            off.offering_last_filed, off.offering_last_form, covoff.offering_known_through
     FROM x r LEFT JOIN fl ON fl.issuer_cik = r.cik
     LEFT JOIN ev ON ev.cik = r.cik
@@ -309,7 +309,7 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
     LEFT JOIN f144 ON f144.cik = r.cik CROSS JOIN cov144
     LEFT JOIN nt ON nt.cik = r.cik CROSS JOIN covnt
     LEFT JOIN gcv ON gcv.cik = r.cik CROSS JOIN gck
-    LEFT JOIN off ON off.cik = r.cik CROSS JOIN covoff
+    LEFT JOIN off ON off.cik = r.cik LEFT JOIN covoff ON covoff.cik = r.cik
     ORDER BY r.as_of, CASE r.status WHEN 'shortlist' THEN 0 WHEN 'quarantine' THEN 1 ELSE 2 END,
              r.ev_ebit NULLS LAST, r.cik
     """

@@ -683,6 +683,13 @@ CREATE TABLE IF NOT EXISTS filings_offering (
     primary_doc  VARCHAR,
     PRIMARY KEY (accn, cik)
 );
+-- The issuers whose company file, with every page it declares, the offering stage read in each
+-- snapshot: only these have counts through that snapshot's date (review C1).
+CREATE TABLE IF NOT EXISTS filings_offering_read (
+    sha256  VARCHAR NOT NULL,
+    cik     INTEGER NOT NULL,
+    PRIMARY KEY (sha256, cik)
+);
 """),
 
 ]

@@ -150,3 +150,44 @@ def test_company_note_shows_offering_activity(con, tmp_path):
     assert front["prospectus_90d"] == 1 and front["shelf_90d"] == 0
     assert "424B5" in body and "2024-08-20" in body
     assert sum(sync_vault(con, vault, AS_OF).written.values()) == 0
+
+
+# --- review C1-C2 (Codex, ece31a7) ----------------------------------------------------
+
+def test_a_dated_snapshot_without_the_issuer_leaves_its_counts_unknown(con, tmp_path):
+    """C1: the archive holds the dating companies only, not ACME, so nothing about ACME was read."""
+    path = make_zip(tmp_path / "s.zip", dating("2024-09-30"))
+    load_nt_zip(con, path, SHA, published_on("2024-09-30"))
+    load_offering_zip(con, path, SHA)
+    r = row(con)
+    assert (r["shelf_90d"], r["prospectus_90d"], r["offering_known_through"]) == (None, None, None)
+
+
+def test_an_issuer_read_with_no_offering_filings_counts_zero(con, tmp_path):
+    load(con, tmp_path, recent=[f("x1", "8-K", "2024-08-21")])
+    r = row(con)
+    assert (r["shelf_90d"], r["prospectus_90d"], r["offering_known_through"]) == (0, 0, AS_OF)
+
+
+def test_an_issuer_absent_from_a_later_snapshot_keeps_its_earlier_date(con, tmp_path):
+    """Read through 2024-08-14 in one archive, missing from a later one: counts run to 08-14 only."""
+    load(con, tmp_path, recent=[f("p5", "424B5", "2024-08-01")], through="2024-08-15")
+    later = make_zip(tmp_path / "later.zip", dating("2024-09-30"))
+    load_nt_zip(con, later, "b" * 64, published_on("2024-09-30"))
+    load_offering_zip(con, later, "b" * 64)
+    r = row(con)
+    assert r["prospectus_90d"] == 1 and r["offering_known_through"] == date(2024, 8, 14)
+
+
+def test_note_frontmatter_dates_the_counts(con, tmp_path):
+    """C2: the counts carry the day they are complete through, NULL when unknown."""
+    from src.obsidian.sync import sync_vault
+    from src.obsidian.writer import split_note
+    add_buy(con, CIK, "f4-acme")
+    vault = tmp_path / "v"
+    sync_vault(con, vault, AS_OF)
+    assert dict(split_note((vault / "Companies" / "ACME.md").read_text())[0])["offering_known_through"] is None
+    load(con, tmp_path, recent=[f("p5", "424B5", "2024-08-01")], through="2024-08-15")
+    sync_vault(con, vault, AS_OF)
+    front = dict(split_note((vault / "Companies" / "ACME.md").read_text())[0])
+    assert front["prospectus_90d"] == 1 and str(front["offering_known_through"]) == "2024-08-14"

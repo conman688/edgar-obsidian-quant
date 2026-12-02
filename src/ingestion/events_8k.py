@@ -142,7 +142,8 @@ def load_nt_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str,
 
 def load_offering_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str) -> int:
     """Insert the snapshot's S-3 and 424B filings not stored yet (M13 item 2). The snapshot's
-    date comes from its NT stage (filings_nt_snapshots, same sha256); this stage only loads rows."""
+    date comes from its NT stage (filings_nt_snapshots, same sha256). Each issuer read is recorded
+    (filings_offering_read): only those have counts through the snapshot's date (review C1)."""
     return _load_zip(con, path, sha256, OFFERING_STAGE, "filings_offering", OFFERING_FORMS)
 
 
@@ -179,6 +180,7 @@ def _load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, stage: st
         date_only = True
     inserted = 0
     newest = Counter()                  # NT only: each company file's newest filing day
+    read: list[int] = []                # offering only: issuers read in full (review C1)
     batch: list[tuple] = []
 
     def flush() -> None:
@@ -217,9 +219,12 @@ def _load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, stage: st
                     if f.get("name") not in names:
                         raise IncompleteSnapshot(f"{name} declares {f.get('name')}, which is not in {path.name}")
                     batch.extend(rows_from(cik, json.loads(z.read(f["name"])), keep))
+                read.append(cik)
                 if len(batch) >= BATCH:
                     flush()
         flush()
+        if table == "filings_offering" and read:
+            con.executemany("INSERT OR IGNORE INTO filings_offering_read VALUES (?, ?)", [(sha256, c) for c in read])
         horizon = _horizon(newest) if table == "filings_nt" else None
         if horizon and published:
             day = min(horizon, published.astimezone(EASTERN).date())

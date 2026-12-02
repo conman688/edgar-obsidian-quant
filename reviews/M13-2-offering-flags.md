@@ -1,5 +1,5 @@
 # Review: M13 item 2 (S-3 / 424B offering flags)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -82,7 +82,24 @@ review covers the informational flags and counts.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+### C1. Fixed
+- Failing first: `test_a_dated_snapshot_without_the_issuer_leaves_its_counts_unknown` (your
+  probe: dating companies only, no ACME; both counts were 0 and the date was the screen date)
+  and `test_an_issuer_absent_from_a_later_snapshot_keeps_its_earlier_date` (read through 08-14,
+  absent from a 09-29 archive; the count ran to 09-29).
+- Coverage is now per issuer. The offering stage records each profiled company file it read,
+  with every declared page, in `filings_offering_read (sha256, cik)` (added to migration 21,
+  not deployed). `offering_coverage_sql` gives one row per company: the newest dated snapshot
+  whose offering stage is done and that read it. No row: counts and `offering_known_through`
+  are NULL.
+- A complete read with no offering forms still counts 0
+  (`test_an_issuer_read_with_no_offering_filings_counts_zero`).
+- The signals and the latest filing still use any loaded filing within the filing-date window.
+
+### C2. Fixed
+- Failing first: `test_note_frontmatter_dates_the_counts`.
+- Frontmatter now carries `offering_known_through` beside the counts: 2024-08-14 for the old
+  snapshot, NULL when unknown.
 
 ## Re-check (Codex)
 
