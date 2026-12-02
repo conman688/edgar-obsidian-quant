@@ -34,6 +34,7 @@ from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, LATE_FILING_DAYS, 
                              institutional_sql, last_results_8k_sql, late_filings_coverage_sql,
                              late_filings_sql, share_trend_sql, short_interest_sql, stakes_coverage_sql,
                              stakes_sql, valuation_sql)
+from src.issue_checks import issue_checks_sql
 
 
 @dataclass(frozen=True)
@@ -190,10 +191,11 @@ INST_ADR_RE = r"\bADRS?\b|\bADS\b|SPON|DEPOSITAR"
 INST_CLASS_RE = r"\bCL(ASS)?\.?\s*[A-Z]\b"
 
 
-def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
+def informational_sql(ranked: str, insider_window_days: int = 90, checks: bool = True) -> str:
     """Ranked rows (one as_of) plus M12 information: insider selling and `signals`. Joined
     after ranking, so status, rank and order are exactly `ranked`'s. Binds $as_of.
-    8-K signals (M12-A2) follow EVENT_ITEMS order."""
+    8-K signals (M12-A2) follow EVENT_ITEMS order. `checks`: M11's issue_checks, which read the
+    rows' `sources`; off for backtest snapshots, which drop them (backtest.SNAPSHOT_DROP)."""
     eight_k = ",\n                        ".join(
         f"CASE WHEN list_contains(ev.items_8k, '{k}') THEN '{name}' END" for k, (name, _, _) in EVENT_ITEMS.items())
     return f"""
@@ -212,6 +214,8 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
     covnt AS ({late_filings_coverage_sql()}),
     gcv AS ({going_concern_sql()}),
     gck AS ({going_concern_coverage_sql()}),
+    -- M11 Phase 1: a reason per issue of each quarantined row, after ranking (informational).
+    chk AS ({issue_checks_sql('r') if checks else "SELECT NULL::INTEGER AS cik, NULL AS issue_checks WHERE FALSE"}),
     x0 AS (
         SELECT r.*,
                -- FINRA counts shares at settlement: put them on the price date's split basis.
@@ -290,7 +294,8 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
            -- Going-concern doubt in the latest 10-K (M12 item 10): NULL without full coverage of the
            -- window or without a 10-K in it, so a gap never reads as "no doubt".
            CASE WHEN gcv.gc_label IS NOT NULL AND gcv.gc_label <> 'unreadable' THEN gcv.gc_label = 'gc' END AS going_concern,
-           gcv.gc_label, gcv.gc_10k_filed, gcv.gc_10k_accn, gcv.gc_sentence, gck.fsn_through
+           gcv.gc_label, gcv.gc_10k_filed, gcv.gc_10k_accn, gcv.gc_sentence, gck.fsn_through,
+           chk.issue_checks
     FROM x r LEFT JOIN fl ON fl.issuer_cik = r.cik
     LEFT JOIN ev ON ev.cik = r.cik
     LEFT JOIN res ON res.cik = r.cik
@@ -298,6 +303,7 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
     LEFT JOIN f144 ON f144.cik = r.cik CROSS JOIN cov144
     LEFT JOIN nt ON nt.cik = r.cik CROSS JOIN covnt
     LEFT JOIN gcv ON gcv.cik = r.cik CROSS JOIN gck
+    LEFT JOIN chk ON chk.cik = r.cik
     ORDER BY r.as_of, CASE r.status WHEN 'shortlist' THEN 0 WHEN 'quarantine' THEN 1 ELSE 2 END,
              r.ev_ebit NULLS LAST, r.cik
     """
