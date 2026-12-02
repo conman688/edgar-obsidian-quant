@@ -17,22 +17,28 @@ import duckdb
 Policy = Literal["as_first_reported", "as_last_known", "leaky_period_end"]
 
 
+def admissible_sql(policy: Policy, a: str = "f") -> str:
+    """The facts the resolver may read on $as_of under the policy (alias `a`). Binds $as_of. Ends in
+    a line comment: follow it with a newline."""
+    known = f"{a}.period_end <= $as_of" if policy == "leaky_period_end" else f"{a}.filed <= $as_of"
+    return f"""{known}
+      -- No period ends after the filing that reports it. Typos (2034 cover dates) would
+      -- otherwise win every "latest period" pick for years; a week covers cover pages
+      -- dated a day or two after filing.
+      AND {a}.period_end <= {a}.filed + INTERVAL 7 DAY
+      AND {a}.period_end <= $as_of               -- nor after the screen date (negative ages)"""
+
+
 def _resolve_sql(policy: Policy, concept_filter: str, facts: str = "xbrl_facts") -> str:
     first = policy != "as_last_known"
     order = "f.filed ASC" if first else "f.filed DESC"
-    known = "f.period_end <= $as_of" if policy == "leaky_period_end" else "f.filed <= $as_of"
     return f"""
     SELECT f.cik, f.period_start, f.period_end, f.period_days, f.period_kind, f.fy, f.fp,
            f.value, f.taxonomy, f.tag, f.unit, f.accn, f.filed, m.priority, f.form, m.concept
     FROM {facts} f
     JOIN concept_map m
       ON {concept_filter} AND m.taxonomy = f.taxonomy AND m.tag = f.tag AND m.unit = f.unit
-    WHERE {known}
-      -- No period ends after the filing that reports it. Typos (2034 cover dates) would
-      -- otherwise win every "latest period" pick for years; a week covers cover pages
-      -- dated a day or two after filing.
-      AND f.period_end <= f.filed + INTERVAL 7 DAY
-      AND f.period_end <= $as_of               -- nor after the screen date (negative ages)
+    WHERE {admissible_sql(policy)}
     QUALIFY row_number() OVER (
         PARTITION BY m.concept, f.cik, f.period_kind, f.period_start, f.period_end
         -- The policy picks the filing; the tag ladder only breaks ties within it. Priority

@@ -177,3 +177,44 @@ def test_an_edge_moves_the_fingerprint_from_its_active_date_only(con):
     con.execute("DELETE FROM issuer_lineage_classes"); con.execute("DELETE FROM issuer_lineage")
     removed = backtest._input_hashes(con, "as_first_reported", lineage=True)
     assert [removed(d) for d in days] == [before[d] for d in days]
+
+
+# --- review C1-C3 (Codex, d01561d) ----------------------------------------------------
+
+@pytest.mark.parametrize("policy", ["as_first_reported", "as_last_known"])
+def test_a_future_successor_copy_does_not_hide_a_known_predecessor_fact(con, policy):
+    """C1: one accession, one key; the predecessor's copy filed 08-01, the successor's 09-04."""
+    pred = {EBIT: [fact("2023-01-01", "2023-12-31", 10, "2024-08-01", "joint")]}
+    succ = {EBIT: [fact("2023-01-01", "2023-12-31", 99, "2024-09-04", "joint")]}
+    setup(con, pred_tags=pred, succ_tags=succ)
+    edge(con)
+    assert rows(con, date(2024, 9, 3), policy)["SUCC"]["ebit_ttm"] == 10
+    assert rows(con, date(2024, 9, 4), policy)["SUCC"]["ebit_ttm"] == 99
+
+
+def test_the_class_is_matched_to_the_quote_priced_on_the_date(con):
+    """C2: today's ticker is SUCC, but every quote through the date is SUCC-WARRANT."""
+    setup(con)
+    edge(con)
+    con.execute(f"UPDATE prices SET ticker = 'SUCC-WARRANT' WHERE cik = {SUCC}")
+    r = rows(con, date(2024, 9, 3))
+    assert r["SUCC"]["ebit_ttm"] is None and "PRED" in r
+
+
+def test_an_edge_waits_for_a_quote_of_the_covered_class(con):
+    setup(con)
+    edge(con)
+    con.execute(f"DELETE FROM prices WHERE cik = {SUCC}")
+    assert "PRED" in rows(con, date(2024, 9, 3))
+
+
+def test_sic_coverage_uses_the_lineage_cohort(con):
+    """C3: both priced, only SUCC classified; the lineage panel holds SUCC alone."""
+    setup(con)
+    edge(con)
+    con.execute("INSERT INTO filing_sic VALUES ('s-10k', ?, 3571, '10-K', DATE '2024-03-01', 'sha', "
+                "TIMESTAMP '2024-04-01 12:00:00', 'f.zip', DATE '2024-04-01')", [SUCC])
+    d = date(2024, 9, 3)
+    [c] = backtest.sic_coverage(con, [d], lineage=True)
+    assert (c["priced"], c["known_nonfinancial"], c["unknown"], c["known_excluded"]) == (1, 1, 0, 0)
+    assert backtest.sic_coverage(con, [d])[0]["unknown"] == 1          # without lineage: PRED counts

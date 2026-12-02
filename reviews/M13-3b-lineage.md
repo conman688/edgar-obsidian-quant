@@ -1,5 +1,5 @@
 # Review: M13 item 3, part B (issuer lineage)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -105,7 +105,27 @@ in-memory probes. No data load, replay, or live DB was used.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+### C1. Fixed
+- Failing first: `test_a_future_successor_copy_does_not_hide_a_known_predecessor_fact`, under both
+  policies (your probe: 10 filed 08-01 for PRED, 99 filed 09-04 for SUCC, one accession). It
+  gave NULL on 09-03; now 10 on 09-03 and 99 on 09-04.
+- The anti-join only counts a successor copy the resolver may read on as_of under the policy.
+  `pit.admissible_sql(policy, alias)` is the resolver's own predicate (known, the 7-day period
+  guard, period_end <= as_of). `_resolve_sql` uses it, and its SQL text is byte-identical to
+  before for all three policies, so cached fingerprints do not move.
+
+### C2. Fixed
+- Failing first: `test_the_class_is_matched_to_the_quote_priced_on_the_date` (SUCC today, every
+  quote through the date SUCC-WARRANT) and `test_an_edge_waits_for_a_quote_of_the_covered_class`.
+- `active_edges_sql` matches the class symbol to the ticker on the successor's latest `prices`
+  row by as_of, the quote the panel values it by, not `price_status.ticker`. No quote yet: the
+  edge is not in force, and the predecessor stays.
+
+### C3. Fixed
+- Failing first: `test_sic_coverage_uses_the_lineage_cohort` (it reported 1 of 2 unknown).
+- `sic_coverage(con, dates, lineage)` drops the predecessors of edges in force, as metrics_sql
+  does; `run` passes its lineage flag. The probe now gives 1 priced, 1 known non-financial,
+  0 unknown, 0 excluded. Without lineage it is unchanged.
 
 ## Re-check (Codex)
 

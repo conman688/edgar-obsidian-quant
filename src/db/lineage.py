@@ -96,24 +96,29 @@ ACTIVE_FROM_SQL = "greatest(l.effective, l.succession_filed, l.cover_filed)"
 
 def active_edges_sql() -> str:
     """Edges in force on $as_of: active, 1:1, full evidence, and a class pair whose symbol is the
-    successor's priced ticker. One row per (predecessor, successor)."""
+    ticker of the successor's latest quote by $as_of, the quote the panel prices it by (review C2).
+    No quote yet: not in force. One row per (predecessor, successor)."""
     return f"""
     SELECT l.predecessor_cik, l.successor_cik FROM issuer_lineage l
     WHERE {ACTIVE_FROM_SQL} <= $as_of AND l.share_ratio = 1
       AND l.effective IS NOT NULL AND l.succession_filed IS NOT NULL AND l.cover_filed IS NOT NULL
       AND l.succession_accn IS NOT NULL AND l.succession_quote IS NOT NULL
       AND l.cover_accn IS NOT NULL AND l.cover_quote IS NOT NULL
-      AND EXISTS (SELECT 1 FROM issuer_lineage_classes c JOIN price_status ps ON ps.cik = l.successor_cik
+      AND EXISTS (SELECT 1 FROM issuer_lineage_classes c
+                  JOIN (SELECT ticker FROM prices WHERE cik = l.successor_cik AND price_date <= $as_of
+                        ORDER BY price_date DESC LIMIT 1) q ON upper(c.symbol) = upper(q.ticker)
                   WHERE c.predecessor_cik = l.predecessor_cik AND c.successor_cik = l.successor_cik
-                    AND c.predecessor_class IS NOT NULL AND c.successor_class IS NOT NULL
-                    AND upper(c.symbol) = upper(ps.ticker))
+                    AND c.predecessor_class IS NOT NULL AND c.successor_class IS NOT NULL)
     """
 
 
-def lineage_facts_sql() -> str:
+def lineage_facts_sql(policy: str = "as_first_reported") -> str:
     """xbrl_facts plus each active edge's predecessor facts under the successor's CIK, with their own
     accession and filing date. A fact the successor also reports (same accession, taxonomy, tag, unit,
-    period start and end) is kept once, as the successor's (C2). Binds $as_of."""
+    period start and end) is kept once, as the successor's (C2), but only when the successor's copy
+    is one the resolver may read on $as_of under the policy: a copy filed later never hides a
+    known one (review C1). Binds $as_of."""
+    from src.db.pit import admissible_sql
     return f"""(
     WITH e AS ({active_edges_sql()})
     SELECT * FROM xbrl_facts
@@ -123,5 +128,7 @@ def lineage_facts_sql() -> str:
     WHERE NOT EXISTS (SELECT 1 FROM xbrl_facts s
                       WHERE s.cik = e.successor_cik AND s.accn = f.accn AND s.taxonomy = f.taxonomy
                         AND s.tag = f.tag AND s.unit = f.unit AND s.period_start = f.period_start
-                        AND s.period_end = f.period_end)
+                        AND s.period_end = f.period_end
+                        AND {admissible_sql(policy, "s")}
+                      )
     )"""

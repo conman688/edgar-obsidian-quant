@@ -39,7 +39,7 @@ from src.obsidian.writer import atomic_write, upsert_note
 from src.ingestion.factors import Snapshot
 from src.screen import FINANCIAL_SIC, SHELL_SIC, Filters, SicMode, metrics_sql, rank_sql
 from src.db.queries import sic_as_of_sql
-from src.db.lineage import ACTIVE_FROM_SQL
+from src.db.lineage import ACTIVE_FROM_SQL, active_edges_sql
 
 HORIZONS = (1, 3, 6, 12)
 EXIT_GAP_DAYS = 10          # last close this far before the exit date: stopped trading
@@ -393,18 +393,20 @@ def survivorship_gap(con: duckdb.DuckDBPyConnection, dates: list[date]) -> float
     return row[0][0]
 
 
-def sic_coverage(con: duckdb.DuckDBPyConnection, dates: list[date]) -> list[dict]:
+def sic_coverage(con: duckdb.DuckDBPyConnection, dates: list[date], lineage: bool = False) -> list[dict]:
     """Per date, the investable priced cohort before the SIC filter, split by the SIC known then
     (M13 item 3): unknown, known non-financial, known financial or shell. The cohort is the panel's
     (review C1): each company's latest close by the date, as metrics_sql's px, in companies and
-    price_status, with the close at least MIN_PRICE."""
+    price_status, with the close at least MIN_PRICE. With lineage, without the predecessors of
+    edges in force, as metrics_sql drops them (3b review C3)."""
+    drop = f"\n                  AND px.cik NOT IN (SELECT predecessor_cik FROM ({active_edges_sql()}))" if lineage else ""
     out = []
     for d in dates:
         priced, unknown, nonfin, excluded = con.execute(f"""
             WITH px AS (SELECT cik, close_raw FROM prices WHERE price_date <= $as_of
                         QUALIFY row_number() OVER (PARTITION BY cik ORDER BY price_date DESC) = 1),
             p AS (SELECT px.cik FROM px JOIN companies USING (cik) JOIN price_status USING (cik)
-                  WHERE px.close_raw >= {MIN_PRICE}),
+                  WHERE px.close_raw >= {MIN_PRICE}{drop}),
             s AS ({sic_as_of_sql()})
             SELECT count(*), count(*) FILTER (WHERE s.sic IS NULL),
                    count(*) FILTER (WHERE s.sic IS NOT NULL AND NOT s.sic BETWEEN {FINANCIAL_SIC[0]} AND {FINANCIAL_SIC[1]}
@@ -536,6 +538,6 @@ def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir: Path,
              for name, by in results.items()} if factors else None)
     meta = {"run_date": date.today(), "start": dates[0], "end": dates[-1], "cost_bps": cost_bps,
             "survivorship_gap": survivorship_gap(con, dates), "leak_check": leak, "variants": VARIANTS,
-            "sic": sic, "sic_coverage": sic_coverage(con, dates) if sic == "as_of" else None, "lineage": lineage,
+            "sic": sic, "sic_coverage": sic_coverage(con, dates, lineage) if sic == "as_of" else None, "lineage": lineage,
             "factors": factors, "attribution": attr}
     return render_report(results, meta), {"results": results, "meta": meta}

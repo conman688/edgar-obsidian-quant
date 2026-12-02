@@ -71,7 +71,7 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known",
     sic="as_of" (backtest, M13 item 3) reads the FSN assignment as of $as_of; unknown is excluded.
     lineage=True (backtest, M13 item 3) reads facts through issuer lineage edges in force on $as_of
     and drops their predecessors (src/db/lineage.py)."""
-    facts = lineage_facts_sql() if lineage else "xbrl_facts"
+    facts = lineage_facts_sql(policy) if lineage else "xbrl_facts"
     drop = (f"\n      AND v.cik NOT IN (SELECT predecessor_cik FROM ({active_edges_sql()}))" if lineage else "")
     if sic == "as_of":
         sic_join = f"\n    LEFT JOIN ({sic_as_of_sql()}) sa ON sa.cik = v.cik"
