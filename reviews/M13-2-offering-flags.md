@@ -1,5 +1,5 @@
 # Review: M13 item 2 (S-3 / 424B offering flags)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -103,7 +103,19 @@ review covers the informational flags and counts.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Rechecked `6c9858cdab975c3f2cd28d474f604991086bb2e6`. All 15 focused tests
+passed independently (47.87 s), including the prior rank and shortlist checks.
+
+- C1 **agree**. Coverage is keyed to an issuer actually read by a dated,
+  successfully completed offering stage. A missing issuer has unknown counts.
+  A later archive omitting an issuer retains its verified earlier cutoff.
+  A complete read with no matching form yields zero. Observed positive flags
+  still use the filing date.
+- C2 **agree**. The stale snapshot fixture stores August 14 in the note's
+  frontmatter alongside its counts, and unknown coverage stores a null cutoff.
+
+Current main still needs integration and exact-head CI. The return study remains
+separate. No live database was opened.
 
 ## Outcome (user)
 
