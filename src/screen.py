@@ -26,6 +26,8 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from typing import Literal
+
 from src.db.pit import Policy
 from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, LATE_FILING_DAYS, STALE_DAYS, UNTRUSTED_SHARE_ISSUES,
                              index_known_sql,
@@ -33,7 +35,7 @@ from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, LATE_FILING_DAYS, 
                              going_concern_coverage_sql, going_concern_sql, insider_flow_sql,
                              institutional_sql, last_results_8k_sql, late_filings_coverage_sql,
                              late_filings_sql, share_trend_sql, short_interest_sql, stakes_coverage_sql,
-                             stakes_sql, valuation_sql)
+                             sic_as_of_sql, stakes_sql, valuation_sql)
 from src.issue_checks import issue_checks_sql
 
 
@@ -55,8 +57,24 @@ class Filters:
 INVESTMENT_COMPANY_TAGS = ("InvestmentCompanyTotalReturn", "NetAssetValuePerShare")
 
 
-def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known") -> str:
-    """One row of screen inputs per priced, non-financial company as of $as_of. No filters."""
+# The SIC ranges reference.py marks financial and shell by.
+FINANCIAL_SIC = (6000, 6799)
+SHELL_SIC = 6770
+SicMode = Literal["today", "as_of"]
+
+
+def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known", sic: SicMode = "today") -> str:
+    """One row of screen inputs per priced, non-financial company as of $as_of. No filters.
+
+    sic="today" reads companies.sic (the live screen: today's assignment is point-in-time today).
+    sic="as_of" (backtest, M13 item 3) reads the FSN assignment as of $as_of; unknown is excluded."""
+    if sic == "as_of":
+        sic_join = f"\n    LEFT JOIN ({sic_as_of_sql()}) sa ON sa.cik = v.cik"
+        keep = (f"sa.sic IS NOT NULL AND NOT sa.sic BETWEEN {FINANCIAL_SIC[0]} AND {FINANCIAL_SIC[1]} "
+                f"AND sa.sic <> {SHELL_SIC}")
+        no_sic = "FALSE"                    # unknown is already excluded; fix 6 never applies
+    else:
+        sic_join, keep, no_sic = "", "NOT c.is_financial AND NOT c.is_shell", "c.sic IS NULL"
     return f"""
     WITH v AS ({valuation_sql(policy)}),
     st AS ({share_trend_sql(policy)}),
@@ -77,12 +95,12 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known")
     JOIN companies c USING (cik)
     JOIN price_status ps USING (cik)
     LEFT JOIN st USING (cik)
-    LEFT JOIN b ON b.issuer_cik = v.cik
-    WHERE NOT c.is_financial AND NOT c.is_shell
+    LEFT JOIN b ON b.issuer_cik = v.cik{sic_join}
+    WHERE {keep}
       -- Investment companies with no SIC code (BDCs: PSEC, ARCC, ...) are financials too: an issuer
       -- with no SIC that has reported ASC 946 financial highlights or NAV per share by as_of
       -- (shortlist fix 6). An issuer with a SIC code is judged by it.
-      AND NOT (c.sic IS NULL AND v.cik IN (SELECT cik FROM xbrl_facts
+      AND NOT ({no_sic} AND v.cik IN (SELECT cik FROM xbrl_facts
                                            WHERE taxonomy = 'us-gaap' AND tag IN {INVESTMENT_COMPANY_TAGS}
                                              AND filed <= $as_of
                                              -- the project's PIT guards (db/pit.py), as for any fact
