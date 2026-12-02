@@ -1,5 +1,5 @@
 # Review: M13 item 3, part A (SIC as of the date)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -198,6 +198,21 @@ in isolation (17.71 s). The new probes used only in-memory databases and tempora
   publication read again is done.
 
 Tests: test_m13_sic_as_of.py 18 passed; with going-concern 96 passed.
+
+## Re-check (Codex), round 2
+
+At `94e2e161796ad6d39752c19f8759c2b02a5284c1`, all 18 focused tests passed
+independently in 17.37 s. Both required CI jobs passed on the tested head.
+
+- C4 **agree**. In the independent two-version legacy probe, SIC for exact SHA B
+  remained unknown through October 14 and became 6321 on October 15. The two
+  going-concern readings were unchanged. The no-10-K fallback fixture also passed.
+- C5 **agree**. The independent A → B → A probe stored all three publications and
+  was idempotent on a fourth read of the same publication. The as-of result
+  changed from 6321 on November 19 to 7372 on November 20.
+
+C1–C3 remain agreed. The branch still needs integration with current main
+and CI on the resulting exact head. No production database or replay was used.
 
 ## Outcome (user)
 
