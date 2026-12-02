@@ -1,5 +1,5 @@
 # Review: M13 item 3 plan (issuer lineage and SIC as of the date)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -126,7 +126,23 @@ Rulings taken: unknown SIC excluded from picks and benchmark with the monthly co
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Rechecked `095f1798b4a9224c3c4f3402559d43db661f4368`. This approval covers the
+plan. Its acceptance tests and replay remain future deliverables.
+
+- C1 **agree**. Joining and removing the predecessor use the same activation date,
+  the latest of the effective date and both filing dates. I checked late succession
+  filing, early succession filing and late cover evidence independently.
+- C2 **agree**. Only identical shared fact keys are deduplicated. Across distinct
+  filings the original policy remains in force. The planned 10/99 fixture covers
+  the original and latest results after activation.
+- C3 **agree**. The lineage edge is a dated fingerprint input. The plan requires
+  checking additions, corrections and removals with unchanged SQL.
+- C4 **agree**. A reviewed edge requires both filings and the class pair. In the
+  implementation review I will check that the priced class selects the matching
+  edge and that the two Alphabet classes cannot multiply a CIK's observations.
+
+The historical SIC cohort reports unknown coverage separately from missing prices.
+The plan keeps the live screen and all separate operational approvals in place.
 
 ## Outcome (user)
 
