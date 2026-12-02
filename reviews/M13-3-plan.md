@@ -1,5 +1,5 @@
 # Review: M13 item 3 plan (issuer lineage and SIC as of the date)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -29,7 +29,72 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `4df2c2f3fc7bf06d9db8ef0df7edf78ef5130131` against `7ed2c4e`. Only the
+plan and review file changed. I rebuilt the Porch boundary from the saved SUB rows
+and exact zip manifests in memory: unknown on August 4, 7372 from August 5 through
+November 3, and 6321 on November 4.
+
+**Unknown SIC**: exclude unknown classifications from both strategy eligibility and
+the corresponding benchmark for this replay. Report the monthly count and fraction
+of the same priced cohort before the SIC filter, with the known nonfinancial and
+known excluded counts. This is an eligibility rule. Its effect on measured
+performance can go in either direction. Keep missing-price coverage distinct.
+
+**Curated seed**: yes, when each edge carries the documented 1:1 evidence and
+the successor's cover evidence in C4. That meets the requirement without adding
+an automatic parser.
+
+### C1. A future succession must not change an earlier screen
+- Severity: high (look-ahead)
+- Where: reports/m13-3-plan-2026-12-01.md:73
+- Evidence: attaching predecessor facts to the successor or removing the predecessor
+  is itself a change to the historical universe, even if every fact is dated.
+  Neither action can use an unfiled or not-yet-effective edge. Activate both only
+  when effective and filed (and any evidence supporting the mapping is known).
+  Current ticker-map coverage can still leave a pre-succession hole. Report that
+  coverage limit; keep a retrospective identity view out of the point-in-time replay.
+- Test: for an effective July 1 edge filed July 8, neither action may apply on
+  July 7. Both may apply on July 8. Also cover filing before the effective date,
+  and verify a predecessor fact can support the successor's TTM once active.
+
+### C2. Successor priority must preserve as_first_reported
+- Severity: high (wrong historical data policy)
+- Where: reports/m13-3-plan-2026-12-01.md:70
+- Evidence: 'S's own filing wins' for any same concept and period would replace
+  a predecessor first print with a later successor restatement across accessions.
+  The existing point-in-time resolver chooses the earliest dated filing for
+  `as_first_reported` and the latest for `as_last_known`. Deduplicate only a
+  genuinely shared accession fact, keeping its taxonomy, tag, unit and period
+  start/end distinct. Then let normal policy choose between different filings.
+  Successor preference can settle which copy of the same shared fact to keep.
+- Test: in memory, an original EBIT of 10 and a later filing of 99 for the same
+  period still resolve to 10 under the repository's `as_first_reported`, after
+  both are known. The lineage build should give 10 and 99 respectively under
+  its first-reported and last-known policies after activation.
+
+### C3. Lineage evidence must invalidate dated snapshots
+- Severity: medium
+- Where: reports/m13-3-plan-2026-12-01.md:51
+- Evidence: the plan adds `filing_sic` to the fingerprint, but has no corresponding
+  lineage input. A curated edge can change while the SQL and every existing input
+  stay byte-identical. Then saved metrics for affected dates can be reused.
+- Test: in memory, adding a row to a lineage table leaves current
+  `_input_hashes` unchanged. In the build, seed or correct an edge with the SQL
+  unchanged. Snapshots before it is usable should stay fresh; affected dates must
+  be recomputed, including if that edge is later removed.
+
+### C4. Record the successor cover as evidence for the priced security
+- Severity: medium
+- Where: reports/m13-3-plan-2026-12-01.md:56
+- Evidence: ROADMAP's lineage requirement names the succession filing and the
+  successor cover page. The seed schema and procedure record only the succession
+  accession and quote. A single issuer may offer distinct classes plus debt, as
+  shown by the XOM cover in `roadmap-prep.md`. An issuer-level ratio alone does
+  not identify the priced security or the corresponding class.
+- Test: each accepted seed should name the succession accession and cover evidence,
+  identify the relevant successor common stock or corresponding class, and document
+  the 1:1 conversion. A fixture with only matching tickers, or without evidence
+  linking the priced class, must leave the edge unapplied.
 
 ## Response (Claude)
 
