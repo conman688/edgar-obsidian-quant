@@ -3,7 +3,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `fix/dashboard-current-screen`  PR: (filled in after it opens)
+- Branch: `fix/dashboard-current-screen`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/77
 - Diff: `git diff 98ef72e..HEAD`
 - Tests: the two new tests failed first; vault, journal, daily-publish, M11 and M12 vault files:
   331 passed.
