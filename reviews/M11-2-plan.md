@@ -3,7 +3,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `docs/m11-phase2-plan`  PR: (filled in after it opens)
+- Branch: `docs/m11-phase2-plan`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/76
 - Diff: `git diff b44932a..HEAD` (docs only: `reports/m11-phase2-plan-2026-12-02.md` and this file)
 - Tests: none (a plan); the tests it lists come first in each build PR.
 
