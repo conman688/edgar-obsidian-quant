@@ -58,6 +58,14 @@ def sic(con, d, cik=PORCH):
     return rows[0][0] if rows else None
 
 
+def frozen(monkeypatch, when):
+    """The loader's clock (load time is the publication time when there is no Last-Modified)."""
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromisoformat(when).replace(tzinfo=timezone.utc)
+    monkeypatch.setattr(gc, "datetime", Clock)
+
 @pytest.fixture
 def con():
     return connect(":memory:")
@@ -203,11 +211,12 @@ def test_c1_the_report_gives_each_months_unknown_share(con, tmp_path):
     assert "2024-09-03: 1 of 4 unknown (25.0%)" in md
 
 
-def test_c2_adding_sic_to_bytes_without_last_modified_republishes_no_going_concern_reading(con, tmp_path):
+def test_c2_adding_sic_to_bytes_without_last_modified_republishes_no_going_concern_reading(con, tmp_path, monkeypatch):
     """Monthly A (no Last-Modified, loaded 2024-09-10) reads `none`; quarterly B (2024-10-15) reads
     `gc` for the same 10-K. Loading A's SIC readings later must not give A a new publication."""
     from tests.test_m12_going_concern import make_zip as gc_zip, tenk, GC_TEXT, NEUTRAL
     a = gc_zip(tmp_path / "a.zip", [tenk("k1", "2024-08-01", NEUTRAL)])
+    frozen(monkeypatch, "2024-09-10T18:00:00")                    # the load day and time agree
     gc.load_zip(con, a, "2024_08_notes", "sha-a", None, today=date(2024, 9, 10))
     b = gc_zip(tmp_path / "b.zip", [tenk("k1", "2024-08-01", GC_TEXT)])
     gc.load_zip(con, b, "2024q3_notes", "sha-b", lm("2024-10-15"))
@@ -229,3 +238,50 @@ def test_c3_an_out_of_range_sic_is_unknown(con, tmp_path):
     load(con, tmp_path, "2024_08_notes", [sub("a1", CIK, "10000", "2024-08-01")], "2024-08-07")
     assert con.sql("SELECT count(*) FROM filing_sic").fetchall()[0][0] == 0
     assert "ACME" not in universe(con, AS_OF, "as_of")
+
+
+# --- review round 2 (Codex) ---------------------------------------------------------------
+
+def test_c4_sic_for_newer_bytes_never_takes_older_bytes_date(con, tmp_path, monkeypatch):
+    """Same archive name: A loaded 09-10, B loaded 10-15, both without Last-Modified, both before SIC
+    readings existed. Adding B's SIC must date it 10-15, not the name's earliest 09-10."""
+    from tests.test_m12_going_concern import tenk, NEUTRAL
+    from tests.test_m12_going_concern import make_zip as gc_zip
+    a = gc_zip(tmp_path / "a.zip", [tenk("k1", "2024-08-01", NEUTRAL, cik=PORCH)])
+    b = gc_zip(tmp_path / "b.zip", [tenk("k1", "2024-08-01", NEUTRAL, cik=PORCH)])
+    frozen(monkeypatch, "2024-09-10T18:00:00")
+    gc.load_zip(con, a, "2024_08_notes", "sha-a", None, today=date(2024, 9, 10))
+    frozen(monkeypatch, "2024-10-15T18:00:00")
+    gc.load_zip(con, b, "2024_08_notes", "sha-b", None, today=date(2024, 10, 15))
+    frozen(monkeypatch, "2024-12-01T18:00:00")
+    con.execute("DELETE FROM filing_sic"); con.execute("DELETE FROM fsn_sic_files")     # as on upgrade
+    gc.load_zip(con, b, "2024_08_notes", "sha-b", None, today=date(2024, 12, 1))
+    assert sic(con, date(2024, 10, 14)) is None
+    assert sic(con, date(2024, 10, 15)) == 3571
+
+
+def test_c4_bytes_without_a_10k_take_their_own_load_time(con, tmp_path, monkeypatch):
+    path = make_zip(tmp_path / "q.zip", [sub("q1", PORCH, "7372", "2024-08-01", form="10-Q")])
+    frozen(monkeypatch, "2024-10-15T18:00:00")
+    gc.load_zip(con, path, "2024_08_notes", "sha-q", None, today=date(2024, 10, 15))
+    # The ledger's load time is DuckDB's own clock (local time): set it to that load, 18:00 UTC.
+    con.execute("""UPDATE fsn_files SET loaded_at = CAST(timezone(current_setting('TimeZone'),
+                   TIMESTAMPTZ '2024-10-15 18:00:00+00') AS TIMESTAMP) WHERE sha256 = 'sha-q'""")
+    frozen(monkeypatch, "2024-12-01T18:00:00")
+    con.execute("DELETE FROM filing_sic"); con.execute("DELETE FROM fsn_sic_files")
+    gc.load_zip(con, path, "2024_08_notes", "sha-q", None, today=date(2024, 12, 1))
+    assert sic(con, date(2024, 10, 14)) is None
+    assert sic(con, date(2024, 10, 15)) == 7372
+
+
+def test_c5_a_republication_of_earlier_bytes_becomes_current(con, tmp_path):
+    a = make_zip(tmp_path / "a.zip", [sub("p1", PORCH, "7372", "2026-07-29")])
+    b = make_zip(tmp_path / "b.zip", [sub("p1", PORCH, "6321", "2026-07-29")])
+    gc.load_zip(con, a, "2026_07_notes", "sha-a", lm("2026-09-10"))
+    gc.load_zip(con, b, "2026_07_notes", "sha-b", lm("2026-10-15"))
+    gc.load_zip(con, a, "2026_07_notes", "sha-a", lm("2026-11-20"))
+    assert con.sql("SELECT count(*) FROM filing_sic").fetchall()[0][0] == 3
+    assert sic(con, date(2026, 11, 19)) == 6321
+    assert sic(con, date(2026, 11, 20)) == 7372
+    assert gc.load_zip(con, a, "2026_07_notes", "sha-a", lm("2026-11-20")) == 0
+    assert con.sql("SELECT count(*) FROM filing_sic").fetchall()[0][0] == 3
