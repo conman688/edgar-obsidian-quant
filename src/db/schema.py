@@ -655,6 +655,19 @@ CREATE TABLE IF NOT EXISTS security_covers (
     PRIMARY KEY (cik, accn, symbol)
 );
 """),
+    (20, """
+-- 13D/G and Form 144 quarters indexed before the coverage fix carry the fetch time, which proves
+-- nothing about how far the bytes reached (Codex, #61 C1 follow-up). Lower each to a conservative
+-- bound from its own stored lines: the day after the newest, or the quarter's start when there is
+-- none, never later than the old stamp. Index rows and loaded filings are kept; the bounded ingest
+-- re-reads every quarter whose bound stops short of its end (form_index.indexed_quarters).
+UPDATE sched13_quarters q SET indexed_at = least(q.indexed_at, coalesce(
+    (SELECT CAST(max(i.filed) + INTERVAL 1 DAY AS TIMESTAMP) FROM sched13_index i WHERE i.quarter = q.quarter),
+    CAST(make_date(CAST(left(q.quarter, 4) AS INTEGER), 3 * CAST(right(q.quarter, 1) AS INTEGER) - 2, 1) AS TIMESTAMP)));
+UPDATE form144_quarters q SET indexed_at = least(q.indexed_at, coalesce(
+    (SELECT CAST(max(i.filed) + INTERVAL 1 DAY AS TIMESTAMP) FROM form144_index i WHERE i.quarter = q.quarter),
+    CAST(make_date(CAST(left(q.quarter, 4) AS INTEGER), 3 * CAST(right(q.quarter, 1) AS INTEGER) - 2, 1) AS TIMESTAMP)));
+"""),
 
 ]
 

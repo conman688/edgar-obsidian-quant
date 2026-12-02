@@ -23,7 +23,7 @@ from src.obsidian.writer import split_note
 from tests.test_failure_modes import CIK
 from tests.test_m4_screen import AS_OF, add_buy, add_company, cheap_company, screen_rows
 from src.ingestion import sched13
-from tests.test_m12_13dg import FakeGet, form_idx, idx_line, quarter_of
+from tests.test_m12_13dg import FakeGet, form_idx, idx_line, quarter_end, quarter_of
 from tests.test_m12_insider_sells import add_txn
 
 SELLER, SELLER2 = 501, 502
@@ -89,7 +89,7 @@ def load(con, docs: dict, fail=frozenset(), quarters=("2024q2", "2024q3")):
         lines.setdefault(quarter_of(filed), []).extend(
             [idx_line(form, "ACME Corp", CIK, filed, accn), idx_line(form, f"Seller {seller}", seller, filed, accn)])
     for q, ls in lines.items():
-        f144.load_index(con, q, form_idx(ls))
+        f144.load_index(con, q, form_idx(ls, through=quarter_end(q)))
     get = FakeGet({a: d[2] for a, d in docs.items()}, fail)
     return f144.fetch_filings(con, get), get
 
@@ -180,7 +180,8 @@ def test_only_notices_naming_a_priced_company_are_fetched(con):
     docs = dict([notice(N1, date(2024, 8, 20))])
     s, get = load(con, docs)
     f144.load_index(con, "2024q3", form_idx([idx_line("144", "OTHER CO", other, date(2024, 8, 20), N2),
-                                             idx_line("144", "Seller 7", 7, date(2024, 8, 20), N2)]))
+                                             idx_line("144", "Seller 7", 7, date(2024, 8, 20), N2)],
+                                            through=quarter_end("2024q3")))
     assert f144.pending_filings(con) == []
     assert len(get.urls) == 1
 
@@ -273,8 +274,9 @@ def test_a_notice_not_fetched_yet_or_after_the_index_read_leaves_it_unknown(con)
     c2 = connect(":memory:")
     add_company(c2, CIK, "ACME", cheap_company())
     from datetime import datetime
-    f144.load_index(c2, "2024q2", form_idx([]), now=datetime(2024, 7, 2))
-    f144.load_index(c2, "2024q3", form_idx([]), now=datetime(2024, 9, 3, 6))
+    f144.load_index(c2, "2024q2", form_idx([], through=date(2024, 6, 28)), now=datetime(2024, 7, 2))
+    # Read the morning of 09-03: the bytes reach Fri 08-30 (09-02 was Labor Day).
+    f144.load_index(c2, "2024q3", form_idx([], through=date(2024, 8, 30)), now=datetime(2024, 9, 3, 6))
     assert screen_rows(c2)["ACME"]["form144_90d_usd"] is None        # read the morning of as_of
     assert screen_rows(c2, date(2024, 9, 2))["ACME"]["form144_90d_usd"] == 0
 
@@ -358,8 +360,8 @@ def test_an_invalid_index_response_keeps_the_old_index_and_its_read_date(con, mo
     """A successful HTTP body that is not a form.idx (an HTML page) read as 0 lines: it deleted
     the quarter's rows and advanced indexed_at, turning unknown counts into false zeros."""
     form = "144" if mod is f144 else "SCHEDULE 13G"
-    mod.load_index(con, "2026q4", form_idx([idx_line(form, "ACME Corp", CIK, date(2026, 11, 20), N1)]),
-                   now=datetime(2026, 11, 26))
+    mod.load_index(con, "2026q4", form_idx([idx_line(form, "ACME Corp", CIK, date(2026, 11, 20), N1)],
+                                           through=date(2026, 11, 25)), now=datetime(2026, 11, 26))
     with pytest.raises(ValueError, match="form.idx"):
         mod.load_index(con, "2026q4", "<html><body>Request Rate Threshold Exceeded</body></html>",
                        now=datetime(2026, 11, 28))
@@ -383,8 +385,8 @@ def test_every_quarter_in_the_window_must_be_indexed(con):
 
 
 def test_an_earlier_quarter_read_before_it_ended_is_incomplete(con):
-    f144.load_index(con, "2024q2", form_idx([]), now=datetime(2024, 6, 20))    # missing June 20-30
-    f144.load_index(con, "2024q3", form_idx([]))
+    f144.load_index(con, "2024q2", form_idx([], through=date(2024, 6, 19)), now=datetime(2024, 6, 20))    # missing June 20-30
+    f144.load_index(con, "2024q3", form_idx([], through=quarter_end("2024q3")))
     def known(d):
         return con.execute(queries.form144_coverage_sql(), {"as_of": d}).fetchone()[0]
     assert known(AS_OF) is False                                     # window from 2024-06-05
@@ -419,7 +421,8 @@ def test_a_body_that_is_not_the_indexed_submission_fails_and_is_retried(con, src
         assert f144.fetch_filings(con, get).done == 1
         assert screen_rows(con)["ACME"]["form144_90d_usd"] == 120_000
     else:
-        sched13.load_index(con, "2024q3", form_idx([idx_line("SCHEDULE 13G", "ACME Corp", CIK, date(2024, 8, 20), N1)]))
+        sched13.load_index(con, "2024q3", form_idx([idx_line("SCHEDULE 13G", "ACME Corp", CIK, date(2024, 8, 20), N1)],
+                                                   through=quarter_end("2024q3")))
         s = sched13.fetch_filings(con, FakeGet({N1: html}))
         assert (s.done, s.skipped, s.failed) == (0, 0, 1)
     status, error = con.execute(f"SELECT status, error FROM {src}_filings WHERE accn = ?", [N1]).fetchone()
@@ -551,3 +554,11 @@ def test_the_note_names_left_out_notices_and_frontmatter_has_no_total(con, tmp_p
     assert ("Left out of the amounts, so they are incomplete: 1 notice stating $4.10B in all, more than "
             "10 times (or under a tenth of) its units at the last close in the 30 days to its filing, "
             "or with no such close.") in note
+
+
+def test_an_old_index_snapshot_read_later_does_not_cover_later_dates(con):
+    """Codex #61 C1, same flaw here (see test_m12_13dg)."""
+    f144.load_index(con, "2024q2", form_idx([], through=date(2024, 6, 28)))
+    f144.load_index(con, "2024q3", form_idx([idx_line("8-K", "OTHER CO", 999, date(2024, 7, 2), "x-1")]),
+                    now=datetime(2024, 9, 4, 6))
+    assert screen_rows(con)["ACME"]["form144_90d_usd"] is None

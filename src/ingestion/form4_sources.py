@@ -15,7 +15,7 @@ import re
 import time
 import zipfile
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from pathlib import Path
 from typing import Callable
 
@@ -200,9 +200,7 @@ def load_index(con: duckdb.DuckDBPyConnection, quarter: str, text: str, now: dat
     if not form_index.is_form_index(text):
         raise ValueError(f"form4 {quarter}: the response is not an EDGAR form.idx")
     rows = [(quarter, *r) for r in parse_form_index(text)]
-    newest = form_index.newest_filed(text)
-    q_start = datetime(int(quarter[:4]), 3 * int(quarter[-1]) - 2, 1)
-    through = datetime.combine(newest + timedelta(days=1), datetime.min.time()) if newest else q_start
+    through = form_index.covered_until(quarter, text)
     con.begin()
     try:
         con.execute("DELETE FROM form4_index WHERE quarter = ?", [quarter])
