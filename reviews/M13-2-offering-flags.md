@@ -3,7 +3,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `feat/m13-2-offering-flags`  PR: PR_URL
+- Branch: `feat/m13-2-offering-flags`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/74
 - Diff: `git diff 58ffb8d..HEAD` (main 58ffb8d is merged in; the code commit is e8d2546)
 - Tests: `uv run pytest` -> 924 passed (28 min, before main was merged in);
   tests/test_m13_offering_flags.py 11 passed.
