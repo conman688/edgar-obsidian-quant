@@ -409,9 +409,11 @@ def test_c10_new_13d_stays_unproved_on_this_head(con, tmp_path):
     from tests.test_m12_13dg import form_idx
     add_company(con, CIK, "ACME", cheap_company())
     add_buy(con, CIK, "b1")
-    s13.load_index(con, "2024q3", form_idx([]))                 # this head: read now, 2024q3 only
+    s13.load_index(con, "2024q3", form_idx([]))                 # 2024q3 only, and empty bytes
+    # With #66 the 13D coverage itself reads the whole stake window, so this is unknown too. The
+    # runner keeps new_13d unproved until a dated note puts it back in (pre-run note, C10).
     from src.db.queries import stakes_coverage_sql
-    assert con.execute(f"SELECT has_13d FROM ({stakes_coverage_sql()})", {"as_of": AS_OF}).fetchall()[0][0] is True
+    assert con.execute(f"SELECT has_13d FROM ({stakes_coverage_sql()})", {"as_of": AS_OF}).fetchall()[0][0] is False
     cov = m13.source_coverage(con, [AS_OF])
     assert cov["new_13d"]["all"] is False and "unproved" in cov["new_13d"]["reason"]
     assert m13.labels(con, ranked(con), AS_OF)[CIK]["new_13d"] is None
