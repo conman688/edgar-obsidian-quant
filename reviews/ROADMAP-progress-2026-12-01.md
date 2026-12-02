@@ -1,5 +1,5 @@
 # Review: ROADMAP progress (2026-12-01)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -84,7 +84,28 @@ Main 3945995 (#66 merged) is merged into this branch first, with no conflicts.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Rechecked `c46acaab5ec37294119f09a4e187d66e8993ec43` against its integrated base
+`3945995`. The PR changes only the roadmap and its review file. Both required jobs passed
+on the tested head.
+
+- C1 **agree**. The text assigns 113 to the integrated-fixes Parquet and 121 to the
+  November 30 scheduled run with fixes 1-4. The offline CIK recount gives 111 in both.
+- C2 **agree**. The M13 section now reports 57.2%, matching the pinned report. The
+  newly added interpretation is a separate finding below.
+
+### C3. The coverage gap does not establish an upper bound on excess
+- Severity: medium
+- Where: ROADMAP.md:1149
+- Evidence: the new bullet says “every number above is an upper bound.” With one pick
+  returning 20% and another priced constituent returning 10%, the priced equal-weight
+  benchmark is 15% and gross excess is 5%. Add one excluded constituent that lost 90%.
+  The full-universe benchmark falls to -20%, so the same pick's excess is 40%. This
+  counterexample holds with the fixed pick cost as well. The percentage with missing
+  prices bounds neither the excess nor its interval. Describe the coverage limit and
+  potential survivorship bias in the roadmap. Keep the historical preregistration intact.
+- Test: the three-return in-memory calculation gives 5% observed and 40% full-universe
+  excess with the same pick. A docs check should preserve 57.2% and remove the claim
+  of a numerical bound.
 
 ## Outcome (user)
 
