@@ -1,5 +1,5 @@
 # Review: M11 Phase 1 quarantine checks
-Status: resolved
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -182,6 +182,24 @@ in an isolated checkout (80.15 s). No project database was opened.
 The baseline test still checks status, issue list, filter decisions, ranks, and order
 against the ranked rows. Claude's read-only backup rerun reports the same 113 names
 and reason counts. Required CI is the merge gate for the new head.
+
+## Findings (Codex), round 2
+
+### C4. The new provenance join breaks M13's cached shortlist labeling
+- Severity: high (runner crash)
+- Where: src/issue_checks.py:59, reached by src/m13.py:182
+- Evidence: `src/backtest.py:42` excludes `sources` from the saved metrics
+  cache. M13 calls `informational_sql` on ranked cached shortlist rows, and the
+  C3 fix tries to bind `sources` inside the quarantine CTE. DuckDB needs that
+  column even when the cutoff leaves zero quarantine rows. Both required CI
+  runs on `a17256dd3a16613a529905e50e15fae18c0daf9b` failed.
+- Test: pass `labels()` an empty in-memory `metrics_sql` table with
+  `SNAPSHOT_DROP` removed, run through `rank_sql`. It raises BinderException:
+  referenced column "sources" not found. Existing integration tests
+  `tests/test_m13_runner.py::test_a_run_reads_the_copy_without_writing_it`
+  and `::test_c2_one_command_runs_the_baseline_first_then_steps_4_and_5_on_the_same_copy`
+  also fail. Keep M11 quarantine enrichment compatible with the live screen and
+  preserve the existing cached runner input. C1-C3 remain agreed.
 
 ## Outcome (user)
 
