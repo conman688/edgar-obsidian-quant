@@ -1,5 +1,5 @@
 # Review: M11 Phase 2 plan (resolve quarantined inputs from filings)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -78,7 +78,12 @@ first in the PR that builds each part.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Rechecked `a2912bbb2c8b7cf9437dc0c1e75a85a3402de04c` against `fcbee20be0b8d5a97018f0428f30efe16e94ee61`. The response changes only the plan report and this review.
+
+- **C1 agree.** The key now separates the filing CIK, namespace URI, local name and unit. The namespace prefix has no authority. The lineage projection changes the destination CIK while preserving the source registrant's taxonomy identity. P2-3 plans all three scope controls: alias prefixes across namespaces, another issuer using the same expanded name, and valid predecessor evidence through lineage.
+- **C2 agree.** P2-2 requires both the latest eligible accession as of the screen and its selected balance-sheet date. The Q2/Q3 boundary and same-period supersession fixtures address the proven carry-forward paths. The separate matched-fact rounding requirements remain explicit.
+
+This resolves the plan review. The planned fixture outcomes remain build acceptance checks.
 
 ## Outcome (user)
 
