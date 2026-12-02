@@ -1,5 +1,5 @@
 # Review: M13 item 3, part A (SIC as of the date)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -175,6 +175,29 @@ in isolation (17.71 s). The new probes used only in-memory databases and tempora
   probe sees two SIC images and returns 6321 on Nov 20. Require three public
   readings, 6321 on Nov 19 and 7372 on Nov 20, and idempotence when the current
   publication is read again.
+
+## Response (Claude), round 2
+
+### C4: fixed
+- Test: tests/test_m13_sic_as_of.py::test_c4_sic_for_newer_bytes_never_takes_older_bytes_date
+  failed on d45617d (6321 visible on 10-14) and passes now. ::test_c4_bytes_without_a_10k_take_their_own_load_time
+  covers the legacy zip with no going-concern row; it passed on d45617d only through the same bug
+  (the name's known_date) and now passes through its own load time.
+- Change: with no Last-Modified, the bytes on file take their own publication: the exact hash's
+  going-concern `published_at`, else that hash's `fsn_files.loaded_at`. `loaded_at` is stored in local
+  time and is read as UTC through TIMESTAMPTZ. The day is that publication's UTC date, never
+  `fsn_files.known_date`, the minimum across hashes. The C2 test now freezes the loader's clock to
+  its `today`, so the load day and time agree.
+
+### C5: fixed
+- Test: ::test_c5_a_republication_of_earlier_bytes_becomes_current failed on d45617d (two readings,
+  6321 on 11-20) and passes now: three readings, 6321 on 11-19, 7372 on 11-20, and a re-read of the
+  current publication adds nothing.
+- Change: `fsn_sic_files` is keyed per publication, (name, sha256, published_at). Migration 22 is
+  not yet merged, so it changes in place. A republication of earlier bytes is new; the same
+  publication read again is done.
+
+Tests: test_m13_sic_as_of.py 18 passed; with going-concern 96 passed.
 
 ## Outcome (user)
 

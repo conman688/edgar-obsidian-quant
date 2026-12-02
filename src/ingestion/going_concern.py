@@ -345,23 +345,28 @@ def load_zip(con: duckdb.DuckDBPyConnection, path: Path, name: str, sha: str,
     today = today or date.today()
     gc_done = bool(con.execute("SELECT 1 FROM fsn_files WHERE name = ? AND sha256 = ? AND parser = ?",
                                [name, sha, PARSER]).fetchall())
-    sic_done = bool(con.execute("SELECT 1 FROM fsn_sic_files WHERE name = ? AND sha256 = ? AND parser = ?",
-                                [name, sha, SIC_PARSER]).fetchall())
-    if gc_done and sic_done:
-        return 0
     lo, hi = file_period(name)
     known = _known_date(last_modified, today)
     lm_ts = (last_modified.astimezone(timezone.utc).replace(tzinfo=None)
              if last_modified and last_modified.tzinfo else last_modified)
     published = lm_ts or datetime.now(timezone.utc).replace(tzinfo=None)
     if gc_done and lm_ts is None:
-        # The same bytes, loaded before SIC readings existed, with no Last-Modified: their SIC
-        # readings take that load's publication time and day, never a new one (review M13-3a C2).
-        prior = con.execute("SELECT max(published_at) FROM going_concern_readings WHERE sha256 = ? AND fsn_file = ?",
-                            [sha, name]).fetchall()[0][0]
-        day = con.execute("SELECT known_date FROM fsn_files WHERE name = ? AND sha256 = ?", [name, sha]).fetchall()
-        published = prior or published
-        known = day[0][0] if day else known
+        # The bytes on file, loaded before SIC readings existed, with no Last-Modified: their SIC
+        # readings take that load's own publication time and its UTC day, from these exact bytes
+        # (their going-concern reading, else the ledger's load time for them), never another
+        # hash's date nor a new one (review M13-3a C2, C4).
+        prior = con.execute("""
+            SELECT coalesce((SELECT max(published_at) FROM going_concern_readings WHERE sha256 = $sha AND fsn_file = $name),
+                            (SELECT timezone('UTC', CAST(loaded_at AS TIMESTAMPTZ)) FROM fsn_files   -- stored local, read as UTC
+                             WHERE name = $name AND sha256 = $sha))""", {"sha": sha, "name": name}).fetchall()[0][0]
+        if prior is not None:
+            published, known = prior, prior.date()
+    # One SIC ledger row per publication of these bytes (review C5): a republication of earlier
+    # bytes is new, the same publication read again is not.
+    sic_done = bool(con.execute("SELECT 1 FROM fsn_sic_files WHERE name = ? AND sha256 = ? AND published_at = ? AND parser = ?",
+                                [name, sha, published, SIC_PARSER]).fetchall())
+    if gc_done and sic_done:
+        return 0
     n = 0
     con.begin()
     try:
@@ -409,9 +414,10 @@ def load_zip(con: duckdb.DuckDBPyConnection, path: Path, name: str, sha: str,
                 ON CONFLICT (adsh, sha256, published_at) DO UPDATE SET sic = excluded.sic""",
                         [sha, published, name, known])
             con.unregister("sic_new")
-            con.execute("""INSERT INTO fsn_sic_files VALUES (?, ?, ?, ?, current_timestamp)
-                           ON CONFLICT (name, sha256) DO UPDATE SET parser = excluded.parser, rows = excluded.rows,
-                               loaded_at = excluded.loaded_at""", [name, sha, SIC_PARSER, len(sics)])
+            con.execute("""INSERT INTO fsn_sic_files VALUES (?, ?, ?::TIMESTAMP, ?, ?, current_timestamp)
+                           ON CONFLICT (name, sha256, published_at) DO UPDATE SET parser = excluded.parser,
+                               rows = excluded.rows, loaded_at = excluded.loaded_at""",
+                        [name, sha, published, SIC_PARSER, len(sics)])
         con.commit()
     except BaseException:
         con.rollback()
@@ -433,7 +439,7 @@ def ingest(con: duckdb.DuckDBPyConnection, client, raw_dir: Path, limit: int | N
     loading unless keep_raw. Manual: not part of `ingest all` or any schedule."""
     links = zip_links(client.get(PAGE_URL).decode("utf-8", "replace"))
     done = {n for (n,) in con.execute("""
-        SELECT f.name FROM fsn_files f JOIN fsn_sic_files s ON s.name = f.name AND s.sha256 = f.sha256
+        SELECT DISTINCT f.name FROM fsn_files f JOIN fsn_sic_files s ON s.name = f.name AND s.sha256 = f.sha256
         WHERE f.parser = ? AND s.parser = ?""", [PARSER, SIC_PARSER]).fetchall()}
     recheck = {n for n, _ in [l for l in links if l[0] in done][-RECHECK:]}
     s = IngestStats()
