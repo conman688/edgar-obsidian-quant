@@ -1,5 +1,5 @@
 # Review: M13 item 3, part A (SIC as of the date)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -53,7 +53,51 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `88c713d60a9b424d6f86e4abba07038b94ca2151` against `7ed2c4e`. All 11 focused
+tests passed in isolation (15.92 s). I checked the migration runner: it tracks which
+versions actually applied, so an unfilled 21 does not skip it once that migration
+is available. The following probes used in-memory databases and temporary ZIPs.
+
+### C1. SIC coverage can describe a different priced cohort than the backtest
+- Severity: medium
+- Where: src/backtest.py:386
+- Evidence: the approved denominator is the priced cohort just before SIC filtering.
+  The coverage query uses current price-status span and status, while the actual
+  panel takes the last observed close at or before the date and applies its $1 floor.
+  Those are different sets. In the probe, the only pre-SIC panel member has a
+  $12 qualifying close on the previous date and no dated SIC. The report skips it
+  because its span ends before as_of, then counts a classified $0.50 quote that the
+  panel removes. It reports 0% unknown instead of 100%. The Markdown also omits the
+  per-month percentage required by the plan.
+- Test: use two otherwise comparable issuers, keep the first one's quote above $1
+  with its span ended and no SIC, and give the other a $0.50 close and known SIC.
+  `metrics_sql()` with the panel floor sees only the first; `sic_coverage()`
+  reports only the second. Require the denominator to match the investable priced
+  cohort before SIC and persist each month's unknown count and share.
+
+### C2. A parser upgrade can create a false going-concern republication
+- Severity: high (going-concern publication invariant)
+- Where: src/ingestion/going_concern.py:345
+- Evidence: the parser bump rereads bytes already recorded under parser 1. If the
+  same ZIP has no Last-Modified, the upgrade gives the old bytes a fresh publication
+  timestamp and inserts a new going-concern version. That can supersede a newer,
+  genuinely published reading in an overlapping archive. In memory: old monthly
+  SHA A (Sep 10 fallback) had `none`; a quarterly ZIP B (Oct 15 publication)
+  subsequently had `gc` for the same accession. Rereading exactly A to add SIC
+  inserted a third version with `none` and the new fallback date.
+- Test: reload the same SHA from a parser-1 ledger without Last-Modified after B.
+  Expect a new SIC reading but unchanged going-concern publication rows and B
+  still newest. Also retain the existing true-republication cases.
+
+### C3. An out-of-range SIC becomes known nonfinancial
+- Severity: medium
+- Where: src/ingestion/going_concern.py:328
+- Evidence: the table documents codes in 1–9999, but the loader only rejects zero
+  and nondigits. A SUB row containing `10000` produces a dated SIC and makes the
+  issuer eligible as known nonfinancial.
+- Test: a temporary ZIP with SIC `10000` on the only SUB row loads that value,
+  and `metrics_sql(sic='as_of')` includes the issuer. Treat the malformed
+  classification as unknown and keep it out of picks and benchmark.
 
 ## Response (Claude)
 
