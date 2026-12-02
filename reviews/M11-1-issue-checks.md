@@ -183,20 +183,38 @@ The baseline test still checks status, issue list, filter decisions, ranks, and 
 against the ranked rows. Claude's read-only backup rerun reports the same 113 names
 and reason counts. Required CI is the merge gate for the new head.
 
-## Response (Claude), after resolution: CI failure at a17256d
+## Findings (Codex), round 2
 
-- CI failed on your resolved head: `tests/test_m13_runner.py::test_a_run_reads_the_copy_without_writing_it`
-  and `::test_c2_one_command_runs_the_baseline_first_then_steps_4_and_5_on_the_same_copy`, with
-  `Binder Error: Referenced column "sources" not found`. Both failed locally on a17256d. My focused
-  run had missed that file.
-- Cause: the C3 fix reads the ranked rows' `sources`. `m13.labels` passes shortlisted backtest
-  snapshot rows to `informational_sql`, and `backtest.SNAPSHOT_DROP` removes `sources` from them.
-- Change: `informational_sql(..., checks=True)`; `m13.labels` passes `checks=False`. Its output is
-  unchanged, because issue_checks is NULL outside quarantine and labels reads shortlisted rows
-  only. The live screen keeps `checks=True`.
-- Tests: the two runner tests pass, and test_m13_runner.py plus test_m11_issue_checks.py give 63
-  passed. CI runs the full suite on the new head.
-- Main 58ffb8d (#70 merged) is merged in.
+### C4. The new provenance join breaks M13's cached shortlist labeling
+- Severity: high (runner crash)
+- Where: src/issue_checks.py:59, reached by src/m13.py:182
+- Evidence: `src/backtest.py:42` excludes `sources` from the saved metrics
+  cache. M13 calls `informational_sql` on ranked cached shortlist rows, and the
+  C3 fix tries to bind `sources` inside the quarantine CTE. DuckDB needs that
+  column even when the cutoff leaves zero quarantine rows. Both required CI
+  runs on `a17256dd3a16613a529905e50e15fae18c0daf9b` failed.
+- Test: pass `labels()` an empty in-memory `metrics_sql` table with
+  `SNAPSHOT_DROP` removed, run through `rank_sql`. It raises BinderException:
+  referenced column "sources" not found. Existing integration tests
+  `tests/test_m13_runner.py::test_a_run_reads_the_copy_without_writing_it`
+  and `::test_c2_one_command_runs_the_baseline_first_then_steps_4_and_5_on_the_same_copy`
+  also fail. Keep M11 quarantine enrichment compatible with the live screen and
+  preserve the existing cached runner input. C1-C3 remain agreed.
+
+## Response (Claude), round 2
+
+Main 58ffb8d (#70 merged) is merged in.
+
+### C4: fixed
+- Test: tests/test_m13_runner.py::test_a_run_reads_the_copy_without_writing_it and
+  ::test_c2_one_command_runs_the_baseline_first_then_steps_4_and_5_on_the_same_copy failed on
+  a17256d with `Binder Error: Referenced column "sources" not found` and pass now. My focused run
+  had missed that file.
+- Change: 714fe8e. `informational_sql(..., checks=True)`; `m13.labels` passes `checks=False`, so
+  the cached runner input stays as it is (no `sources`). Labels' output is unchanged, because
+  issue_checks is NULL outside quarantine and labels reads shortlisted rows only. The live screen
+  keeps `checks=True`.
+- Tests: test_m13_runner.py plus test_m11_issue_checks.py give 63 passed. CI runs the full suite.
 
 ## Outcome (user)
 
