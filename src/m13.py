@@ -181,7 +181,7 @@ def labels(con: duckdb.DuckDBPyConnection, ranked: str, as_of: date, insider_win
     the caller supplies; here they carry the positive label alone (True or None)."""
     rows = con.execute(f"""
         WITH i AS ({informational_sql(f"SELECT * FROM {ranked} WHERE as_of = $as_of AND status = 'shortlist'",
-                                      insider_window_days)})
+                                      insider_window_days, checks=False)})
         SELECT cik, signals, going_concern, holders_13d IS NOT NULL AS has_13d,
                ({routine_known_sql(as_of, insider_window_days)}) AS cluster_known
         FROM i""", {"as_of": as_of}).fetchall()

@@ -364,6 +364,10 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 - Insider sells (M12) = the same row rules with code `S`, disposed `D`; discretionary only when
   outside a 10b5-1 plan and not routine (same month in each of the 3 prior years). They and
   `signals` are informational: they never change a filter, status, rank or the shortlist.
+- Quarantine checks (M11 Phase 1): `issue_checks` gives each quarantined row one reason per issue
+  from stored facts only, joined after ranking, so it changes no filter, status, rank, issue list
+  or the shortlist. Form and filing date come from `xbrl_facts` by accession (`filed <= as_of`), never
+  from `loaded_filings`; a loaded filing with no usable facts makes filing-dependent answers `unknown`.
 - 8-K events (M12) are known from their SEC filing date (`filed <= as_of`), never the acceptance
   time. Items are SEC's raw string, matched as whole tokens; the legacy numbers used before
   2004-08-23 are not mapped to the current ones.
