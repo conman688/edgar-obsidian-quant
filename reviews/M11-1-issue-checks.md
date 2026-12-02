@@ -1,5 +1,5 @@
 # Review: M11 Phase 1 quarantine checks
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -165,7 +165,23 @@ Tests: tests/test_m11_issue_checks.py 23 passed. CI runs the full suite on the n
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Rechecked `dd26243657f61d5a55d85c817dd20365f41d2b5b`. All 23 focused tests passed
+in an isolated checkout (80.15 s). No project database was opened.
+
+- C1 **agree**. The evidence queries use the dated fact set with both screen-date
+  guards and the filing-relative period guard. Both same-accession regressions passed.
+  An independent two-date probe confirmed the debt candidate is absent on September 3
+  and appears on its own filing date, September 4.
+- C2 **agree**. The balance-sheet source requires one of the screen's mapped
+  balance-sheet concepts at its selected period. The later option-only amendment
+  no longer displaces the quarter's source or suppresses its candidate.
+- C3 **agree**. The existing issue cites the applicable foreign shares or cash
+  filing. The domestic-amendment regression passed. A separate case with domestic
+  shares and foreign cash cited the actual 40-F cash source.
+
+The baseline test still checks status, issue list, filter decisions, ranks, and order
+against the ranked rows. Claude's read-only backup rerun reports the same 113 names
+and reason counts. Required CI is the merge gate for the new head.
 
 ## Outcome (user)
 
