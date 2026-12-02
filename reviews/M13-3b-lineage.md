@@ -3,9 +3,9 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `feat/m13-3b-lineage`, stacked on `feat/m13-3a-sic-as-of` (#73).  PR: PR_URL
+- Branch: `feat/m13-3b-lineage`, stacked on `feat/m13-3a-sic-as-of` (#73).  PR: https://github.com/conman688/edgar-obsidian-quant/pull/75
 - Diff: `git diff fb4ddd4..HEAD` (3a's head at branching; this PR's base is the 3a branch)
-- Tests: tests/test_m13_lineage.py 21 passed (17 functions, one parametrized over 5 cases); with
+- Tests: tests/test_m13_lineage.py 17 passed; with
   backtest, screen, schema, M13 runner and 3a: 136 passed. CI runs the full suite.
 - Plan: #72 Part B, resolved; your Alphabet ruling (2026-12-01).
 
