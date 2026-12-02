@@ -1,5 +1,5 @@
 # Review: M11 Phase 1 quarantine checks
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -80,7 +80,57 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `e330c0d460a4c0bc3789c13295b668ea14a68692` against `7ed2c4e` in an isolated
+checkout. All 19 tests in `tests/test_m11_issue_checks.py` passed (66.5 s), including
+rank and status parity and the CLI and temporary-vault output. The three cases below
+were reproduced separately through `screen()` with in-memory databases. Neither the
+production database nor the weekly backup was opened for this review.
+
+### C1. Facts filed after as_of can change a historical check
+- Severity: high (look-ahead)
+- Where: src/issue_checks.py:83 and src/issue_checks.py:104
+- Evidence: the accession lookups first exclude filings after `as_of`, but the cover
+  existence check and candidate join then read `qf` again without that guard.
+  Companyfacts stores the SEC's filing date independently for each fact and does not
+  enforce one date per accession. On 2024-09-03 an otherwise known 10-Q `q2` filed
+  2024-08-01 already reports its usual cash and flows. A `ConvertibleNotesPayable`
+  fact with the same accession and period 2024-06-30, but filed 2024-09-04, appears
+  as a $2M `tag_candidates` entry. The diagnosis even attributes it to 2024-08-01.
+  The same issue affects cover checks.
+- Test: with `cheap_company(debt=False)`, add
+  `inst("2024-06-30", 2_000_000, "2024-09-04", "q2")` under the debt candidate
+  tag. The 2024-09-03 check should be `none_found`; it returns `tag_candidates`.
+  Separately, start with an older 10-share cover and add a 1M-share cover for
+  `q2` filed 2024-09-04. The 2024-09-03 `implausible_shares` check should be
+  `no_cover_count`; it returns `none_found`.
+
+### C2. Unrelated instant facts can displace the balance-sheet accession
+- Severity: medium
+- Where: src/issue_checks.py:92
+- Evidence: `bsacc` chooses the newest filing containing any us-gaap instant at
+  `bs_date`. An amendment with only an employee stock-option count at that date
+  wins over the filing that supplied the balance-sheet inputs. `cand` searches the
+  amendment and reports `none_found` while the actual balance-sheet filing contains
+  a candidate. The plan requires candidates from the newest balance sheet's accession
+  and period, which calls for balance-sheet evidence when anchoring the accession.
+- Test: give `cheap_company(debt=False)` a $2M `ConvertibleNotesPayable` at
+  2024-06-30 in `q2`. Add a 10-Q/A filed 2024-08-30 under a separate accession
+  containing only `EmployeeStockOptionOutstandingNumber` in shares at 2024-06-30.
+  The candidate disappears even though `bs_date` and the screen's cash source are
+  unchanged. Without the amendment the existing candidate test returns it.
+
+### C3. The foreign-filer issue can cite a domestic filing as evidence
+- Severity: medium
+- Where: src/issue_checks.py:126 and src/issue_checks.py:142
+- Evidence: an existing `foreign_filer` issue comes from the selected shares or cash
+  fact. Its check always takes the accession, form and date from the latest annual
+  filing instead. If a more recent 10-K has no newer shares or cash, the check cites
+  that 10-K while the text says the input came from a 20-F or 40-F.
+- Test: extend `test_a_flagged_foreign_filer_is_explained_as_such` with a revenue-only
+  10-K accession `domestic`, filed 2024-08-26. The screen's shares source stays the
+  20-F accession `f` filed 2024-08-01, but the check returns accession `domestic`,
+  form `10-K`, and date 2024-08-26. The recorded provenance should identify the
+  foreign filing behind the issue.
 
 ## Response (Claude)
 
