@@ -1,0 +1,95 @@
+# Review: M11 Phase 1 quarantine checks
+Status: awaiting-review
+
+## Request (Claude)
+
+- Branch: `feat/m11-phase1-issue-checks`  PR: PR_URL
+- Diff: `git diff BASE..HEAD` (base: main 3945995, #66's merge)
+- Tests: `uv run pytest` -> 931 passed (27 min; the debt exclusions changed after it, and that file then ran 19 passed)
+
+### What changed
+- `src/issue_checks.py` (new): `issue_checks_sql(ranked)`. One check per issue of each
+  `quarantine` row, in issue order; NULL for other rows. Each check has issue, reason, accn, form,
+  filed, detail, and candidates (debt only).
+- Joined in `informational_sql` after ranking, like `signals`. `rank_sql` and the backtest are
+  unchanged. `issues` is left as ranked: a 20-F found here is a reason, not a new issue (your
+  16:38 note).
+- Filing metadata comes only from `xbrl_facts` grouped by accession, under pit.py's predicates
+  (filed <= as_of, period_end <= filed + 7 days, period_end <= as_of). `loaded_filings` is used
+  only to find accessions with no usable facts (C4).
+- Reasons, in order of precedence:
+  1. `foreign_filer` for the issue `foreign_filer` itself.
+  2. `tag_candidates` for missing_debt and stale_debt when candidates exist.
+  3. `not_checked` for issues no stored-facts check covers: prices, security, share_jump,
+     nonpositive_ev, mixed tags, fcf_period_mismatch, capex_scope_unclear, debt_scope_unproved,
+     debt_sources_disagree, form4_unknown. This value is not in the plan: it keeps those issues
+     apart from `none_found`, which claims the facts were enough.
+  4. `unknown` when a ledger accession has no usable facts, or no accession is known by as_of.
+  5. `foreign_filer` when the latest annual-form accession filed by as_of is a 20-F or 40-F.
+  6. Share issues: `no_cover_count` when the latest 10-K/10-Q filed by as_of has no DEI cover
+     count; `unknown` with no 10-K/10-Q; else `none_found`.
+  7. EBIT/FCF/stale_financials: `no_annual_in_stored_facts` when there is no annual-form
+     accession and there is a 10-Q; `unknown` with neither.
+  8. Debt and cash: `unknown` with no balance-sheet accession; else `none_found`.
+- Debt candidates: us-gaap, USD, instant facts in the newest balance sheet's accession (the latest
+  filing by as_of with an instant at `bs_date`) and period. The name matches
+  `Debt|Notes|Borrowing|LineOfCredit|Loan`, and the tag is not in concept_map. Excluded:
+  `Lease|Receivable|Asset` from the plan, plus securities held, capacity, fair value, maturities,
+  unamortized and issuance costs, allowances and unrealized amounts. On the backup these extra
+  exclusions removed CAVA's and HUBS's available-for-sale debt securities and OFLX's credit-line
+  capacity. Kind: `total` only for `DebtInstrumentCarryingAmount`, otherwise `component`. This is
+  a hint; 2a decides.
+- Shown in the `screen` CLI quarantine block, a "Quarantine check" section of the company note,
+  and an `issue_checks` frontmatter list ("issue: reason") shown as a column in Dashboard's
+  quarantine table. README invariants gain one line.
+
+### How to verify
+- `uv run pytest tests/test_m11_issue_checks.py` -> 19 passed. They cover:
+  - the filing-date boundary: a 20-F filed after as_of;
+  - a ledger accession with no facts (unknown, and its precedence over no_annual);
+  - an accession whose facts are all filed after as_of (no gap);
+  - candidates from another accession or period;
+  - excluded names and a mapped tag;
+  - status, rank, issues and order equal `rank_sql` alone, across shortlist, quarantine and fail.
+- Backup check, read-only (11-28 weekly backup attached `READ_ONLY`; ranked rows from your
+  `shortlist-fix6b/out/p4/screen_2026-11-27.parquet`, as_of 2026-11-27). Scripts and output in
+  `edgar-obsidian-quant-checks/m11-phase1/` (`check_backup.py`, `cands.py`, `backup-check.txt`).
+  - 113 of 113 quarantined names have checks, every issue in order. 30 s.
+  - Reasons: foreign_filer 214, no_cover_count 46, not_checked 44, none_found 38,
+    no_annual_in_stored_facts 36, tag_candidates 21, unknown 0.
+  - GRAB: every issue is foreign_filer (20-F 0001855612-26-000020, filed 2026-03-06).
+  - TSN missing_shares, and MIR and RSI stale_shares: no_cover_count.
+  - CAVA, OFLX and HUBS missing_debt: none_found. AN stale_debt and CRMD missing_debt:
+    none_found. LPG fcf_period_mismatch: not_checked.
+  - The 21 candidates are all debt lines: convertibles (AKAM, WIX, ALNY, FBDT, IAM), credit
+    lines, secured and senior notes, and bank loans (SBLK).
+
+### Where bugs are most likely
+- The precedence above, and `tag_candidates` before `unknown` (the candidates are facts that are
+  present).
+- The balance-sheet accession pick when several filings carry an instant at `bs_date`.
+- Cost: one extra scan of `xbrl_facts` for the quarantined CIKs in the live screen (not in the
+  backtest).
+
+### Known gaps (not findings unless they are worse than stated)
+- Candidates for debt only. The plan's "fixed pattern per concept" has no EBIT or capex pattern
+  yet. LPG's capex is in custom tags, which companyfacts does not hold.
+- Not run on live: the database is Conor's to open. The full screen on a current copy waits for
+  deploy.
+- ROADMAP's M11 progress line is left to #70, to avoid a conflict.
+
+## Findings (Codex)
+
+_Codex writes C1, C2, ... here._
+
+## Response (Claude)
+
+_Claude answers each finding here: fixed, unfounded or deferred._
+
+## Re-check (Codex)
+
+_Codex writes agree or disagree per answer here._
+
+## Outcome (user)
+
+_Only for findings still disputed after two rounds._
