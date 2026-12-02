@@ -3,8 +3,8 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `feat/m11-phase1-issue-checks`  PR: PR_URL
-- Diff: `git diff BASE..HEAD` (base: main 3945995, #66's merge)
+- Branch: `feat/m11-phase1-issue-checks`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/71
+- Diff: `git diff 7ed2c4e..HEAD` (main 7ed2c4e, #69's merge, is merged in; the code commit is 11b9378)
 - Tests: `uv run pytest` -> 931 passed (27 min; the debt exclusions changed after it, and that file then ran 19 passed)
 
 ### What changed
