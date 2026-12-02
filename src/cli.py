@@ -388,6 +388,10 @@ def cmd_screen(args, con=None) -> None:
     for r in q[:args.limit]:
         print(f"    {r['ticker']:<7} {(r['name'] or '')[:26]:<26} {_num(r['ev_ebit'], '7.1f')} "
               f"{_num(r['drawdown_52w'], '6.0%')} {_usd(r['insider_buy_90d_usd']):>7}  {','.join(r['issues'] + r['flags'])}")
+        for c in r["issue_checks"] or []:          # M11 Phase 1: why, from stored facts
+            print(f"      {c['issue']}: {c['reason']}  {c['detail']}")
+            for x in c["candidates"] or []:
+                print(f"        {x['kind']:<9} {x['tag']}  {_usd(x['value'])}  {x['accn']}  {x['period_end']}")
     print(f"\nwrote {path}")
 
 

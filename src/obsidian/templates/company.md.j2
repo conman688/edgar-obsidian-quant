@@ -4,7 +4,14 @@ Status on {{ c.as_of }}: **{{ c.status }}**{% if c.rank %}, rank {{ c.rank }}{% 
 {% if c.issues %}Issues (why it is not ranked): {{ c.issues | join(", ") }}.
 {% endif %}{% if c.flags %}Check by hand: {{ c.flags | join(", ") }}.
 {% endif %}{% if c.failed_filters %}Failed filters: {{ c.failed_filters | join(", ") }}.
-{% endif %}
+{% endif %}{% if c.issue_checks %}
+## Quarantine check
+
+From the stored facts on {{ c.as_of }} (informational: it changes no status).
+
+{% for k in c.issue_checks %}- {{ k.issue }}: **{{ k.reason }}**. {{ k.detail }}.
+{% for x in k.candidates or [] %}  - {{ x.kind }}: `{{ x.tag }}` {{ x.value | usd }}, {{ x.accn }}, {{ x.period_end }}
+{% endfor %}{% endfor %}{% endif %}
 
 | | |
 |---|---|
