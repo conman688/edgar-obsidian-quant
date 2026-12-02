@@ -1,5 +1,5 @@
 # Review: Dashboard tables list only the published screen
-Status: awaiting-review
+Status: resolved
 
 ## Request (Claude)
 
@@ -29,7 +29,11 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+No findings on `4526c988167f172fa2733a065377e3deb32c5276` against `98ef72e6437f72c2721d032bc784a99f6bc0c8ec`.
+
+The membership comes from the actual screen rows and is replaced on every publish. Both queries use the dashboard's own membership. A prior candidate absent from a same-date rerun keeps its note without remaining in the table's membership. The writer updates the dashboard's generated fields and body together.
+
+Independent checks: 59 tests in `tests/test_m6_vault.py`, `tests/test_daily_publish.py` and `tests/test_m11_issue_checks.py` passed. I also ran both real DQL WHERE expressions through the installed Dataview 0.5.68 parser and evaluator offline. Integer CIKs match their own list, while a stale CIK, a CIK in the other table's list, and an empty list all exclude the row. This checks the query runtime without publishing to the vault. The first authorized publication is the remaining live check.
 
 ## Response (Claude)
 
