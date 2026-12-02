@@ -17,14 +17,14 @@ import duckdb
 Policy = Literal["as_first_reported", "as_last_known", "leaky_period_end"]
 
 
-def _resolve_sql(policy: Policy, concept_filter: str) -> str:
+def _resolve_sql(policy: Policy, concept_filter: str, facts: str = "xbrl_facts") -> str:
     first = policy != "as_last_known"
     order = "f.filed ASC" if first else "f.filed DESC"
     known = "f.period_end <= $as_of" if policy == "leaky_period_end" else "f.filed <= $as_of"
     return f"""
     SELECT f.cik, f.period_start, f.period_end, f.period_days, f.period_kind, f.fy, f.fp,
            f.value, f.taxonomy, f.tag, f.unit, f.accn, f.filed, m.priority, f.form, m.concept
-    FROM xbrl_facts f
+    FROM {facts} f
     JOIN concept_map m
       ON {concept_filter} AND m.taxonomy = f.taxonomy AND m.tag = f.tag AND m.unit = f.unit
     WHERE {known}
@@ -51,16 +51,17 @@ def concept_sql(policy: Policy) -> str:
     return _resolve_sql(policy, "m.concept = $concept")
 
 
-def concepts_sql(policy: Policy, concepts: tuple[str, ...]) -> str:
+def concepts_sql(policy: Policy, concepts: tuple[str, ...], facts: str = "xbrl_facts") -> str:
     """concept_sql for several concepts in one scan of xbrl_facts; binds only $as_of.
 
     Rows carry a `concept` column. Each pass over the 100M-row facts table costs seconds,
-    so callers that need many concepts resolve them all at once and filter after.
+    so callers that need many concepts resolve them all at once and filter after. `facts` is the
+    table or subquery read (the backtest's lineage view, M13 item 3); default xbrl_facts.
     """
     for c in concepts:
         if not c.replace("_", "").isalnum():
             raise ValueError(c)
-    return _resolve_sql(policy, f"m.concept IN ({', '.join(repr(c) for c in concepts)})")
+    return _resolve_sql(policy, f"m.concept IN ({', '.join(repr(c) for c in concepts)})", facts)
 
 
 def concept(

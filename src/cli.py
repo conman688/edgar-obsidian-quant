@@ -403,7 +403,8 @@ def cmd_backtest(args, con=None) -> None:
     snap = factors.load(snap) if snap else None
     print(f"factor snapshot: {snap.path if snap else 'none (run fetch-factors for the attribution section)'}")
     md, _ = backtest.run(con, args.start, args.end, Path(args.cache), args.cost_bps,
-                         leak_check=not args.no_leak_check, progress=progress, factors=snap, sic=args.sic)
+                         leak_check=not args.no_leak_check, progress=progress, factors=snap, sic=args.sic,
+                         lineage=args.lineage)
     path, note = backtest.write_report(md, date.today(), Path(args.reports), config.VAULT_DIR)
     print(md)
     print(f"wrote {path}" + (f" and {note}" if note else " (EOQ_VAULT_DIR not set: no vault note)"))
@@ -647,6 +648,8 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--factors", help="factor snapshot folder (default: the newest under data/factors)")
     b.add_argument("--sic", choices=("today", "as_of"), default="today",
                    help="financial exclusion by today's SIC, or by the FSN SIC known each month (M13 item 3)")
+    b.add_argument("--lineage", action="store_true",
+                   help="read predecessors' facts through reviewed issuer lineage edges (M13 item 3)")
     b.set_defaults(func=cmd_backtest)
 
     mm = sub.add_parser("m13", help="M13 item 1: baseline, power and signal ablation on a read-only copy (pre-registered)")
