@@ -1,5 +1,5 @@
 # Review: M13 item 3, part A (SIC as of the date)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -14,9 +14,8 @@ Status: awaiting-response
   versions in order, so the gap is harmless. It has one reading per submission per publication of
   zip bytes, with `known_at` = greatest(filed, the Last-Modified UTC date or the load day), the
   same rule as `going_concern_readings`. A blank or 0000 SIC is not stored.
-- `going_concern`: PARSER 2. `read_sic` streams `sub.tsv` (any form) and `load_zip` writes the
-  readings in the same transaction. Zips loaded at parser 1 load once more; their going-concern
-  readings are replaced in place and keep their date (existing ON CONFLICT).
+- `going_concern`: PARSER stays 1. SIC readings have their own version and ledger
+  (`fsn_sic_files`); see C2 below.
 - `sic_as_of_sql()`: per CIK, the newest submission (filed, then adsh) with a reading public by
   as_of, in its newest such reading. No reading: no row.
 - `metrics_sql(..., sic="today" | "as_of")`. "today" is byte-identical to main for all three
@@ -101,7 +100,38 @@ is available. The following probes used in-memory databases and temporary ZIPs.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+### C1: fixed
+- Test: tests/test_m13_sic_as_of.py::test_c1_coverage_counts_the_investable_cohort_the_panel_sees
+  (failed on 867a966: (1, 0, 0.0); passes now) and ::test_c1_the_report_gives_each_months_unknown_share
+  (failed, passes).
+- Change: the cohort is the panel's before SIC: each company's latest close by the date (metrics_sql's
+  `px`), joined to companies and price_status, with the close at least MIN_PRICE. The report gives one
+  line per month: "unknown of priced (share); known non-financial; known financial or shell".
+
+### C2: fixed, with a wider change
+- Test: ::test_c2_adding_sic_to_bytes_without_last_modified_republishes_no_going_concern_reading (failed
+  on 867a966, passes now). Going-concern readings are identical before and after, B stays newest, and A's
+  SIC reading takes A's original publication time and day (2024-09-10).
+- Change: chasing this showed that the PARSER bump itself was wrong. `going_concern_sql` reads only
+  readings at the current PARSER, so after deploy and before an approved re-read, every existing
+  reading would have vanished from the live screen. Readings of superseded bytes would never have
+  been re-read at all.
+  - Going-concern stays at PARSER 1. SIC has its own version (`SIC_PARSER`) and ledger,
+    `fsn_sic_files (name, sha256, parser, rows, loaded_at)`, in migration 22.
+  - `load_zip` runs each part only if its ledger lacks these bytes. Bytes already loaded for going
+    concern add only their SIC readings; their going-concern rows are never read or rewritten.
+  - With no Last-Modified, those SIC readings take the earlier load's `published_at` and
+    `fsn_files.known_date`.
+  - `ingest` treats a zip as done only when both ledgers hold its bytes.
+  - Test ::test_a_zip_loaded_before_sic_readings_loads_them_once replaces the parser-bump test:
+    going-concern rows are byte-identical, the parser column included. The going-concern suite gives
+    82 passed.
+
+### C3: fixed
+- Test: ::test_c3_an_out_of_range_sic_is_unknown (failed on 867a966, passes now).
+- Change: `read_sic` keeps only 1-9999; anything else is no reading, so the company stays unknown.
+
+Tests: test_m13_sic_as_of.py 15 passed; going-concern, backtest, M13 runner and schema 152 passed.
 
 ## Re-check (Codex)
 

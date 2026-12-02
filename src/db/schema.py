@@ -686,6 +686,16 @@ CREATE TABLE IF NOT EXISTS filing_sic (
     PRIMARY KEY (adsh, sha256, published_at)
 );
 CREATE INDEX IF NOT EXISTS filing_sic_cik ON filing_sic (cik, filed);
+-- Which zip bytes have their SIC readings loaded, and by which version. Separate from fsn_files, so
+-- adding SIC never re-reads or re-dates going-concern readings.
+CREATE TABLE IF NOT EXISTS fsn_sic_files (
+    name       VARCHAR   NOT NULL,
+    sha256     VARCHAR   NOT NULL,
+    parser     INTEGER   NOT NULL,
+    rows       INTEGER   NOT NULL,          -- SIC readings in those bytes
+    loaded_at  TIMESTAMP NOT NULL,
+    PRIMARY KEY (name, sha256)
+);
 """),
 
 ]

@@ -384,12 +384,17 @@ def survivorship_gap(con: duckdb.DuckDBPyConnection, dates: list[date]) -> float
 
 
 def sic_coverage(con: duckdb.DuckDBPyConnection, dates: list[date]) -> list[dict]:
-    """Per date, the priced cohort before the SIC filter (a priced span covering the date) split by
-    the SIC known then (M13 item 3): unknown, known non-financial, known financial or shell."""
+    """Per date, the investable priced cohort before the SIC filter, split by the SIC known then
+    (M13 item 3): unknown, known non-financial, known financial or shell. The cohort is the panel's
+    (review C1): each company's latest close by the date, as metrics_sql's px, in companies and
+    price_status, with the close at least MIN_PRICE."""
     out = []
     for d in dates:
         priced, unknown, nonfin, excluded = con.execute(f"""
-            WITH p AS (SELECT cik FROM price_status WHERE status = 'ok' AND first_date <= $as_of AND last_date >= $as_of),
+            WITH px AS (SELECT cik, close_raw FROM prices WHERE price_date <= $as_of
+                        QUALIFY row_number() OVER (PARTITION BY cik ORDER BY price_date DESC) = 1),
+            p AS (SELECT px.cik FROM px JOIN companies USING (cik) JOIN price_status USING (cik)
+                  WHERE px.close_raw >= {MIN_PRICE}),
             s AS ({sic_as_of_sql()})
             SELECT count(*), count(*) FILTER (WHERE s.sic IS NULL),
                    count(*) FILTER (WHERE s.sic IS NOT NULL AND NOT s.sic BETWEEN {FINANCIAL_SIC[0]} AND {FINANCIAL_SIC[1]}
@@ -462,9 +467,11 @@ def render_report(results: dict[str, dict[str, dict]], meta: dict) -> str:
     if cov:
         shares = [c["unknown_share"] for c in cov if c["unknown_share"] is not None]
         lines.append(f"- SIC as of each date (M13 item 3): unknown for {_pct(sum(shares) / len(shares) if shares else None)} "
-                     f"of the priced cohort on an average date, left out of picks and universe alike (an eligibility "
-                     f"rule; its effect can go either way). Per month: {[(str(c['as_of']), c['unknown'], c['known_nonfinancial'], c['known_excluded']) for c in cov]} "
-                     "(unknown, known non-financial, known financial or shell). Separate from the survivorship gap.")
+                     "of the investable priced cohort on an average date, left out of picks and universe alike (an "
+                     "eligibility rule; its effect can go either way). Separate from the survivorship gap. Per month "
+                     "(unknown of priced; known non-financial; known financial or shell):")
+        lines += [f"  - {c['as_of']}: {c['unknown']} of {c['priced']} unknown ({_pct(c['unknown_share'])}); "
+                  f"{c['known_nonfinancial']}; {c['known_excluded']}" for c in cov]
     else:
         lines.append("- SIC codes are today's (financial and shell exclusion), for every month.")
     unmeasured = {n: (s["horizons"][3]["unmeasured_dates"], s["monthly"]["months_unmeasured"])

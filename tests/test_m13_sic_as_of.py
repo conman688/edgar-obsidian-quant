@@ -101,14 +101,17 @@ def test_the_newest_submission_decides_not_the_newest_publication(con, tmp_path)
     assert sic(con, date(2026, 11, 25)) == 6321
 
 
-def test_the_parser_bump_re_reads_a_loaded_zip_once(con, tmp_path):
-    """Zips loaded at parser 1 (10-Ks only) load again for their SIC readings; going-concern
-    readings of the same bytes are replaced in place, keeping their date."""
+def test_a_zip_loaded_before_sic_readings_loads_them_once(con, tmp_path):
+    """A zip whose going-concern part is loaded (fsn_files, PARSER) loads its SIC readings once; its
+    going-concern rows are not read or touched again (they keep their parser, so the screen keeps
+    reading them)."""
     path = make_zip(tmp_path / "z.zip", [sub("k1", PORCH, "7372", "2026-07-29", form="10-K")])
-    con.execute("""INSERT INTO fsn_files VALUES ('2026_07_notes', DATE '2026-07-01', DATE '2026-07-31',
-                   'sha-z', TIMESTAMP '2026-08-05 13:31:41', DATE '2026-08-05', 1, 1, now())""")
+    gc.load_zip(con, path, "2026_07_notes", "sha-z", lm("2026-08-05"))
+    con.execute("DELETE FROM filing_sic"); con.execute("DELETE FROM fsn_sic_files")     # before this change
+    gcr = con.sql("SELECT * FROM going_concern_readings ORDER BY ALL").fetchall()
     gc.load_zip(con, path, "2026_07_notes", "sha-z", lm("2026-08-05"))
     assert sic(con, date(2026, 8, 5)) == 7372
+    assert con.sql("SELECT * FROM going_concern_readings ORDER BY ALL").fetchall() == gcr
     assert gc.load_zip(con, path, "2026_07_notes", "sha-z", lm("2026-08-05")) == 0
     assert con.sql("SELECT count(*) FROM filing_sic").fetchall()[0][0] == 1
 
@@ -176,3 +179,53 @@ def test_as_of_mode_refuses_without_readings(con, tmp_path):
     add_company(con, CIK, "ACME", cheap_company())
     with pytest.raises(RuntimeError, match="filing_sic"):
         backtest.run(con, date(2024, 8, 31), date(2024, 9, 30), tmp_path / "cache", leak_check=False, sic="as_of")
+
+
+# --- review round 1 (Codex) ---------------------------------------------------------------
+
+def test_c1_coverage_counts_the_investable_cohort_the_panel_sees(con, tmp_path):
+    """A $12 last close before as_of with an ended span and no SIC is in the panel; a $0.50 quote with
+    a known SIC is not (the $1 floor)."""
+    add_company(con, CIK, "ACME", cheap_company())
+    con.execute("UPDATE price_status SET last_date = DATE '2024-08-30' WHERE cik = ?", [CIK])
+    con.execute("DELETE FROM prices WHERE cik = ? AND price_date = ?", [CIK, AS_OF])
+    add_company(con, 2000, "PENNY", cheap_company(), price_now=0.5)
+    load(con, tmp_path, "2024_08_notes", [sub("p1", 2000, "3571", "2024-08-01")], "2024-08-07")
+    cov = backtest.sic_coverage(con, [AS_OF])
+    assert (cov[0]["priced"], cov[0]["unknown"], cov[0]["unknown_share"]) == (1, 1, 1.0)
+
+
+def test_c1_the_report_gives_each_months_unknown_share(con, tmp_path):
+    md = backtest.render_report({}, {"run_date": AS_OF, "start": AS_OF, "end": AS_OF, "cost_bps": 50,
+                                     "sic_coverage": [{"as_of": AS_OF, "priced": 4, "unknown": 1,
+                                                       "known_nonfinancial": 2, "known_excluded": 1,
+                                                       "unknown_share": 0.25}]})
+    assert "2024-09-03: 1 of 4 unknown (25.0%)" in md
+
+
+def test_c2_adding_sic_to_bytes_without_last_modified_republishes_no_going_concern_reading(con, tmp_path):
+    """Monthly A (no Last-Modified, loaded 2024-09-10) reads `none`; quarterly B (2024-10-15) reads
+    `gc` for the same 10-K. Loading A's SIC readings later must not give A a new publication."""
+    from tests.test_m12_going_concern import make_zip as gc_zip, tenk, GC_TEXT, NEUTRAL
+    a = gc_zip(tmp_path / "a.zip", [tenk("k1", "2024-08-01", NEUTRAL)])
+    gc.load_zip(con, a, "2024_08_notes", "sha-a", None, today=date(2024, 9, 10))
+    b = gc_zip(tmp_path / "b.zip", [tenk("k1", "2024-08-01", GC_TEXT)])
+    gc.load_zip(con, b, "2024q3_notes", "sha-b", lm("2024-10-15"))
+    con.execute("DELETE FROM filing_sic"); con.execute("DELETE FROM fsn_sic_files")     # before this change
+    before = con.sql("SELECT * FROM going_concern_readings ORDER BY ALL").fetchall()
+    gc.load_zip(con, a, "2024_08_notes", "sha-a", None, today=date(2024, 11, 20))
+    assert con.sql("SELECT * FROM going_concern_readings ORDER BY ALL").fetchall() == before
+    newest = con.sql("SELECT label FROM going_concern_readings WHERE adsh = 'k1' "
+                     "ORDER BY known_at DESC, published_at DESC LIMIT 1").fetchall()[0][0]
+    assert newest == "gc"
+    assert con.sql("SELECT count(*), min(known_at) FROM filing_sic WHERE sha256 = 'sha-a'").fetchall() == \
+        [(1, date(2024, 9, 10))]
+    assert con.sql("SELECT published_at FROM filing_sic WHERE sha256 = 'sha-a'").fetchall() == \
+        con.sql("SELECT published_at FROM going_concern_readings WHERE sha256 = 'sha-a'").fetchall()
+
+
+def test_c3_an_out_of_range_sic_is_unknown(con, tmp_path):
+    add_company(con, CIK, "ACME", cheap_company())
+    load(con, tmp_path, "2024_08_notes", [sub("a1", CIK, "10000", "2024-08-01")], "2024-08-07")
+    assert con.sql("SELECT count(*) FROM filing_sic").fetchall()[0][0] == 0
+    assert "ACME" not in universe(con, AS_OF, "as_of")
