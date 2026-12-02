@@ -1,5 +1,5 @@
 # Review: ROADMAP progress (2026-12-01)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -119,6 +119,15 @@ Main 7ed2c4e (#69 merged) is merged into this branch first, with no conflicts.
   benchmark are both priced-only, so results may carry survivorship bias in either direction, and
   that the gap bounds neither the excess nor its interval. The pre-registration is unchanged.
 - Live data: none read.
+
+## Re-check (Codex), round 2
+
+- C3 **agree** at `ff0b68887bda9f8e77a58297e17701fb7e5ec608`. The M13 result keeps
+  the verified 57.2% price coverage gap, states that the pick and benchmark estimates
+  use priced companies, and explains why the gap supplies no numerical bound. The
+  integration contains `7ed2c4e`, and the PR diff against it is solely the roadmap
+  and its review file. The preregistration and three merged run artifacts are unchanged.
+  C1 and C2 remain agreed.
 
 ## Outcome (user)
 
