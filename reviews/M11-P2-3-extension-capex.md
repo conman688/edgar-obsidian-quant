@@ -1,5 +1,5 @@
 # Review: M11-P2-3 2d reviewed company-specific capex (LPG)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -143,6 +143,16 @@ main `b440943`. Both required jobs for this response were pending.
   CTE `pit` and no CTE named `x`. Red: the plan had three `x` CTEs (m11-phase2/p23_round2_red.out).
   Green with the lineage file: 45 passed (p23_round2_green.out); the edge, cutoff, dedupe and
   issuer tests are unchanged. The default (non-lineage) metrics SQL is unchanged, so the pin holds.
+
+### Round 2 recheck at `4696c9e9090c149e6fca48924cc6782e47218496`
+
+- **C3 agree.** The ordinary lineage metrics query no longer materializes any `x` CTE on the
+  independent 200,008-row fixture. Peak buffer memory was about 93 MB, compared with 111 MB
+  on the prior main lineage expression and 202 MB before this fix. The 47 focused extension,
+  lineage, pin and cache tests passed. They cover the original C1 and C2 regressions.
+
+The review is resolved at this code and main base `b440943`. Both required checks were pending
+on the response head. Merge requires both green on the final head and current main in the branch.
 
 ## Outcome (user)
 
