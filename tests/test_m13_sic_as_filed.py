@@ -9,7 +9,7 @@ backdated: it counts from its own zip's date, as in `as_of`.
 
 `as_of` is unchanged. The live screen keeps `companies.sic`.
 """
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -19,7 +19,8 @@ from src.db.schema import connect
 from src.screen import metrics_sql
 from tests.test_failure_modes import CIK
 from tests.test_m4_screen import AS_OF, add_company, cheap_company
-from tests.test_m13_sic_as_of import PORCH, load, sub
+from src.ingestion import going_concern as gc
+from tests.test_m13_sic_as_of import PORCH, load, make_zip, sub
 
 
 @pytest.fixture
@@ -53,9 +54,12 @@ def test_a_real_sic_change_inside_one_zip_moves_at_the_filing(con, tmp_path):
 
 
 def test_a_republished_reading_with_a_new_sic_is_never_backdated(con, tmp_path):
+    """Review C2: a later conflicting edition makes the submission ambiguous, so neither edition is
+    dated by the filing; each counts from its own zip, as in as_of."""
     load(con, tmp_path, "2026_07_notes", [sub("a1", PORCH, "7372", "2026-07-29")], "2026-08-05", sha="v1")
     load(con, tmp_path, "2026_07_notes", [sub("a1", PORCH, "6321", "2026-07-29")], "2026-09-10", sha="v2")
-    assert sic(con, date(2026, 7, 30), "as_filed") == 7372
+    assert sic(con, date(2026, 7, 30), "as_filed") is None
+    assert sic(con, date(2026, 8, 5), "as_filed") == 7372
     assert sic(con, date(2026, 9, 9), "as_filed") == 7372
     assert sic(con, date(2026, 9, 10), "as_filed") == 6321
 
@@ -104,3 +108,51 @@ def test_as_filed_mode_refuses_without_readings(con, tmp_path):
 def test_the_cli_offers_as_filed():
     args = cli.build_parser().parse_args(["backtest", "--sic", "as_filed"])
     assert args.sic == "as_filed"
+
+
+# --- review round 1 (Codex) ---------------------------------------------------------------
+
+def edition(con, tmp_path, name, subs, when, sha):
+    """One zip edition published at an exact UTC time."""
+    path = make_zip(tmp_path / f"{name}-{sha}.zip", subs)
+    return gc.load_zip(con, path, name, sha, datetime.fromisoformat(when).replace(tzinfo=timezone.utc))
+
+
+def test_c1_a_zip_published_on_the_filing_day_counts_only_from_the_next_day(con, tmp_path):
+    """First reading: a zip dated the filing day does not prove the header was public before that
+    day's close."""
+    edition(con, tmp_path, "2025q1_notes", [sub("j", PORCH, "7372", "2025-01-27", form="8-K")],
+            "2025-01-27T23:00:00", "s1")
+    assert sic(con, date(2025, 1, 27), "as_filed") is None
+    assert sic(con, date(2025, 1, 28), "as_filed") == 7372
+    assert sic(con, date(2025, 1, 27), "as_of") == 7372                 # strict as_of unchanged
+
+
+def test_c1_a_zip_dated_fallback_reading_also_waits_for_the_next_day(con, tmp_path):
+    """Two conflicting editions, both on the filing day at different times: the zip-dated path."""
+    edition(con, tmp_path, "2025q1_notes", [sub("j", PORCH, "7372", "2025-01-27")], "2025-01-27T13:00:00", "s1")
+    edition(con, tmp_path, "2025q1_notes", [sub("j", PORCH, "6199", "2025-01-27")], "2025-01-27T20:00:00", "s2")
+    assert sic(con, date(2025, 1, 27), "as_filed") is None
+    assert sic(con, date(2025, 1, 28), "as_filed") == 6199
+
+
+@pytest.mark.parametrize("shas", [("a", "b"), ("b", "a")])
+def test_c2_conflicting_editions_published_together_stay_unknown(con, tmp_path, shas):
+    """Same accession, same publication time, two SICs: the hash order proves nothing, so the
+    submission gives no SIC (unknown), never an early or a hash-chosen value."""
+    load(con, tmp_path, "2024q4_notes", [sub("old", PORCH, "3571", "2024-12-02")], "2025-01-05")
+    edition(con, tmp_path, "2025q1_notes", [sub("j", PORCH, "6199", "2025-01-27")], "2026-04-07T13:31:41", shas[0])
+    edition(con, tmp_path, "2025q1_notes", [sub("j", PORCH, "7372", "2025-01-27")], "2026-04-07T13:31:41", shas[1])
+    assert sic(con, date(2025, 1, 28), "as_filed") == 3571                 # the conflict is not dated early
+    assert sic(con, date(2026, 4, 7), "as_filed") is None                  # newest submission ambiguous
+
+
+def test_c2_adding_conflicting_evidence_moves_the_fingerprint_back_to_the_filing(con, tmp_path):
+    add_company(con, CIK, "ACME", cheap_company())
+    load(con, tmp_path, "2026_10_notes", [sub("a1", CIK, "3571", "2024-08-01")], "2026-11-04", sha="v1")
+    at = backtest._input_hashes(con, "as_first_reported", sic="as_filed")
+    before = at(date(2024, 8, 2))
+    load(con, tmp_path, "2026_10_notes", [sub("a1", CIK, "6022", "2024-08-01")], "2026-11-20", sha="v2")
+    at = backtest._input_hashes(con, "as_first_reported", sic="as_filed")
+    assert at(date(2024, 8, 2)) != before
+    assert sic(con, date(2024, 8, 2), "as_filed", CIK) is None
