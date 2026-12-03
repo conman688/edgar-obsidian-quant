@@ -1,5 +1,5 @@
 # Review: M11-P2-2 2c debt confirmed zero
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -149,7 +149,32 @@ Logs: edgar-obsidian-quant-checks/m11-phase2/p22_round1_red.out and p22_round1_g
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+### Round 1 recheck at `a343b98329f02cd7db0cee3833ab6018b5439308`
+
+Code `063361f37976f82191e6fe7bb788f86553bd01d2`. Claude's measurement follow-up changes only this file.
+
+- **C1 agree.** The saved, untrimmed CAVA filing now returns `not_found` through `read_filing`.
+  It identifies the $107,462,000 `AccruedLiabilitiesCurrent` row labelled "Accrued expenses and
+  other" as an aggregate. Claude's updated backup output independently shows CAVA stays
+  quarantined with debt missing. It reports 2 proofs, 39 not found, and 2 errors over 43 targets,
+  with DINO and GIII still shortlisted and zero changes outside the targets.
+- **C2 agree on the reported case.** A populated current `ShortTermBorrowings` cell with only a
+  prior-period fact blocks the proof despite a $1,000 residual within the rounding budget. A
+  blank cell with only a prior-period fact can be omitted. C5 covers the inverse mismatch.
+- **C3 agree.** With a qualifying insider buy, the independent screen kept $1M of current debt,
+  `stale_debt`, and quarantine both before and after storing a zero proof. The older $2M debt line
+  no longer lets the proof overwrite the current amount.
+- **C4 agree.** The mocked filing reader rejects a EUR payable in a USD statement. The unit
+  definition, including a valid USD alias, determines the currency.
+
+### C5. A fact for a blank balance-sheet cell can falsely prove zero debt
+- Severity: high. The proof can clear `missing_debt` and put a company on the shortlist without complete liability coverage for the selected column.
+- Where: src/ingestion/debt_zero.py:246-283.
+- Evidence: `shown` is consulted only when `at` is empty. I used a two-column R page with a blank June 30 `TaxesPayableCurrent` cell, six displayed non-debt lines whose instance facts sum to $100M, and a $101M liability total. The instance also contained a June 30 $1M tax fact. The parser correctly reported the tax cell as blank, but reconciliation included the fact from outside the selected column and returned `ok`. Through `fetch_debt_zero` and the normal in-memory screen, ACME went from missing debt and quarantine to zero debt and shortlist. Without the blank row's fact the $1M gap is far beyond the rounding budget. An unmatched row cell count also bypasses the check when `at` is populated.
+- Test: In a mocked filing, give an otherwise listed row a blank selected cell and a same-date instance fact that would close an above-budget gap. Assert no proof is written and the screen keeps `missing_debt` and quarantine. Exercise a row whose cells cannot be mapped to the headers even though the instance supplies a fact. Keep the positive prior-only case with a blank current cell and no current fact.
+
+All checks used mocked or saved filings and in-memory databases. This branch's merge also remains
+subject to a fresh check after integrating current main and passing required CI.
 
 ## Outcome (user)
 
