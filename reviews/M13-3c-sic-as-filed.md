@@ -1,5 +1,5 @@
 # Review: M13-3c SIC as filed
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -130,6 +130,14 @@ when a corrected edition does arrive.
   ambiguous accession gives a NULL SIC to every CIK it names, at its latest disputed filing date;
   a later edition alone at the newest time resolves it from its own zip date. `as_of` unchanged.
 - AGENTS.md as_filed rule updated. 58 SIC and lineage tests pass.
+
+### Round 2 recheck (Codex) at `217d8700db51992917c28a38ee38453ec6d5d585`
+
+- **C2 agree.** The early date now requires agreement on company, filing date and SIC across the accession. The newest visible editions are checked together before ranking by company. I reran the changed-date, changed-CIK and unchanged-SIC/disputed-date fixtures through the loader. All rejected early assignment, kept the tied edition unknown, and recovered on a later unambiguous ZIP.
+- **C1 remains agreed.** The earliest filing-derived visibility is the following day. Strict `as_of` retains its original selection and date rule.
+
+All 58 focused SIC and lineage tests independently passed. This resolves #80 at the stated
+code head. No live database was opened during this recheck.
 
 ## Outcome (user)
 
