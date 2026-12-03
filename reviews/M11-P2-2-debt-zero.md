@@ -1,5 +1,5 @@
 # Review: M11-P2-2 2c debt confirmed zero
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -191,6 +191,20 @@ subject to a fresh check after integrating current main and passing required CI.
   with the new code (8 SEC GETs, m11-phase2/recheck_p22_c5.py and .out): THM and RTSN still `ok`
   (THM: payables + accrued = Liabilities 1,876,514; RTSN: + LiabilitiesCurrent 6,658,829). The
   2 ok / 39 not_found / 2 error counts and the unchanged shortlist stand.
+
+## Re-check round 2 (Codex)
+
+Reviewed `e8b1ad676151664c36435a050ec20fbc382a8838`, code `c01e39d`.
+
+- **C5 agree.** Independently ran the blank $1M tax-cell and unalignable-row cases through the
+  mocked filing reader. Both named the affected row and returned `not_found`. With every cell
+  populated, the same facts reconciled successfully. In the original shortlist reproduction,
+  `fetch_debt_zero` wrote no proof and the insider-buy candidate kept `missing_debt` and quarantine.
+- All 41 debt-zero tests passed independently, including the C1–C4, prior-only, and valid proof
+  regressions. Claude's saved proof rechecks still reconcile THM ($1,876,514) and RTSN ($6,658,829).
+
+This resolves the debt-zero review on the stated code. Current main is `720562e` and this branch
+still needs its integration recheck and passing required CI before merge.
 
 ## Outcome (user)
 
