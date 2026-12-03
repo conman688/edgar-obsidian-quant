@@ -1,0 +1,39 @@
+{
+ "ticker": "CAVA",
+ "accn": "0001628280-26-070344",
+ "source": [
+  {
+   "ticker": "CAVA",
+   "accn": "0001628280-26-070344",
+   "url": "https://www.sec.gov/Archives/edgar/data/1639438/000162828026070344/index.json",
+   "sha256": "0fd33a39e89aaeba6f382701f47e0dac1e9394d7b2039344d5f8ecfeddfc8c0e",
+   "bytes": 6901,
+   "fetched_at": "2026-12-03T01:17:52+00:00"
+  },
+  {
+   "ticker": "CAVA",
+   "accn": "0001628280-26-070344",
+   "url": "https://www.sec.gov/Archives/edgar/data/1639438/000162828026070344/cava-20261004_htm.xml",
+   "sha256": "0cf632ae8b8a0079cb813b154d8eb14f9a45fd99ccb08f8fa803e89a53e05df9",
+   "bytes": 875447,
+   "fetched_at": "2026-12-03T01:17:52+00:00"
+  },
+  {
+   "ticker": "CAVA",
+   "accn": "0001628280-26-070344",
+   "url": "https://www.sec.gov/Archives/edgar/data/1639438/000162828026070344/FilingSummary.xml",
+   "sha256": "10da1e18b888b275e3c18e5a874a54de8d7368688e59847a320c98c781f7a064",
+   "bytes": 30307,
+   "fetched_at": "2026-12-03T01:17:52+00:00"
+  },
+  {
+   "ticker": "CAVA",
+   "accn": "0001628280-26-070344",
+   "url": "https://www.sec.gov/Archives/edgar/data/1639438/000162828026070344/R2.htm",
+   "sha256": "c15c927dd57b67ca1b6a52f4b50f250d8f7cce9368811f9ca9e9691e6851ed4e",
+   "bytes": 123326,
+   "fetched_at": "2026-12-03T01:17:52+00:00"
+  }
+ ],
+ "trimmed_instance": "facts of the R2 elements and their contexts and units, from cava-20261004_htm.xml"
+}

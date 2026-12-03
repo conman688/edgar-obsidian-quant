@@ -31,7 +31,7 @@ from src.db.schema import connect
 from src.ingestion import (companyfacts, events_8k, factors, form4_sources, form13f, form144, form_index,
                            going_concern, macro, prices, reference, sched13, short_interest)
 from src.ingestion.sec import SecClient, sha256_file
-from src.ingestion import cover_shares
+from src.ingestion import cover_shares, debt_zero
 from src.ingestion.filing_text import RunCache, fetch_sections
 from src.ingestion.related_party import fetch_related_party
 from src.journal import REVIEW_DAYS
@@ -491,8 +491,10 @@ def cmd_fetch_text(args, con=None) -> None:
     # M11 2b: quarantined no_cover_count names only (C6). One run cache for their filings, so an
     # instance M10 already read is not fetched again (C5).
     targets = [t for t in cover_shares.targets(rows) if not args.cik or t[0] in args.cik]   # --cik: only those (C5)
+    # M11 2c: quarantined missing or stale debt (none_found, tag_candidates), on the same run cache.
+    dz_targets = [t for t in debt_zero.targets(con, rows, args.as_of) if not args.cik or t[0] in args.cik]
     cache = RunCache(_client(), {f"https://www.sec.gov/Archives/edgar/data/{c}/{a.replace('-', '')}/"
-                                 for c, a, _ in targets})
+                                 for c, a, *_ in targets + dz_targets})
     t0 = time.perf_counter()
     got = fetch_sections(con, _client(), ciks, args.as_of)
     print(f"10-K risk factors for {len(ciks)} companies as of {args.as_of}: "
@@ -505,6 +507,11 @@ def cmd_fetch_text(args, con=None) -> None:
     cv = cover_shares.fetch_cover(con, cache, targets)
     print(f"M11 cover shares per class for {len(targets)} quarantined filings: {cv['ok']} with class counts, "
           f"{cv['not_found']} with none, {cv['error']} could not be read (retried next run), "
+          f"in {time.perf_counter() - t0:.0f}s")
+    t0 = time.perf_counter()
+    dzr = debt_zero.fetch_debt_zero(con, cache, dz_targets)
+    print(f"M11 debt confirmed zero for {len(dz_targets)} quarantined filings: {dzr['ok']} proved, "
+          f"{dzr['not_found']} not proved, {dzr['error']} could not be read (retried next run), "
           f"in {time.perf_counter() - t0:.0f}s")
 
 

@@ -65,6 +65,10 @@ locks the database.
   publication (Last-Modified), never the 10-K's filing date, and only with every month of the
   450-day window loaded. A changed reading in republished bytes counts only from those bytes'
   date.
+- Debt confirmed zero (M11 2c) only from the latest 10-K or 10-Q filed by as_of, its balance-sheet
+  column dated the screen's `bs_date`, every liability row on the fixed non-debt list (each counted
+  once; a subtotal only with its own rows) and reconciling to `Liabilities` within the `decimals`
+  budget. A newer 10-K or 10-Q ends the proof; it never replaces debt reported at `bs_date`.
 - M12 signals (`signals`, insider-sell columns) are informational: they never change a filter,
   status, rank or the shortlist until a backtest variant positive in both halves is approved.
 - Factor files (M12-A5) are dated snapshots checked against their sha256 manifest. They explain
