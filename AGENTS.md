@@ -54,6 +54,10 @@ locks the database.
 - SIC as of a date (M13 item 3, backtest `--sic as_of`) comes only from FSN `sub` readings public
   by then (the later of the filing date and the zip bytes' Last-Modified), never today's
   `companies.sic`. Unknown is excluded from picks and universe alike and counted each month.
+- Issuer lineage (M13 item 3, backtest `--lineage`) applies a reviewed edge (src/db/lineage.py) only
+  from the latest of its effective date, succession filing and cover filing, only 1:1 with full
+  evidence and the priced class, one edge per CIK pair. Facts keep their own accession and filing
+  date; only a fact both CIKs report in the same accession, tag, unit and period is kept once.
 - Going-concern readings (M12) are read only from the Financial Statement and Notes zip's
   publication (Last-Modified), never the 10-K's filing date, and only with every month of the
   450-day window loaded. A changed reading in republished bytes counts only from those bytes'

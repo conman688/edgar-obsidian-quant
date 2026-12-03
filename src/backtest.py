@@ -39,6 +39,7 @@ from src.obsidian.writer import atomic_write, upsert_note
 from src.ingestion.factors import Snapshot
 from src.screen import FINANCIAL_SIC, SHELL_SIC, Filters, SicMode, metrics_sql, rank_sql
 from src.db.queries import sic_as_of_sql
+from src.db.lineage import ACTIVE_FROM_SQL, active_edges_sql
 
 HORIZONS = (1, 3, 6, 12)
 EXIT_GAP_DAYS = 10          # last close this far before the exit date: stopped trading
@@ -98,6 +99,14 @@ _DATED_INPUTS = {
 }
 # SIC readings (M13 item 3), dated by the day each is public: an input only with sic="as_of".
 _SIC_INPUT = ("filing_sic", "known_at", "adsh, cik, sic, form, filed, sha256, published_at, known_at")
+# Lineage edges with their class pairs (M13 item 3, C3), dated by the day each takes effect: an input
+# only with lineage=True. Adding, correcting or removing an edge moves months from that day on.
+_LINEAGE_INPUT = ("(SELECT l.*, c.predecessor_class, c.successor_class, c.symbol, "
+                  f"coalesce({ACTIVE_FROM_SQL}, l.effective, DATE '1900-01-01') AS active_from "
+                  "FROM issuer_lineage l LEFT JOIN issuer_lineage_classes c USING (predecessor_cik, successor_cik))",
+                  "active_from", "predecessor_cik, successor_cik, effective, succession_accn, succession_form, "
+                  "succession_filed, succession_locator, succession_quote, cover_accn, cover_filed, cover_locator, "
+                  "cover_quote, share_ratio, predecessor_class, successor_class, symbol")
 _STATIC_INPUTS = {
     "splits": ("splits", "cik, ex_date, ratio"),
     "concept_map": ("concept_map", "concept, taxonomy, tag, unit, priority"),
@@ -109,13 +118,14 @@ _STATIC_INPUTS = {
 
 
 def _input_hashes(con: duckdb.DuckDBPyConnection, policy: Policy,
-                  sic: SicMode = "today") -> Callable[[date], list[int]]:
+                  sic: SicMode = "today", lineage: bool = False) -> Callable[[date], list[int]]:
     """Returns a function giving, for a date, the hash of every input visible by then. Facts
     become visible on their filing date, or their period end for the leaky policy. With
     sic="as_of" the SIC readings are a dated input too, from the day each is public."""
     key = "period_end" if policy == "leaky_period_end" else "filed"
     prefix: dict[str, tuple[list[date], list[int]]] = {}
-    dated = {**_DATED_INPUTS, **({"sic": _SIC_INPUT} if sic == "as_of" else {})}
+    dated = {**_DATED_INPUTS, **({"sic": _SIC_INPUT} if sic == "as_of" else {}),
+             **({"lineage": _LINEAGE_INPUT} if lineage else {})}
     for name, (table, day, cols) in dated.items():
         day = day.format(key=key)
         # hash(hash(...)): DuckDB's multi-column hash is linear in each column, so one identical
@@ -149,20 +159,20 @@ def _fingerprint(sql: str, hashes: list[int]) -> str:
     return hashlib.sha256(json.dumps([sql, hashes]).encode()).hexdigest()[:24]
 
 
-def _snapshot_dir(cache_dir: Path, policy: Policy, sic: SicMode) -> Path:
-    """One folder per policy; the as-of SIC universe keeps its own, so neither mode overwrites the other."""
-    return cache_dir / (policy if sic == "today" else f"{policy}-sic_as_of")
+def _snapshot_dir(cache_dir: Path, policy: Policy, sic: SicMode, lineage: bool = False) -> Path:
+    """One folder per policy and mode (as-of SIC, lineage), so no mode overwrites another."""
+    return cache_dir / (policy + ("-sic_as_of" if sic == "as_of" else "") + ("-lineage" if lineage else ""))
 
 
 def snapshots(con: duckdb.DuckDBPyConnection, dates: list[date], policy: Policy, cache_dir: Path,
               insider_window_days: int = 90, progress: Callable[[date, bool], None] | None = None,
-              sic: SicMode = "today") -> int:
+              sic: SicMode = "today", lineage: bool = False) -> int:
     """Write metrics-<date>.parquet per date under the policy's folder. Returns how many were
     (re)computed; a snapshot whose fingerprint still matches is kept."""
-    out = _snapshot_dir(cache_dir, policy, sic)
+    out = _snapshot_dir(cache_dir, policy, sic, lineage)
     out.mkdir(parents=True, exist_ok=True)
-    sql = metrics_sql(insider_window_days, policy, sic)
-    hashes_at = _input_hashes(con, policy, sic)
+    sql = metrics_sql(insider_window_days, policy, sic, lineage)
+    hashes_at = _input_hashes(con, policy, sic, lineage)
     computed = 0
     for d in dates:
         path = out / f"metrics-{d.isoformat()}.parquet"
@@ -383,18 +393,20 @@ def survivorship_gap(con: duckdb.DuckDBPyConnection, dates: list[date]) -> float
     return row[0][0]
 
 
-def sic_coverage(con: duckdb.DuckDBPyConnection, dates: list[date]) -> list[dict]:
+def sic_coverage(con: duckdb.DuckDBPyConnection, dates: list[date], lineage: bool = False) -> list[dict]:
     """Per date, the investable priced cohort before the SIC filter, split by the SIC known then
     (M13 item 3): unknown, known non-financial, known financial or shell. The cohort is the panel's
     (review C1): each company's latest close by the date, as metrics_sql's px, in companies and
-    price_status, with the close at least MIN_PRICE."""
+    price_status, with the close at least MIN_PRICE. With lineage, without the predecessors of
+    edges in force, as metrics_sql drops them (3b review C3)."""
+    drop = f"\n                  AND px.cik NOT IN (SELECT predecessor_cik FROM ({active_edges_sql()}))" if lineage else ""
     out = []
     for d in dates:
         priced, unknown, nonfin, excluded = con.execute(f"""
             WITH px AS (SELECT cik, close_raw FROM prices WHERE price_date <= $as_of
                         QUALIFY row_number() OVER (PARTITION BY cik ORDER BY price_date DESC) = 1),
             p AS (SELECT px.cik FROM px JOIN companies USING (cik) JOIN price_status USING (cik)
-                  WHERE px.close_raw >= {MIN_PRICE}),
+                  WHERE px.close_raw >= {MIN_PRICE}{drop}),
             s AS ({sic_as_of_sql()})
             SELECT count(*), count(*) FILTER (WHERE s.sic IS NULL),
                    count(*) FILTER (WHERE s.sic IS NOT NULL AND NOT s.sic BETWEEN {FINANCIAL_SIC[0]} AND {FINANCIAL_SIC[1]}
@@ -474,6 +486,10 @@ def render_report(results: dict[str, dict[str, dict]], meta: dict) -> str:
                   f"{c['known_nonfinancial']}; {c['known_excluded']}" for c in cov]
     else:
         lines.append("- SIC codes are today's (financial and shell exclusion), for every month.")
+    if meta.get("lineage"):
+        lines.append("- Issuer lineage (M13 item 3): a successor reads its predecessor's facts, and the predecessor "
+                     "leaves the universe, from each reviewed edge's activation date (src/db/lineage.py). Before "
+                     "it, the successor's prices (today's ticker map) have no facts: a coverage limit, not filled.")
     unmeasured = {n: (s["horizons"][3]["unmeasured_dates"], s["monthly"]["months_unmeasured"])
                   for n, by in results.items() for p, s in by.items() if p == "as_first_reported"}
     lines.append(f"- Dates left out because a pick's return was unknown (3m dates, 1m strategy months): {unmeasured}.")
@@ -497,7 +513,7 @@ def write_report(md: str, run_date: date, reports_dir: Path, vault_dir: Path | N
 
 def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir: Path, cost_bps: float = 50,
         leak_check: bool = True, progress: Callable[[str, date, bool], None] | None = None,
-        factors: Snapshot | None = None, sic: SicMode = "today") -> tuple[str, dict]:
+        factors: Snapshot | None = None, sic: SicMode = "today", lineage: bool = False) -> tuple[str, dict]:
     if sic == "as_of" and not con.execute("SELECT 1 FROM filing_sic LIMIT 1").fetchall():
         raise RuntimeError("sic=as_of needs SIC readings in filing_sic (ingest fsn at parser 2); none are loaded")
     dates = month_ends(start, end)
@@ -505,8 +521,8 @@ def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir: Path,
     results: dict[str, dict[str, dict]] = {}
     for policy in policies:
         snapshots(con, dates, policy, cache_dir,
-                  progress=(lambda d, c, p=policy: progress(p, d, c)) if progress else None, sic=sic)
-        files = [str(_snapshot_dir(cache_dir, policy, sic) / f"metrics-{d.isoformat()}.parquet") for d in dates]
+                  progress=(lambda d, c, p=policy: progress(p, d, c)) if progress else None, sic=sic, lineage=lineage)
+        files = [str(_snapshot_dir(cache_dir, policy, sic, lineage) / f"metrics-{d.isoformat()}.parquet") for d in dates]
         con.execute(f"CREATE OR REPLACE TEMP TABLE bt_snap AS SELECT * FROM read_parquet({files})")
         con.execute(f"CREATE OR REPLACE TEMP TABLE bt_panel AS {panel_sql('bt_snap')}")
         for name, f in VARIANTS.items():
@@ -522,6 +538,6 @@ def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir: Path,
              for name, by in results.items()} if factors else None)
     meta = {"run_date": date.today(), "start": dates[0], "end": dates[-1], "cost_bps": cost_bps,
             "survivorship_gap": survivorship_gap(con, dates), "leak_check": leak, "variants": VARIANTS,
-            "sic": sic, "sic_coverage": sic_coverage(con, dates) if sic == "as_of" else None,
+            "sic": sic, "sic_coverage": sic_coverage(con, dates, lineage) if sic == "as_of" else None, "lineage": lineage,
             "factors": factors, "attribution": attr}
     return render_report(results, meta), {"results": results, "meta": meta}
