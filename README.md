@@ -371,6 +371,8 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 - 8-K events (M12) are known from their SEC filing date (`filed <= as_of`), never the acceptance
   time. Items are SEC's raw string, matched as whole tokens; the legacy numbers used before
   2004-08-23 are not mapped to the current ones.
+- S-3 and 424B filings (M13 item 2) are known from their filing date. `shelf_activity` and
+  `prospectus_activity` are informational signals for one in the last 90 days, from the form only.
 - NT 10-K / NT 10-Q notices (M12) are known from their filing date. Their report date is SEC
   metadata that can name the wrong period, so it is stored but never read: the screen does not
   infer whether the late report came. Counts are NULL until a snapshot's notices are loaded, and
