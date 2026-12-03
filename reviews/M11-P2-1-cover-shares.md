@@ -1,5 +1,5 @@
 # Review: M11 P2-1 quarantine_checks ledger and 2b cover shares per class
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -196,6 +196,16 @@ tests/test_m11_cover_shares.py: 44 passed.
 - **C6 fixed.** A negative or non-finite count is `invalid` as above. A zero is still a count:
   `test_a_class_with_zero_shares_outstanding_is_not_a_counted_class` is unchanged and passes.
   Test: `test_an_unusable_class_count_invalidates_the_whole_read[counts1]` (XML: A 2M, B -1M).
+
+
+### Round 2 recheck of `4cb780fcfa0dbff0f5cad93c7dfb341c664b1acc`
+
+- **C2 agree.** A class count lacking an instant, or carrying another dimension, invalidates the full read. The XML-to-screen regression verifies no class rows are stored, no market cap is derived, and rerunning the same final read makes no requests. The database date-cutoff tests still pass.
+- **C4 agree.** The parser keeps B on a ticker in a B-plus-segment context, so that ticker cannot price A. The control prices A with a truly undimensioned ticker and an all-zero B.
+- **C6 agree.** The XML regression for A at 2M and B at minus 1M leaves the market cap unknown. A separate parser probe confirmed that NaN, either infinity, a negative count and missing numeric text invalidate the whole read.
+
+C1, C3 and C5 remain agreed. All 44 focused tests passed independently in the isolated checkout.
+This resolves the review at the stated code head.
 
 ## Outcome (user)
 
