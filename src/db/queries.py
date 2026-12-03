@@ -1183,13 +1183,48 @@ def going_concern_sql() -> str:
     """
 
 
-def sic_as_of_sql() -> str:
+def sic_readings_sql(mode: str = "as_of") -> str:
+    """filing_sic with known_from, the day each reading counts from (M13 item 3).
+
+    as_of: its known_at (the later of the filing date and the zip bytes' Last-Modified).
+    as_filed (item 3c): SUB.sic is the EDGAR header value of the filing, public once EDGAR has
+    disseminated it. A filing can be disseminated after the close of its filing date, so nothing
+    counts before the day after the filing (review C1). A submission whose readings all agree counts
+    from that day, its zip's date notwithstanding. A submission whose readings differ in SIC, CIK or
+    filing date proves no original header value (review C2): each reading counts only from its own
+    zip's date, and still never before the day after the filing."""
+    if mode == "as_of":
+        return "SELECT *, known_at AS known_from FROM filing_sic"
+    if mode != "as_filed":
+        raise ValueError(f"no SIC dating mode {mode!r}")
+    return """SELECT *, CASE WHEN count(DISTINCT (cik, filed, sic)) OVER (PARTITION BY adsh) = 1 THEN filed + 1
+                         ELSE greatest(known_at, filed + 1) END AS known_from
+              FROM filing_sic"""
+
+
+def sic_as_of_sql(mode: str = "as_of") -> str:
     """Per company, the SIC as of $as_of (M13 item 3): the newest submission (filed, then adsh) with
-    a reading public by as_of, in its newest such reading. No reading: no row (unknown), never
-    today's companies.sic. Binds $as_of."""
-    return """
-    WITH r AS (SELECT * FROM filing_sic WHERE known_at <= $as_of
-               QUALIFY row_number() OVER (PARTITION BY adsh ORDER BY published_at DESC, sha256 DESC) = 1)
+    a reading counted by as_of (sic_readings_sql's known_from for the mode), in its newest such
+    reading. No reading: no row (unknown), never today's companies.sic. Binds $as_of.
+
+    as_filed: when the newest counted readings of a submission share a publication time and
+    differ in SIC, CIK or filing date, the hash order proves nothing: that submission gives NULL
+    (unknown) to every company it names, dated by its latest disputed filing date, and a company is
+    unknown while it is its newest (review C2, round 2). as_of keeps its order."""
+    if mode == "as_filed":
+        # Ambiguity is decided per accession on (cik, filed, sic) together, before ranking a
+        # company's filings (review round 2): an ambiguous accession gives NULL to every company it
+        # names, at its latest disputed filing date.
+        newest = """k AS (SELECT * FROM ({readings}) WHERE known_from <= $as_of
+               QUALIFY rank() OVER (PARTITION BY adsh ORDER BY published_at DESC) = 1),
+    a AS (SELECT adsh, count(DISTINCT (cik, filed, sic)) = 1 AS clean, max(filed) AS last_filed FROM k GROUP BY adsh),
+    r AS (SELECT DISTINCT k.adsh, k.cik, a.last_filed AS filed, CASE WHEN a.clean THEN k.sic END AS sic
+          FROM k JOIN a USING (adsh))"""
+    else:
+        newest = """r AS (SELECT * FROM ({readings}) WHERE known_from <= $as_of
+               QUALIFY row_number() OVER (PARTITION BY adsh ORDER BY published_at DESC, sha256 DESC) = 1)"""
+    return f"""
+    WITH {newest.format(readings=sic_readings_sql(mode))}
     SELECT cik, sic, adsh AS sic_adsh, filed AS sic_filed FROM r
     QUALIFY row_number() OVER (PARTITION BY cik ORDER BY filed DESC, adsh DESC) = 1
     """

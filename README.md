@@ -124,7 +124,10 @@ Safeguards and limits:
   return across it is left out.
 - Survivorship: free prices exist only for companies listed today. On an average date 57% of
   active non-financial filers have no price (mostly later delisted), so results are an upper bound.
-- SIC codes (the financial exclusion) and tickers are today's, not as of each date.
+- Tickers are today's. SIC codes (the financial exclusion) are today's by default. `--sic as_of`
+  reads the FSN `sub` SIC known each month, dated by its zip's publication (none before
+  2020-12-22, SEC's oldest Last-Modified); `--sic as_filed` dates the same readings by their
+  filing. In both, a company with no reading yet is excluded and counted each month.
 
 ## Obsidian vault
 
