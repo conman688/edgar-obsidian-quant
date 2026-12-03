@@ -11,6 +11,7 @@ from datetime import date
 import duckdb
 
 from src.db.pit import Policy, concepts_sql, latest_instant_sql, ttm_flow_sql
+from src.issue_checks import PERIODIC_FORMS
 
 
 def share_count_trend(con: duckdb.DuckDBPyConnection, as_of: date, policy: Policy = "as_last_known"):
@@ -155,58 +156,66 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -
             QUALIFY exact OR NOT bool_or(exact) OVER (PARTITION BY px.cik))
         GROUP BY cik
     ),
-    -- M11 2b (P2-1): cover shares per class from the newest complete read filed by as_of (an error
-    -- read is no answer and is skipped; a newer not_found read hides older counts). Market cap only
-    -- from the two proved cases (C2); see src/ingestion/cover_shares.py.
-    cread AS (
-        SELECT cik, accn FROM quarantine_checks
-        WHERE family = 'm11_cover' AND filed <= $as_of AND status IN ('ok', 'not_found')
+    -- M11 2b (P2-1): cover shares per class, only from a read of the latest 10-K or 10-Q filed by
+    -- as_of (Codex C3): an older read, or an error on the latest filing, proves nothing about it.
+    -- A not_found read of the latest filing means no class counts. See src/ingestion/cover_shares.py.
+    cper AS (
+        -- Phase 1's `per`: the latest periodic accession known by as_of, under pit.py's guards, for
+        -- the issuers that have a cover read at all.
+        SELECT cik, accn FROM (
+            SELECT f.cik, f.accn, min(f.form) AS form, min(f.filed) AS filed
+            FROM xbrl_facts f
+            SEMI JOIN (SELECT DISTINCT cik FROM quarantine_checks WHERE family = 'm11_cover') q ON q.cik = f.cik
+            WHERE f.filed <= $as_of AND f.period_end <= $as_of AND f.period_end <= f.filed + INTERVAL 7 DAY
+            GROUP BY f.cik, f.accn)
+        WHERE regexp_matches(form, '{PERIODIC_FORMS}')
         QUALIFY row_number() OVER (PARTITION BY cik ORDER BY filed DESC, accn DESC) = 1
+    ),
+    cread AS (
+        SELECT q.cik, q.accn, q.filed FROM quarantine_checks q JOIN cper USING (cik, accn)
+        WHERE q.family = 'm11_cover' AND q.filed <= $as_of AND q.status IN ('ok', 'not_found')
     ),
     csym AS (
         SELECT s.cik, s.member, upper(s.symbol) AS symbol
         FROM cover_shares s JOIN cread USING (cik, accn) WHERE s.fact = 'symbol' GROUP BY ALL
     ),
     ccls AS (
-        -- One row per counted class: duplicate contexts must agree (n_values = 1); the class's own
-        -- symbol (only a symbol in a context of that class), and that symbol's close on the issuer's
-        -- price date.
-        SELECT c.cik, c.member, c.n_values, c.shares, c.dei_date, own.n_own, own.symbol,
-               count(p.close_raw) AS n_close, any_value(p.close_raw) AS close_raw
-        FROM (SELECT s.cik, s.member, count(DISTINCT s.shares) AS n_values, max(s.shares) AS shares,
-                     min(s.dei_date) AS dei_date
-              FROM cover_shares s JOIN cread USING (cik, accn) WHERE s.fact = 'shares' GROUP BY ALL) c
-        JOIN px USING (cik)
-        LEFT JOIN (SELECT cik, member, count(DISTINCT symbol) AS n_own, any_value(symbol) AS symbol
-                   FROM csym WHERE member IS NOT NULL GROUP BY ALL) own
-               ON own.cik = c.cik AND own.member = c.member
-        LEFT JOIN prices p ON own.n_own = 1 AND upper(p.ticker) = own.symbol AND p.price_date = px.price_date
-        GROUP BY ALL
+        -- One row per class: its contexts must agree (n_values = 1), and every count is dated by
+        -- as_of and within a week of its filing, as pit.py dates any fact (Codex C2).
+        SELECT s.cik, s.member, count(DISTINCT s.shares) AS n_values, max(s.shares) AS shares,
+               min(s.dei_date) AS dei_date,
+               bool_and(s.dei_date <= $as_of AND s.dei_date <= r.filed + INTERVAL 7 DAY) AS dated_ok,
+               own.symbols
+        FROM cover_shares s JOIN cread r USING (cik, accn)
+        LEFT JOIN (SELECT cik, member, list(DISTINCT symbol ORDER BY symbol) AS symbols
+                   FROM csym WHERE member IS NOT NULL GROUP BY ALL) own USING (cik, member)
+        WHERE s.fact = 'shares' GROUP BY s.cik, s.member, own.symbols
     ),
     cov AS (
-        SELECT c.cik, r.accn AS cover_accn, min(c.dei_date) FILTER (WHERE c.shares > 0) AS cover_dei_date,
-               list({{'member': c.member, 'shares': c.shares, 'symbol': c.symbol, 'dei_date': c.dei_date}}
+        -- Market cap only in the ROADMAP's first case: one counted class (a class with 0 shares in
+        -- every context adds nothing at any price: HRL, MSGM), its counts agreeing and dated, and the
+        -- filing tagging exactly one symbol, the priced ticker, in no class context or in the counted
+        -- class's own (Codex C4). The second case, every class at its own close, needs secondary
+        -- tickers priced: prices keeps one ticker per CIK, so another issuer's quote never stands in
+        -- (Codex C1). Until then, more than one counted class is unverified.
+        SELECT c.cik, any_value(r.accn) AS cover_accn,
+               min(c.dei_date) FILTER (WHERE c.shares > 0) AS cover_dei_date,
+               list({{'member': c.member, 'shares': c.shares, 'symbols': c.symbols, 'dei_date': c.dei_date}}
                     ORDER BY c.member) AS cover_classes,
-               -- Case 1: one counted class, and the filing tags exactly one symbol, the priced ticker.
-               -- Case 2: every counted class has its own symbol, distinct, each with a close on the
-               -- price date. A class with no symbol of its own (Up-C voting, paired units) proves neither.
-               -- A class whose every context reports 0 shares outstanding adds nothing at any price
-               -- (HRL's non-voting class, MSGM's class B): shown, but not a counted class.
                CASE WHEN count(*) FILTER (WHERE c.shares > 0) = 1
+                         AND bool_and(c.dated_ok)
                          AND max(c.n_values) FILTER (WHERE c.shares > 0) = 1
-                         AND fs.n_syms = 1 AND fs.sym = upper(px.ticker) THEN 'one_class'
-                    WHEN count(*) FILTER (WHERE c.shares > 0) >= 1
-                         AND bool_and(c.n_values = 1 AND c.n_own = 1 AND c.n_close = 1) FILTER (WHERE c.shares > 0)
-                         AND count(DISTINCT c.symbol) FILTER (WHERE c.shares > 0)
-                             = count(*) FILTER (WHERE c.shares > 0) THEN 'own_closes' END AS cover_method,
+                         AND fs.n_syms = 1 AND fs.sym = upper(px.ticker)
+                         AND (coalesce(len(fs.sym_members), 0) = 0
+                              OR fs.sym_members = [any_value(c.member) FILTER (WHERE c.shares > 0)])
+                    THEN 'one_class' END AS cover_method,
                sum(c.shares * split_factor(c.cik, c.dei_date) / split_factor(c.cik, px.price_date))
-                   AS cover_shares_adj,
-               sum(c.shares * split_factor(c.cik, c.dei_date) / split_factor(c.cik, px.price_date)
-                   * c.close_raw) AS cover_mcap_own
+                   AS cover_shares_adj
         FROM ccls c JOIN cread r USING (cik) JOIN px USING (cik)
-        LEFT JOIN (SELECT cik, count(DISTINCT symbol) AS n_syms, any_value(symbol) AS sym FROM csym GROUP BY cik) fs
-               USING (cik)
-        GROUP BY c.cik, r.accn, px.ticker, px.price_date, fs.n_syms, fs.sym
+        LEFT JOIN (SELECT cik, count(DISTINCT symbol) AS n_syms, any_value(symbol) AS sym,
+                          list(DISTINCT member) FILTER (WHERE member IS NOT NULL) AS sym_members
+                   FROM csym GROUP BY cik) fs USING (cik)
+        GROUP BY c.cik, px.ticker, px.price_date, fs.n_syms, fs.sym, fs.sym_members
     ),
     -- A cover read counts unless a DEI cover count at least as new exists (companyfacts' own).
     cov_use AS (
@@ -343,8 +352,7 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -
                -- (NVDA: May 24 count, June 10 split) must scale them to the price's basis.
                -- M11 2b: a proved cover-class count replaces an older or non-DEI count.
                CASE WHEN (cu.cover_method IS NOT NULL AND cu.cover_current)
-                    THEN CASE cu.cover_method WHEN 'one_class' THEN px.close_raw * cu.cover_shares_adj
-                                              ELSE cu.cover_mcap_own END
+                    THEN px.close_raw * cu.cover_shares_adj
                     ELSE px.close_raw * sh.value * split_factor(px.cik, sh.period_end)
                          / split_factor(px.cik, px.price_date) END AS mcap,
                -- The count on the price's split basis, for the share floor (review C1: dividing mcap
@@ -454,11 +462,8 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -
             -- split (x3: 15.780000686645508). The share count multiplies that error ($0.2289, $0.6866
             -- on an exact zero). A close within {QUOTE_SNAP_REL} of a 4-decimal value is read as that
             -- value; any other close (a real sub-cent quote included) is used as stored.
-            -- Classes priced at their own closes (M11 2b case 2) have no single quote to snap.
-            CASE WHEN round(CASE WHEN shares_tag = 'cover_shares:own_closes' THEN mcap
-                                 ELSE CASE WHEN abs(close_raw - round(close_raw, 4)) <= {QUOTE_SNAP_REL} * abs(close_raw)
-                                           THEN round(close_raw, 4) ELSE close_raw END * shares_adj END
-                            + debt - cash_like, 2) <= 0
+            CASE WHEN round(CASE WHEN abs(close_raw - round(close_raw, 4)) <= {QUOTE_SNAP_REL} * abs(close_raw)
+                                 THEN round(close_raw, 4) ELSE close_raw END * shares_adj + debt - cash_like, 2) <= 0
                  THEN 'nonpositive_ev' END,
             -- No close for the expected session (shortlist fix 5, Codex): one issuer's gap while the
             -- feed is current, as well as the old 7-day case.

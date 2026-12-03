@@ -1,5 +1,5 @@
 # Review: M11 P2-1 quarantine_checks ledger and 2b cover shares per class
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -106,7 +106,49 @@ output does not identify the failing gate, so this review does not independently
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+All five fixed. Each new test failed on b9f6042 and passes now; tests/test_m11_cover_shares.py
+has 40 tests. Re-measured on the same backup and date (m11-phase2/measure_p21c.out): unchanged
+outcome. HRL quarantine -> fail on `ev_ebit` (no suspect filters; market cap $12,504M, one_class),
+MSGM priced ($16.3M) and still quarantined, 25 `multi_class_unverified`, 0 rows changed outside
+the 27 targets, shortlist DINO, GIII before and after.
+
+### C1: fixed
+- Test: `test_a_same_day_quote_of_another_issuer_never_prices_a_class` (an independent issuer
+  holds the second class's ticker and session: unverified, no market cap).
+- Change: the second case (every class at its own close) is removed. `prices` keeps one ticker per
+  CIK and session, so its only possible match was another issuer's quote. More than one counted
+  class is `multi_class_unverified` until secondary tickers are priced with their class linkage
+  (the ROADMAP already says the case stays blocked until then). The positive own-close test is gone
+  with it; `cover_classes` shows each class's own symbols for review.
+
+### C2: fixed
+- Test: `test_a_count_dated_after_its_bounds_proves_nothing` (Sept 30, after as_of; Aug 20,
+  before as_of but after filed + 7), `test_count_dated_filed_plus_seven_days_is_inside_the_bound`,
+  `test_one_bad_date_in_a_two_class_read_does_not_leave_a_single_class_proof`.
+- Change: `ccls.dated_ok` = every count of the class dated <= as_of and <= filed + 7 days, the
+  pit.py guards. Any class not dated_ok leaves the whole read unproved (unverified, counts shown);
+  a bad class is never dropped to make a single-class proof.
+
+### C3: fixed
+- Test: `test_a_read_counts_only_for_the_latest_periodic_filing` (Aug 1 read resolves on Aug 23;
+  from the Aug 26 10-Q it does not, the share issue stays and q3 is the fetch target; a q3 read
+  with a new unpriced class is unverified) and
+  `test_an_error_on_the_latest_filing_never_falls_back_to_an_older_read` (replaces the old
+  error-fallback test, which asserted the behaviour you found).
+- Change: `cper` is Phase 1's `per` (latest accession with a ^10-(K|Q) form among facts known by
+  as_of, pit.py guards) for issuers with any cover read; `cread` is the ok or not_found read of
+  exactly that accession. An older read or an error on the latest proves nothing, so the share
+  issue keeps its `no_cover_count` reason and `targets` names the latest filing.
+
+### C4: fixed
+- Test: `test_the_one_symbol_must_not_belong_to_another_class` (symbol in B's context only: not
+  priced; in A's context or in no class context: priced).
+- Change: the one symbol's class members must be none, or exactly the counted class.
+
+### C5: fixed
+- Test: `test_fetch_text_with_cik_reads_only_those_issuers` (two eligible issuers, `--cik` one:
+  only its URLs requested, ledger rows only for it).
+- Change: `fetch-text` filters cover targets by `--cik` when given; the weekly run passes none.
 
 ## Re-check (Codex)
 

@@ -15,7 +15,7 @@ import pytest
 from src.ingestion import cover_shares as cs
 from src.screen import screen
 from tests.test_failure_modes import CIK
-from tests.test_m4_screen import AS_OF, DEI, GAAP, add_buy, add_company, cheap_company, con, flow, screen_rows  # noqa: F401
+from tests.test_m4_screen import AS_OF, DEI, GAAP, add_buy, inst, add_company, cheap_company, con, flow, screen_rows  # noqa: F401
 
 FIX = Path(__file__).parent / "fixtures" / "m11"
 COVER = (DEI, "EntityCommonStockSharesOutstanding", "shares")
@@ -162,21 +162,14 @@ def test_two_disagreeing_contexts_for_one_class_are_unverified(con):
     assert r["mcap"] is None and "multi_class_unverified" in r["issues"]
 
 
-def test_two_classes_each_with_its_own_close_sum_count_times_own_close(con):
+def test_a_same_day_quote_of_another_issuer_never_prices_a_class(con):          # Codex C1
+    """prices keeps one ticker per CIK and session, so a second class's quote under another CIK is not
+    proved to be that class: the case stays quarantined until secondary tickers are priced."""
     setup_no_cover(con)
-    con.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (9999, 'ACMEB', ?, 100.0, 't')", [AS_OF])
+    add_company(con, 9999, "ACMEB", cheap_company(), price_now=13.0)              # an independent issuer
     read(con, [(A, 1_000_000, "2024-07-25"), (B, 1_000_000, "2024-07-25")], [(A, "ACME"), (B, "ACMEB")])
     r = screen_rows(con)["ACME"]
-    assert r["mcap"] == pytest.approx(1e6 * 12 + 1e6 * 100)
-    assert "multi_class_unverified" not in r["issues"]
-    assert next(s for s in r["sources"] if s["item"] == "shares")["tag"] == "cover_shares:own_closes"
-
-
-def test_second_class_close_on_another_date_is_unverified(con):
-    setup_no_cover(con)
-    con.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (9999, 'ACMEB', DATE '2024-08-30', 100.0, 't')")
-    read(con, [(A, 1_000_000, "2024-07-25"), (B, 1_000_000, "2024-07-25")], [(A, "ACME"), (B, "ACMEB")])
-    assert "multi_class_unverified" in screen_rows(con)["ACME"]["issues"]
+    assert r["mcap"] is None and "multi_class_unverified" in r["issues"]
 
 
 def test_a_read_filed_after_as_of_is_not_seen(con):
@@ -193,11 +186,14 @@ def test_the_newest_read_decides_even_when_it_found_nothing(con):
     assert r["mcap"] is None and "multi_class_unverified" not in r["issues"]
 
 
-def test_an_error_read_is_skipped_for_the_previous_complete_read(con):
+def test_an_error_on_the_latest_filing_never_falls_back_to_an_older_read(con):    # Codex C3
     setup_no_cover(con)
     read(con, [(A, 1_000_000, "2024-07-25")], [(None, "ACME")], accn="q1", filed=date(2024, 5, 1))
     cs.store(con, CIK, "q2", date(2024, 8, 1), "error", "HTTPError: 500", [])
-    assert screen_rows(con)["ACME"]["mcap"] == pytest.approx(12_000_000)
+    rows = screen(con, AS_OF).to_arrow_table().to_pylist()
+    r = next(x for x in rows if x["ticker"] == "ACME")
+    assert r["mcap"] is None and "missing_shares" in r["issues"]
+    assert [t[:2] for t in cs.targets(rows)] == [(CIK, "q2")]                     # retried
 
 
 def test_a_newer_dei_count_wins_over_an_older_cover_read(con):
@@ -373,3 +369,78 @@ def test_zero_only_or_disagreeing_with_zero_is_still_unverified(con):
     assert "multi_class_unverified" in screen_rows(con)["ACME"]["issues"]
     read(con, [(A, 1_000_000, "2024-07-25"), (B, 0, "2024-07-25"), (B, 5, "2024-07-26")], [(None, "ACME")])
     assert "multi_class_unverified" in screen_rows(con)["ACME"]["issues"]
+
+
+
+# --- review round 1 (Codex, b9f6042) ------------------------------------------------------
+
+@pytest.mark.parametrize("dei", ["2024-09-30",            # after as_of (and after filed + 7 days)
+                                 "2024-08-20"])           # before as_of, but after filed + 7 days
+def test_a_count_dated_after_its_bounds_proves_nothing(con, dei):                  # Codex C2
+    setup_no_cover(con)
+    read(con, [(A, 1_000_000, dei)], [(None, "ACME")])                              # filed 2024-08-01
+    r = screen_rows(con)["ACME"]
+    assert r["mcap"] is None and r["status"] != "shortlist"
+
+
+def test_count_dated_filed_plus_seven_days_is_inside_the_bound(con):
+    setup_no_cover(con)
+    read(con, [(A, 1_000_000, "2024-08-08")], [(None, "ACME")])
+    assert screen_rows(con)["ACME"]["mcap"] == pytest.approx(12_000_000)
+
+
+def test_one_bad_date_in_a_two_class_read_does_not_leave_a_single_class_proof(con):
+    setup_no_cover(con)
+    read(con, [(A, 1_000_000, "2024-07-25"), (B, 1_000_000, "2024-09-30")], [(None, "ACME")])
+    r = screen_rows(con)["ACME"]
+    assert r["mcap"] is None and "multi_class_unverified" in r["issues"]
+
+
+def newer_10q():
+    tags = no_cover_company()
+    tags[(GAAP, "OtherAssetsNoncurrent", "USD")] = [inst("2024-07-31", 5, filed="2024-08-26", accn="q3")]
+    return tags
+
+
+def test_a_read_counts_only_for_the_latest_periodic_filing(con):                    # Codex C3
+    add_company(con, CIK, "ACME", newer_10q())
+    add_buy(con, CIK, "f4-acme")
+    read(con, [(A, 1_000_000, "2024-07-25")], [(None, "ACME")])                      # q2, filed 08-01
+    assert screen_rows(con, as_of=date(2024, 8, 23))["ACME"]["mcap"] == pytest.approx(12_000_000)
+    rows = screen(con, AS_OF).to_arrow_table().to_pylist()                           # q3 filed 08-26
+    r = next(x for x in rows if x["ticker"] == "ACME")
+    assert r["mcap"] is None and "missing_shares" in r["issues"]
+    assert [t[:2] for t in cs.targets(rows)] == [(CIK, "q3")]
+    read(con, [(A, 1_000_000, "2024-08-20"), (B, 3_000_000, "2024-08-20")], [(None, "ACME")],
+         accn="q3", filed=date(2024, 8, 26))                                         # a new unpriced class
+    r = screen_rows(con)["ACME"]
+    assert r["mcap"] is None and "multi_class_unverified" in r["issues"]
+
+
+@pytest.mark.parametrize("sym_member, priced", [(B, False), (A, True), (None, True)])
+def test_the_one_symbol_must_not_belong_to_another_class(con, sym_member, priced):  # Codex C4
+    setup_no_cover(con)
+    read(con, [(A, 1_000_000, "2024-07-25"), (B, 0, "2024-07-25")], [(sym_member, "ACME")])
+    r = screen_rows(con)["ACME"]
+    if priced:
+        assert r["mcap"] == pytest.approx(12_000_000)
+    else:
+        assert r["mcap"] is None and "multi_class_unverified" in r["issues"]
+
+
+def test_fetch_text_with_cik_reads_only_those_issuers(con, monkeypatch):            # Codex C5
+    from argparse import Namespace
+
+    from src import cli
+    setup_no_cover(con)
+    add_company(con, 9999, "OTHR", no_cover_company())
+    add_buy(con, 9999, "f4-othr")
+    rows = screen(con, AS_OF).to_arrow_table().to_pylist()
+    assert {t[0] for t in cs.targets(rows)} == {CIK, 9999}
+    sec = FakeSec({})
+    monkeypatch.setattr(cli, "_client", lambda: sec)
+    monkeypatch.setattr(cli, "fetch_sections", lambda *a, **k: Counter())
+    monkeypatch.setattr(cli, "fetch_related_party", lambda *a, **k: Counter())
+    cli.cmd_fetch_text(Namespace(vault=None, cik=[CIK], as_of=AS_OF), con)
+    assert sec.calls and all(f"/data/{CIK}/" in u for u in sec.calls)
+    assert con.execute("SELECT list(DISTINCT cik) FROM quarantine_checks").fetchone()[0] == [CIK]

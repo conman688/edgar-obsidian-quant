@@ -195,9 +195,11 @@ acquisitions and impairments of the latest fiscal year, the debt maturity schedu
 share issue has the Phase 1 reason `no_cover_count`: `index.json`, then the filing's one
 `*_htm.xml`, from the latest 10-K or 10-Q filed by the date (ledger `quarantine_checks`, family
 `m11_cover`; facts in `cover_shares`). Each `dei:EntityCommonStockSharesOutstanding` in a
-`StatementClassOfStockAxis` context is a class count. The screen computes a market cap from them
-only when one class is counted and the filing tags one symbol, the priced ticker; or when every
-counted class has its own symbol with a close on the same price date. Otherwise the name gets
+`StatementClassOfStockAxis` context is a class count. A read counts only for the latest 10-K or
+10-Q filed by the date, and only with counts dated by then and within a week of the filing. The
+screen computes a market cap from it only when one class is counted (a class with 0 shares adds
+nothing) and the filing tags one symbol, the priced ticker, in no class context or that class's
+own. Pricing every class at its own close waits for secondary tickers. Otherwise the name gets
 `multi_class_unverified`. A resolution counts from the next screen (one week of lag in the weekly
 job). A document read once in a run is not fetched again by another reader in that run.
 

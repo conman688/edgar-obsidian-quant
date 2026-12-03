@@ -490,7 +490,7 @@ def cmd_fetch_text(args, con=None) -> None:
     ciks = args.cik or vault_ciks(con, vault, args.as_of, rows=rows)
     # M11 2b: quarantined no_cover_count names only (C6). One run cache for their filings, so an
     # instance M10 already read is not fetched again (C5).
-    targets = cover_shares.targets(rows)
+    targets = [t for t in cover_shares.targets(rows) if not args.cik or t[0] in args.cik]   # --cik: only those (C5)
     cache = RunCache(_client(), {f"https://www.sec.gov/Archives/edgar/data/{c}/{a.replace('-', '')}/"
                                  for c, a, _ in targets})
     t0 = time.perf_counter()
