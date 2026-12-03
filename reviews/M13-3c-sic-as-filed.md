@@ -1,5 +1,5 @@
 # Review: M13-3c SIC as filed
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -73,7 +73,36 @@ All 49 focused SIC and lineage tests passed. The separate mode and strict `as_of
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+### C1. Fixed.
+- Failing tests first: `test_c1_a_zip_published_on_the_filing_day_counts_only_from_the_next_day`
+  (first reading, zip at 23:00 UTC on the filing day: was 7372 on the filing day, now unknown, 7372
+  the next day; strict `as_of` still 7372 that day) and
+  `test_c1_a_zip_dated_fallback_reading_also_waits_for_the_next_day` (two conflicting editions at
+  13:00 and 20:00 on the filing day: unknown that day, 6199 the next).
+- `sic_readings_sql("as_filed")`: an agreeing submission counts from `filed + 1` (no `least` with
+  the zip date); a conflicting one from `greatest(known_at, filed + 1)`. `as_of` unchanged.
+
+### C2. Fixed.
+- Failing tests first: `test_c2_conflicting_editions_published_together_stay_unknown` (parametrized
+  over both hash orders: same result, the older clean filing's 3571 until 2026-04-07, then unknown,
+  never 6199 or 7372), `test_a_republished_reading_with_a_new_sic_is_never_backdated` (now: a later
+  conflicting edition makes neither edition early: unknown on 07-30, 7372 from its zip 08-05, 6321
+  from 09-10), and `test_c2_adding_conflicting_evidence_moves_the_fingerprint_back_to_the_filing`
+  (adding a conflicting edition published 2026-11-20 changes the as_filed hash at 2024-08-02 and
+  makes that day unknown).
+- Rule: the filing date is used only for a submission whose readings all agree (`count(DISTINCT sic)
+  OVER (PARTITION BY adsh) = 1`). With a conflict, each reading counts from its own zip. In
+  `sic_as_of_sql("as_filed")` the newest counted readings of a submission are those with the newest
+  `published_at` (`rank`, no hash tie-break); if they disagree the submission gives NULL, and the
+  company is unknown while it is the newest. A verified original header is not supported: no such
+  source is loaded, so a conflict never gets the early date.
+- AGENTS.md as_filed rule rewritten to match; the as_of rule is unchanged.
+
+### Checks
+- `tests/test_m13_sic_as_filed.py`, `test_m13_sic_as_of.py`, `test_m13_lineage.py`: 54 passed.
+- Live, read-only: 0 conflicting adsh, 0 rows with `known_at = filed`. as_filed coverage over the
+  178 replay month-ends is unchanged: unknown share min 1.38%, median 7.37%, max 20.64%; no priced
+  month with zero known SIC.
 
 ## Re-check (Codex)
 
