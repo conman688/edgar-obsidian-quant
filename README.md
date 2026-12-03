@@ -214,8 +214,10 @@ screen's `bs_date`. Every liability row of that column, from `Assets` to the `Li
 must be a us-gaap element on a fixed non-debt list (payables, accruals, compensation, taxes,
 deferred revenue, operating leases, dividends payable). The rows must reconcile to `Liabilities`,
 and each subtotal's rows to it, within 0.5 x 10^(-decimals) per fact. Any other row keeps the
-quarantine and is named in the ledger as a candidate: "other liabilities", "accrued and other", an
-extension element or a debt-like element. So do a fact only in a dimensioned context and a fact
+quarantine and is named in the ledger as a candidate: "other liabilities", "accrued and other" (by
+element, or by a label with "other" on a listed element), an extension element or a debt-like
+element. So does a row the page shows in that column with no fact there, and a fact not in the
+page's currency. So do a fact only in a dimensioned context and a fact
 with no `decimals`. The screen uses a proof only for that filing and column; a newer 10-K or 10-Q
 ends it. It never replaces debt reported at `bs_date`.
 

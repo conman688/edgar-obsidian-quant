@@ -13,7 +13,11 @@ Debt is 0 only when all of these hold (ROADMAP M11 2c, C3):
 - every row with a value at bs_date is a us-gaap element on NON_DEBT, or a subtotal
   (`LiabilitiesCurrent`, `LiabilitiesNoncurrent`) whose own rows reconcile to it; a subtotal
   without rows of its own proves nothing; an extension element, an aggregate ("other",
-  "accrued and other") or a debt-like element keeps the quarantine, and is listed as a candidate;
+  "accrued and other", by element or by a label with "other", Codex C1) or a debt-like element
+  keeps the quarantine, and is listed as a candidate;
+- a row the page shows in the bs_date column (a number or a dash) must have its fact there; a
+  row blank in that column is not part of it (Codex C2);
+- every fact is in the currency the page's title shows, resolved from its unit (Codex C4);
 - every value comes from the filer's own instance, in a context with no dimension at bs_date; a
   row with a value at bs_date only in a dimensioned context (segment, VIE) keeps the quarantine;
   duplicate facts must agree in value and decimals;
@@ -34,11 +38,13 @@ The screen reads a proof only for the latest 10-K or 10-Q filed by as_of and its
 from __future__ import annotations
 
 import html
+import io
 import json
 import math
 import re
 import xml.etree.ElementTree as ET
 from collections import Counter
+from dataclasses import dataclass
 from datetime import date, datetime
 
 import duckdb
@@ -55,6 +61,7 @@ REASONS = ("none_found", "tag_candidates")
 GAAP = "us-gaap_"
 _US_GAAP_NS = "http://fasb.org/us-gaap/"
 _XBRLDI = "{http://xbrl.org/2006/xbrldi}"
+_ISO4217 = "http://www.xbrl.org/2003/iso4217"
 
 # us-gaap liabilities that are not an amount borrowed: payables, accruals, compensation, taxes,
 # deferred revenue and customer liabilities, operating leases, dividends declared. Never an
@@ -104,29 +111,77 @@ def balance_sheet_report(summary: bytes) -> str:
     return found[0]
 
 
-def read_page(raw: bytes) -> tuple[list[date], list[str]]:
-    """(column dates, row elements in order as `prefix_Local`) of a balance-sheet R page."""
+@dataclass(frozen=True)
+class Row:
+    element: str            # prefix_Local
+    label: str              # as shown on the page
+    shown: tuple[bool, ...]  # per column: the cell shows something (a number, a dash)
+
+
+@dataclass(frozen=True)
+class Page:
+    cols: list[date | None]  # the column headers, None where a header is not a date
+    currency: str | None     # ISO code from the title ("... - USD ($)"), None if not shown
+    rows: list[Row]
+
+
+_CELL = re.compile(r'<td class="(?!pl\b)[^"]*"[^>]*>(.*?)</td>', re.S)
+
+
+def _text(fragment: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", fragment)).replace("\xa0", " ").strip()
+
+
+def read_page(raw: bytes) -> Page:
+    """The column dates, the currency and the rows (element, label, which cells show a value) of a
+    balance-sheet R page."""
     text = raw.decode("utf-8", errors="replace")
     cols = []
     for d in re.findall(r'<th class="th"[^>]*>\s*<div>([^<]+)</div>', text):
         try:
             cols.append(datetime.strptime(html.unescape(d).replace(".", "").strip(), "%b %d, %Y").date())
         except ValueError:
-            continue
+            cols.append(None)
+    title = re.search(r'<th class="tl"[^>]*>(.*?)</th>', text, re.S)
+    cur = re.search(r"-\s*([A-Z]{3})\s*\(", _text(title.group(1))) if title else None
     # Each statement row is a <tr> whose label links its element; the definitions SEC appends
     # below the table also name elements and are not rows.
-    rows = [m.group(1) for tr in re.findall(r"<tr\b[^>]*>(.*?)</tr>", text, re.S)
-            if (m := re.search(r"defref_([A-Za-z0-9\-]+_[A-Za-z0-9]+)", tr))]
+    rows = []
+    for tr in re.findall(r"<tr\b[^>]*>(.*?)</tr>", text, re.S):
+        m = re.search(r"defref_([A-Za-z0-9\-]+_[A-Za-z0-9]+)", tr)
+        if not m:
+            continue
+        label = re.search(r'<td class="pl\b[^>]*>(.*?)</td>', tr, re.S)
+        rows.append(Row(m.group(1), _text(label.group(1)) if label else "",
+                        tuple(bool(_text(c)) for c in _CELL.findall(tr))))
     if not rows:
         raise ValueError("the balance-sheet page has no rows")
-    return cols, rows
+    return Page(cols, cur.group(1) if cur else None, rows)
 
 
-def instance_facts(raw: bytes, cik: int) -> dict[str, list[tuple[float, float | None, bool, date]]]:
-    """us-gaap local name -> (value, decimals (inf for INF, None if absent), dimensioned, instant)
-    for every numeric us-gaap fact in the filer's own instant contexts."""
+def _units(raw: bytes, root: ET.Element) -> dict[str, str | None]:
+    """unit id -> ISO 4217 code, None for any unit that is not one plain currency measure."""
+    prefixes: dict[str, set[str]] = {}
+    for _, (prefix, uri) in ET.iterparse(io.BytesIO(raw), events=("start-ns",)):
+        prefixes.setdefault(prefix, set()).add(uri)
+    out = {}
+    for u in root.iter(f"{_XBRLI}unit"):
+        measures = [m.text or "" for m in u.iter(f"{_XBRLI}measure")]
+        code = None
+        if len(measures) == 1 and u.find(f"{_XBRLI}divide") is None:
+            prefix, _, local = measures[0].strip().rpartition(":")
+            if prefixes.get(prefix) == {_ISO4217} and re.fullmatch(r"[A-Z]{3}", local):
+                code = local
+        out[u.get("id")] = code
+    return out
+
+
+def instance_facts(raw: bytes, cik: int) -> dict[str, list[tuple[float, float | None, bool, date, str | None]]]:
+    """us-gaap local name -> (value, decimals (inf for INF, None if absent), dimensioned, instant,
+    ISO currency or None) for every numeric us-gaap fact in the filer's own instant contexts."""
     _refuse_dtd(raw)
     root = ET.fromstring(raw)
+    units = _units(raw, root)
     ctx = {}
     for c in root.iter(f"{_XBRLI}context"):
         if not _own((c.findtext(f"{_XBRLI}entity/{_XBRLI}identifier") or "").strip(), cik):
@@ -148,7 +203,7 @@ def instance_facts(raw: bytes, cik: int) -> dict[str, list[tuple[float, float | 
         dec = el.get("decimals")
         decimals = None if dec is None else (math.inf if dec.strip() == "INF" else float(dec))
         day, dims = ctx[el.get("contextRef")]
-        out.setdefault(local, []).append((value, decimals, dims, day))
+        out.setdefault(local, []).append((value, decimals, dims, day, units.get(el.get("unitRef"))))
     return out
 
 
@@ -169,10 +224,16 @@ def _role(element: str) -> str:
     return "debt_like" if re.search(DEBT_TAG, local) and not re.search(DEBT_TAG_EXCLUDED, local) else "unlisted"
 
 
-def prove(cols: list[date], elements: list[str], facts: dict, bs_date: date) -> tuple[bool, str, list[dict]]:
+def prove(page: Page, facts: dict, bs_date: date) -> tuple[bool, str, list[dict]]:
     """(proved, reason, the rows of the bs_date column with their role). See the module docstring."""
+    cols, elements = page.cols, [r.element for r in page.rows]
     if bs_date not in cols:
         return False, f"no balance-sheet column dated {bs_date} (columns {', '.join(map(str, cols))})", []
+    if cols.count(bs_date) != 1:
+        return False, f"{cols.count(bs_date)} balance-sheet columns dated {bs_date}", []
+    if page.currency is None:
+        return False, "the balance-sheet page shows no currency", []
+    col = cols.index(bs_date)
     starts = [i for i, e in enumerate(elements) if e == GAAP + "Assets"]
     ends = [i for i, e in enumerate(elements) if e == GAAP + TOTAL]
     if not starts:
@@ -180,15 +241,32 @@ def prove(cols: list[date], elements: list[str], facts: dict, bs_date: date) -> 
     ends = [i for i in ends if i > starts[-1]]
     if not ends:
         return False, "no Liabilities total: coverage cannot be shown", []
-    section = list(dict.fromkeys(e for e in elements[starts[-1] + 1: ends[0] + 1] if not e.endswith("Abstract")))
+    # Each element once; its labels and whether any of its rows shows a value in the bs_date column.
+    section: dict[str, tuple[list[str], bool | None]] = {}
+    for r in page.rows[starts[-1] + 1: ends[0] + 1]:
+        if r.element.endswith("Abstract"):
+            continue
+        labels, shown = section.get(r.element, ([], False))
+        cell = r.shown[col] if len(r.shown) == len(cols) else None    # None: cells do not match columns
+        section[r.element] = (labels + [r.label], None if shown is None or cell is None else shown or cell)
     used, problems = [], []
-    for e in section:
+    for e, (labels, shown) in section.items():
         role = _role(e)
         local = e.removeprefix(GAAP)
+        mixed = [lb for lb in labels if re.search(r"\bother\b", lb, re.I)]
+        if role == "row" and mixed:
+            role = "aggregate"
         at = [f for f in facts.get(local, []) if f[3] == bs_date] if e.startswith(GAAP) else []
         plain = [f for f in at if not f[2]]
         if e.startswith(GAAP) and not at:
-            continue                                    # not in the bs_date column
+            if shown is None:
+                problems.append(f"{e}: its cells do not match the page's {len(cols)} columns")
+            elif shown:
+                problems.append(f"{e} shows a value at {bs_date} that has no fact in the instance")
+            else:
+                continue                                # blank in the bs_date column
+            used.append({"element": e, "value": None, "decimals": None, "role": role})
+            continue
         if e.startswith(GAAP) and not plain:
             problems.append(f"{e} has a value at {bs_date} only in a dimensioned context")
             used.append({"element": e, "value": None, "decimals": None, "role": role})
@@ -197,17 +275,21 @@ def prove(cols: list[date], elements: list[str], facts: dict, bs_date: date) -> 
             problems.append(f"{e} is an extension element")
             used.append({"element": e, "value": None, "decimals": None, "role": role})
             continue
-        if len({(v, d) for v, d, *_ in plain}) != 1:
+        if len({(v, d, u) for v, d, _, _, u in plain}) != 1:
             problems.append(f"{e} has disagreeing facts at {bs_date}")
             used.append({"element": e, "value": None, "decimals": None, "role": role})
             continue
-        value, decimals = plain[0][0], plain[0][1]
+        value, decimals, unit = plain[0][0], plain[0][1], plain[0][4]
         used.append({"element": e, "value": value, "decimals": None if decimals is None else
                      ("INF" if decimals == math.inf else int(decimals)), "role": role})
         if role in ("debt_like", "unlisted"):
             problems.append(f"{e} is not on the non-debt list ({role})")
+        if role == "aggregate":
+            problems.append(f"{e} is labelled {mixed[0]!r}: an aggregate whose contents are not shown")
         if decimals is None:
             problems.append(f"{e} has no decimals")
+        if unit != page.currency:
+            problems.append(f"{e} is in {unit or 'no currency'}, the page in {page.currency}")
     if problems:
         return False, "; ".join(problems), used
     if not any(u["role"] == "total" for u in used):
@@ -260,14 +342,14 @@ def read_filing(sec: Sec, cik: int, accn: str, bs_date: date) -> tuple[str, str 
     try:
         name = _instance_name(sec.get(_doc_url(cik, accn, "index.json")))
         report = balance_sheet_report(sec.get(_doc_url(cik, accn, "FilingSummary.xml")))
-        cols, elements = read_page(sec.get(_doc_url(cik, accn, report)))
+        page = read_page(sec.get(_doc_url(cik, accn, report)))
         facts = instance_facts(sec.get(_doc_url(cik, accn, name)), cik)
     except Exception as e:                          # noqa: BLE001 - see docstring
         return "error", f"{type(e).__name__}: {e}"[:500], []
-    proved, reason, rows = prove(cols, elements, facts, bs_date)
+    proved, reason, rows = prove(page, facts, bs_date)
     if proved:
         return "ok", None, rows
-    cands = [f"{u['element']} ({u['role']})" for u in rows if u["role"] in ("debt_like", "unlisted")]
+    cands = [f"{u['element']} ({u['role']})" for u in rows if u["role"] in ("debt_like", "unlisted", "aggregate")]
     return "not_found", (reason + (f". Candidates: {', '.join(cands)}" if cands else ""))[:2000], rows
 
 

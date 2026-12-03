@@ -40,33 +40,45 @@ SUMMARY = summary(("0000001 - Document - Cover", "Cover", "R1.htm"),
                   ("0000003 - Statement - CONSOLIDATED BALANCE SHEETS (Parenthetical)", "Statements", "R3.htm"))
 
 
-def page(rows, dates=("Jun. 30, 2024", "Dec. 31, 2023")):
-    """A balance-sheet R page: Assets, then the given elements, in order."""
+def page(rows, dates=("Jun. 30, 2024", "Dec. 31, 2023"), currency="USD", blank=()):
+    """A balance-sheet R page: Assets, then the given elements, in order. A row is an element or
+    (element, label). Each row shows a number in every column, except a column index listed in
+    `blank` for the elements in it as {element: (index, ...)}."""
+    blank = dict(blank)
     head = "".join(f'<th class="th"><div>{d}</div></th>' for d in dates)
-    trs = "".join(f'<tr class="re"><td class="pl"><a onclick="top.Show.showAR( this, \'defref_{e}\', window );">'
-                  f'{e}</a></td><td class="nump">1</td></tr>' for e in [G + "Assets", *rows])
-    return f'<table class="report"><tr><th class="tl"></th>{head}</tr>{trs}</table>'.encode()
+    title = f"CONSOLIDATED BALANCE SHEETS - {currency} ($)" if currency else "CONSOLIDATED BALANCE SHEETS"
+    trs = ""
+    for r in [G + "Assets", *rows]:
+        e, label = r if isinstance(r, tuple) else (r, r)
+        cells = "".join('<td class="text">&#160;<span></span></td>' if i in blank.get(e, ()) else
+                        '<td class="nump">1<span></span></td>' for i in range(len(dates)))
+        trs += (f'<tr class="re"><td class="pl"><a onclick="top.Show.showAR( this, \'defref_{e}\', window );">'
+                f'{label}</a></td>{cells}</tr>')
+    return (f'<table class="report"><tr><th class="tl"><div><strong>{title}<br> $ in Thousands</strong></div></th>'
+            f'{head}</tr>{trs}</table>').encode()
 
 
 def instance(facts, cik=CIK):
-    """facts: (element local name, value, decimals or None, context kind). Context kinds: 'bs' (bs
-    date, no dimension), 'old' (a year earlier), 'seg' (bs date with a segment member)."""
+    """facts: (element local name, value, decimals or None, context kind[, unit id]). Context kinds:
+    'bs' (bs date, no dimension), 'old' (a year earlier), 'seg' (bs date with a segment member).
+    Units: usd (iso4217:USD), U_USD (the same, another id), eur (iso4217:EUR), shr (xbrli:shares)."""
     ctx = {"bs": ("2024-06-30", ""), "old": ("2023-06-30", ""),
            "seg": ("2024-06-30", '<segment><xbrldi:explicitMember dimension="srt:ConsolidatedEntitiesAxis">'
                                  'srt:VariableInterestEntityMember</xbrldi:explicitMember></segment>')}
     cs = "".join(f'<context id="{k}"><entity><identifier scheme="http://www.sec.gov/CIK">{cik:010d}</identifier>{seg}'
                  f'</entity><period><instant>{d}</instant></period></context>' for k, (d, seg) in ctx.items())
-    fs = "".join(f'<us-gaap:{e} contextRef="{k}" unitRef="usd"' + (f' decimals="{dec}"' if dec is not None else "")
-                 + f'>{v}</us-gaap:{e}>' for e, v, dec, k in facts)
+    fs = "".join(f'<us-gaap:{e} contextRef="{k}" unitRef="{(u or ["usd"])[0]}"' + (f' decimals="{dec}"' if dec is not None else "")
+                 + f'>{v}</us-gaap:{e}>' for e, v, dec, k, *u in facts)
+    units = ('<unit id="usd"><measure>iso4217:USD</measure></unit><unit id="U_USD"><measure>cur:USD</measure></unit>'
+             '<unit id="eur"><measure>iso4217:EUR</measure></unit><unit id="shr"><measure>shares</measure></unit>')
     return (f'<?xml version="1.0"?><xbrl xmlns="http://www.xbrl.org/2003/instance" '
             f'xmlns:us-gaap="http://fasb.org/us-gaap/2024" xmlns:xbrldi="http://xbrl.org/2006/xbrldi" '
-            f'xmlns:srt="http://fasb.org/srt/2024">{cs}<unit id="usd"><measure>iso4217:USD</measure></unit>'
-            f'{fs}</xbrl>').encode()
+            f'xmlns:iso4217="http://www.xbrl.org/2003/iso4217" xmlns:cur="http://www.xbrl.org/2003/iso4217" '
+            f'xmlns:srt="http://fasb.org/srt/2024">{cs}{units}{fs}</xbrl>').encode()
 
 
-def prove(rows, facts, dates=("Jun. 30, 2024", "Dec. 31, 2023"), cik=CIK, bs_date=BS):
-    cols, elements = dz.read_page(page(rows, dates))
-    return dz.prove(cols, elements, dz.instance_facts(instance(facts, cik), cik), bs_date)
+def prove(rows, facts, dates=("Jun. 30, 2024", "Dec. 31, 2023"), cik=CIK, bs_date=BS, currency="USD", blank=()):
+    return dz.prove(dz.read_page(page(rows, dates, currency, blank)), dz.instance_facts(instance(facts, cik), cik), bs_date)
 
 
 # Thousands (decimals -3): 6 rows and the total, budget 7 x $500 = $3,500.
@@ -173,11 +185,62 @@ def test_a_fact_only_in_a_segment_context_keeps_the_quarantine():
     assert not proved and "AccountsPayableCurrent" in detail
 
 
-def test_a_row_with_no_fact_at_the_column_is_not_part_of_it():
-    """A line reported only a year earlier is not in the bs_date column."""
+def test_a_row_blank_at_the_column_is_not_part_of_it():
+    """A line reported only a year earlier, blank in the bs_date column, is not in that column."""
     rows, facts = six(extra=[])
     rows = rows[:-1] + [G + "OtherLiabilitiesCurrent", rows[-1]]
-    assert prove(rows, facts + [("OtherLiabilitiesCurrent", 5_000_000, -3, "old")])[0]
+    assert prove(rows, facts + [("OtherLiabilitiesCurrent", 5_000_000, -3, "old")],
+                 blank={G + "OtherLiabilitiesCurrent": (0,)})[0]
+
+
+def test_a_row_shown_at_the_column_with_no_fact_there_keeps_the_quarantine():
+    """Codex C2: R2 shows ShortTermBorrowings in the bs_date column; the instance has only its old
+    fact. A $1,000 residual inside the $3,500 budget cannot excuse a row the page shows."""
+    rows, facts = six(total=100_001_000)
+    rows = rows[:-1] + [G + "ShortTermBorrowings", rows[-1]]
+    proved, detail, _ = prove(rows, facts + [("ShortTermBorrowings", 1_000, -3, "old")])
+    assert not proved and "ShortTermBorrowings" in detail
+
+
+# --- Codex C1: the line's label, not only its element ---------------------------------------
+
+def test_an_accrued_and_other_label_keeps_the_quarantine_on_a_listed_element():
+    rows, facts = six()
+    labelled = [(G + "AccruedLiabilitiesCurrent", "Accrued expenses and other") if r == G + "AccruedLiabilitiesCurrent"
+                else r for r in rows]
+    proved, detail, used = prove(labelled, facts)
+    assert not proved and "Accrued expenses and other" in detail
+    assert {u["element"]: u["role"] for u in used}[G + "AccruedLiabilitiesCurrent"] == "aggregate"
+    pure = [(G + "AccruedLiabilitiesCurrent", "Accrued liabilities") if r == G + "AccruedLiabilitiesCurrent"
+            else r for r in rows]
+    assert prove(pure, facts)[0]
+
+
+# --- Codex C4: one currency, the page's ------------------------------------------------------
+
+def test_a_fact_in_another_currency_keeps_the_quarantine():
+    rows, facts = six()
+    facts[0] = ("AccountsPayableCurrent", 10_000_000, -3, "bs", "eur")
+    proved, detail, _ = prove(rows, facts)
+    assert not proved and "AccountsPayableCurrent" in detail and "EUR" in detail
+
+
+def test_a_unit_id_that_resolves_to_usd_is_usd():
+    rows, facts = six()
+    assert prove(rows, [(*f, "U_USD") for f in facts])[0]
+
+
+def test_a_page_in_another_currency_or_none_keeps_the_quarantine():
+    rows, facts = six()
+    assert not prove(rows, facts, currency="EUR")[0]
+    proved, detail, _ = prove(rows, facts, currency=None)
+    assert not proved and "currency" in detail
+
+
+def test_a_non_monetary_unit_keeps_the_quarantine():
+    rows, facts = six()
+    facts[0] = ("AccountsPayableCurrent", 10_000_000, -3, "bs", "shr")
+    assert not prove(rows, facts)[0]
 
 
 def test_duplicate_facts_must_agree():
@@ -208,18 +271,21 @@ def test_the_balance_sheet_report_is_the_one_consolidated_statement():
 
 def real(name, cik, bs_date):
     f = fixture(name)
-    cols, elements = dz.read_page(f["R2.htm"])
     assert dz.balance_sheet_report(f["FilingSummary.xml"]) == "R2.htm"
-    return dz.prove(cols, elements, dz.instance_facts(f["instance.xml"], cik), bs_date)
+    return dz.prove(dz.read_page(f["R2.htm"]), dz.instance_facts(f["instance.xml"], cik), bs_date)
 
 
-def test_cava_reconciles_to_zero_debt():
+def test_cava_accrued_expenses_and_other_keeps_the_quarantine():
     """CAVA 10-Q 0001628280-26-070344, column 2026-10-04: payables 29,612 + accrued 107,462 + lease
-    57,362 = current 194,436; + lease 479,541 = Liabilities 673,977 (thousands)."""
+    57,362 = current 194,436; + lease 479,541 = Liabilities 673,977 (thousands). The rows reconcile,
+    but 107,462 is labelled "Accrued expenses and other" (tagged AccruedLiabilitiesCurrent): the
+    reconciliation does not show what that line holds (Codex C1), so CAVA stays quarantined."""
     proved, detail, used = real("cava", 1639438, date(2026, 10, 4))
-    assert proved, detail
+    assert not proved
+    assert "Accrued expenses and other" in detail
+    assert {u["element"]: u["role"] for u in used}[G + "AccruedLiabilitiesCurrent"] == "aggregate"
     assert [(u["element"], u["value"]) for u in used if u["role"] == "row"] == [
-        (G + "AccountsPayableCurrent", 29_612_000), (G + "AccruedLiabilitiesCurrent", 107_462_000),
+        (G + "AccountsPayableCurrent", 29_612_000),
         (G + "OperatingLeaseLiabilityCurrent", 57_362_000), (G + "OperatingLeaseLiabilityNoncurrent", 479_541_000)]
 
 
@@ -343,6 +409,21 @@ def test_a_stale_debt_is_replaced_by_the_proof_of_the_newer_balance_sheet(con): 
     store_proof(con)
     r = row(con)
     assert r["debt"] == 0 and "stale_debt" not in (r["issues"] or [])
+
+
+def test_a_reported_debt_at_bs_date_with_a_dropped_line_is_never_replaced(con):  # noqa: F811
+    """Codex C3: $1M LongTermDebt at bs_date and a $2M ShortTermBorrowings line from the 10-K that
+    dropped out. The zero proof of the same column contradicts the reported $1M: the screen keeps
+    the $1M and the `stale_debt` issue, so the row's status does not change."""
+    tags = cheap_company()
+    tags[(GAAP, "ShortTermBorrowings", "USD")] = [inst("2023-12-31", 2_000_000, filed="2024-02-15", accn="k")]
+    add_company(con, CIK, "ACME", tags)
+    before = row(con)
+    assert before["debt"] == 1_000_000 and "stale_debt" in before["issues"]
+    store_proof(con)
+    after = row(con)
+    assert after["debt"] == 1_000_000 and after["issues"] == before["issues"]
+    assert after["status"] == before["status"]
 
 
 def test_targets_are_quarantined_debt_issues_with_their_latest_filing(con):  # noqa: F811

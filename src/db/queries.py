@@ -368,9 +368,10 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -
                CASE WHEN zp THEN 'debt_zero:balance_sheet_no_debt' ELSE debt_tag END AS debt_tag,
                CASE WHEN zp THEN [z_accn] ELSE debt_accns END AS debt_accns
         FROM (SELECT f.*, z.cik AS z_cik, z.accn AS z_accn, z.bs_date AS z_bs_date,
+                     -- A positive debt reported at bs_date contradicts the proof (Codex C3): it
+                     -- is kept, with its dropped-line issue, even when another line is stale.
                      z.cik IS NOT NULL AND (f.debt IS NULL OR f.debt_period_end < z.bs_date
-                         OR coalesce(f.dropped_recent > 0.05 * greatest(f.debt, 0)
-                                     OR (f.dropped_recent > 0 AND f.debt <= 0), FALSE)) AS zp
+                         OR coalesce(f.dropped_recent > 0 AND f.debt <= 0, FALSE)) AS zp
               FROM debt_facts f FULL JOIN dzp z ON z.cik = f.cik)
     ),
     base AS (
