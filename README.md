@@ -79,7 +79,7 @@ the larger is used), `debt_scope_unproved` (debt read through `DebtAndCapitalLea
 its facilities only; it blocks a pass, never a failure, since a partial read is a lower bound), `stale_debt` also when a debt line over 5% of debt, reported in the
 last 400 days, is missing from the newest balance sheet, `share_jump` (>40% share change in a
 year: missed split or M&A), `foreign_filer` (20-F/40-F: ADS price vs ordinary shares),
-`implausible_shares` (under 1,000 shares or a market cap under $1M: a typo or stub count), `one_class_shares` (market cap from a balance-sheet count, not the cover count: one class of a multi-class filer can price the company far too low), `nonpositive_ev` (EV at or below zero, which would pass EV/EBIT trivially), `priced_security_not_common` (the priced symbol is preferred stock, notes or warrants on the company's own cover page: `ingest securities`, manual), `priced_security_conflict` (the cover lists the priced symbol as two kinds of security), `stale_price`, `price_feed_stale` (the newest close of any company is older than the expected session: the latest weekday on or before the screen date that is not an NYSE holiday, from `src/db/calendar.py`), `ticker_change` (the last year's prices were priced under more than one ticker, which may be two securities; journal and backtest returns across a ticker change are unknown), `held_source_action` (a source dividend or split dated before a renamed symbol's first close, where history was already stored, is held in `price_actions_held` instead of being stored: it cannot be tied to either security; returns across it are unknown). Flags, shown but not blocking: `multi_class_risk` (no cover-page share
+`implausible_shares` (under 1,000 shares or a market cap under $1M: a typo or stub count), `one_class_shares` (market cap from a balance-sheet count, not the cover count: one class of a multi-class filer can price the company far too low), `multi_class_unverified` (M11 2b: the latest 10-K or 10-Q tags cover counts per share class, and neither proved case applies, so no market cap is computed; the counts are shown as `cover_classes` for manual review), `nonpositive_ev` (EV at or below zero, which would pass EV/EBIT trivially), `priced_security_not_common` (the priced symbol is preferred stock, notes or warrants on the company's own cover page: `ingest securities`, manual), `priced_security_conflict` (the cover lists the priced symbol as two kinds of security), `stale_price`, `price_feed_stale` (the newest close of any company is older than the expected session: the latest weekday on or before the screen date that is not an NYSE holiday, from `src/db/calendar.py`), `ticker_change` (the last year's prices were priced under more than one ticker, which may be two securities; journal and backtest returns across a ticker change are unknown), `held_source_action` (a source dividend or split dated before a renamed symbol's first close, where history was already stored, is held in `price_actions_held` instead of being stored: it cannot be tied to either security; returns across it are unknown). Flags, shown but not blocking: `multi_class_risk` (no cover-page share
 count, so a class count or nothing), `ebit_is_pretax` (pre-tax income stands in for EBIT).
 
 The terminal shows the shortlist and quarantine; `--trace` prints the tag, period and
@@ -124,7 +124,10 @@ Safeguards and limits:
   return across it is left out.
 - Survivorship: free prices exist only for companies listed today. On an average date 57% of
   active non-financial filers have no price (mostly later delisted), so results are an upper bound.
-- SIC codes (the financial exclusion) and tickers are today's, not as of each date.
+- Tickers are today's. SIC codes (the financial exclusion) are today's by default. `--sic as_of`
+  reads the FSN `sub` SIC known each month, dated by its zip's publication (none before
+  2020-12-22, SEC's oldest Last-Modified); `--sic as_filed` dates the same readings by their
+  filing. In both, a company with no reading yet is excluded and counted each month.
 
 ## Obsidian vault
 
@@ -190,6 +193,20 @@ masked, below 0.8 similarity counts as new), and forensics from facts already lo
 acquisitions and impairments of the latest fiscal year, the debt maturity schedule, and flags
 `debt_wall` (due within 2 years above cash), `acquisitive` (10% of market cap),
 `impairment` (5% of market cap). Flags are for checking by hand; they do not change the screen.
+
+`fetch-text` also reads cover shares per class (M11 Phase 2b) for each quarantined name whose
+share issue has the Phase 1 reason `no_cover_count`: `index.json`, then the filing's one
+`*_htm.xml`, from the latest 10-K or 10-Q filed by the date (ledger `quarantine_checks`, family
+`m11_cover`; facts in `cover_shares`). Each `dei:EntityCommonStockSharesOutstanding` in a
+`StatementClassOfStockAxis` context is a class count. A class count that cannot be used (another
+dimension beside the class, no instant, a value that is not a count of zero or more) makes the read
+`invalid`: final, never read by the screen, so the name stays `missing_shares`. A read counts only for the latest 10-K or
+10-Q filed by the date, and only with counts dated by then and within a week of the filing. The
+screen computes a market cap from it only when one class is counted (a class with 0 shares adds
+nothing) and the filing tags one symbol, the priced ticker, in no class context or that class's
+own (a symbol in a class context keeps that class, whatever other dimensions it has). Pricing every class at its own close waits for secondary tickers. Otherwise the name gets
+`multi_class_unverified`. A resolution counts from the next screen (one week of lag in the weekly
+job). A document read once in a run is not fetched again by another reader in that run.
 
 `fetch-text` also reads each of those 10-Ks' related-party note
 (`us-gaap:RelatedPartyTransactionsDisclosureTextBlock`) from its XBRL instance: `index.json`
@@ -321,6 +338,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/obsidian/writer.py` | Atomic note writer, AUTO-block merge (comments kept), CIK-keyed person registry |
 | `src/ingestion/filing_text.py` | `fetch-text`: 10-K primary document to text, Item 1A cut, `filing_sections` ledger |
 | `src/ingestion/related_party.py` | `fetch-text` (M10): 10-K XBRL instance, current related-party block, `fn_related_party` rows |
+| `src/ingestion/cover_shares.py` | `fetch-text` (M11 2b): cover shares per class for quarantined `no_cover_count` names, `quarantine_checks` ledger, `cover_shares` rows |
 | `src/redline.py` | Risk Factors and related-party redline: sentences, number/date masking, new and removed sentences |
 | `src/tone.py` | Loughran-McDonald word lists (current words only) and word-share tone |
 | `src/forensics.py` | Buybacks, acquisitions, impairments, debt maturities of the latest fiscal year; flags |
