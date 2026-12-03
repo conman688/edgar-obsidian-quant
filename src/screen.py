@@ -124,7 +124,7 @@ _PRICE_ISSUES = ("stale_price", "price_feed_stale", "price_break", "ticker_chang
 # every gate that reads the quote doubts it, drawdown included (Codex C6).
 _SECURITY_ISSUES = ("priced_security_not_common", "priced_security_conflict")
 _MCAP_ISSUES = _PRICE_ISSUES + _SECURITY_ISSUES + ("missing_shares", "stale_shares", "share_jump", "foreign_filer",
-                                                   "implausible_shares", "one_class_shares")
+                                                   "implausible_shares", "one_class_shares", "multi_class_unverified")
 _BALANCE_ISSUES = ("missing_cash", "stale_cash", "missing_debt", "stale_debt", "debt_sources_disagree",
                    "stale_balance_sheet")
 GATE_ISSUES = {

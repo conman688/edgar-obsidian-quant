@@ -11,6 +11,7 @@ from datetime import date
 import duckdb
 
 from src.db.pit import Policy, concepts_sql, latest_instant_sql, ttm_flow_sql
+from src.issue_checks import PERIODIC_FORMS
 
 
 def share_count_trend(con: duckdb.DuckDBPyConnection, as_of: date, policy: Policy = "as_last_known"):
@@ -155,6 +156,73 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -
             QUALIFY exact OR NOT bool_or(exact) OVER (PARTITION BY px.cik))
         GROUP BY cik
     ),
+    -- M11 2b (P2-1): cover shares per class, only from a read of the latest 10-K or 10-Q filed by
+    -- as_of (Codex C3): an older read, or an error on the latest filing, proves nothing about it.
+    -- A not_found read of the latest filing means no class counts. See src/ingestion/cover_shares.py.
+    cper AS (
+        -- Phase 1's `per`: the latest periodic accession known by as_of, under pit.py's guards, for
+        -- the issuers that have a cover read at all.
+        SELECT cik, accn FROM (
+            SELECT f.cik, f.accn, min(f.form) AS form, min(f.filed) AS filed
+            FROM xbrl_facts f
+            SEMI JOIN (SELECT DISTINCT cik FROM quarantine_checks WHERE family = 'm11_cover') q ON q.cik = f.cik
+            WHERE f.filed <= $as_of AND f.period_end <= $as_of AND f.period_end <= f.filed + INTERVAL 7 DAY
+            GROUP BY f.cik, f.accn)
+        WHERE regexp_matches(form, '{PERIODIC_FORMS}')
+        QUALIFY row_number() OVER (PARTITION BY cik ORDER BY filed DESC, accn DESC) = 1
+    ),
+    cread AS (
+        SELECT q.cik, q.accn, q.filed FROM quarantine_checks q JOIN cper USING (cik, accn)
+        WHERE q.family = 'm11_cover' AND q.filed <= $as_of AND q.status IN ('ok', 'not_found')
+    ),
+    csym AS (
+        SELECT s.cik, s.member, upper(s.symbol) AS symbol
+        FROM cover_shares s JOIN cread USING (cik, accn) WHERE s.fact = 'symbol' GROUP BY ALL
+    ),
+    ccls AS (
+        -- One row per class: its contexts must agree (n_values = 1), and every count is dated by
+        -- as_of and within a week of its filing, as pit.py dates any fact (Codex C2).
+        SELECT s.cik, s.member, count(DISTINCT s.shares) AS n_values, max(s.shares) AS shares,
+               min(s.dei_date) AS dei_date,
+               bool_and(s.dei_date <= $as_of AND s.dei_date <= r.filed + INTERVAL 7 DAY) AS dated_ok,
+               own.symbols
+        FROM cover_shares s JOIN cread r USING (cik, accn)
+        LEFT JOIN (SELECT cik, member, list(DISTINCT symbol ORDER BY symbol) AS symbols
+                   FROM csym WHERE member IS NOT NULL GROUP BY ALL) own USING (cik, member)
+        WHERE s.fact = 'shares' GROUP BY s.cik, s.member, own.symbols
+    ),
+    cov AS (
+        -- Market cap only in the ROADMAP's first case: one counted class (a class with 0 shares in
+        -- every context adds nothing at any price: HRL, MSGM), its counts agreeing and dated, and the
+        -- filing tagging exactly one symbol, the priced ticker, in no class context or in the counted
+        -- class's own (Codex C4). The second case, every class at its own close, needs secondary
+        -- tickers priced: prices keeps one ticker per CIK, so another issuer's quote never stands in
+        -- (Codex C1). Until then, more than one counted class is unverified.
+        SELECT c.cik, any_value(r.accn) AS cover_accn,
+               min(c.dei_date) FILTER (WHERE c.shares > 0) AS cover_dei_date,
+               list({{'member': c.member, 'shares': c.shares, 'symbols': c.symbols, 'dei_date': c.dei_date}}
+                    ORDER BY c.member) AS cover_classes,
+               CASE WHEN count(*) FILTER (WHERE c.shares > 0) = 1
+                         AND bool_and(c.dated_ok)
+                         AND max(c.n_values) FILTER (WHERE c.shares > 0) = 1
+                         AND fs.n_syms = 1 AND fs.sym = upper(px.ticker)
+                         AND (coalesce(len(fs.sym_members), 0) = 0
+                              OR fs.sym_members = [any_value(c.member) FILTER (WHERE c.shares > 0)])
+                    THEN 'one_class' END AS cover_method,
+               sum(c.shares * split_factor(c.cik, c.dei_date) / split_factor(c.cik, px.price_date))
+                   AS cover_shares_adj
+        FROM ccls c JOIN cread r USING (cik) JOIN px USING (cik)
+        LEFT JOIN (SELECT cik, count(DISTINCT symbol) AS n_syms, any_value(symbol) AS sym,
+                          list(DISTINCT member) FILTER (WHERE member IS NOT NULL) AS sym_members
+                   FROM csym GROUP BY cik) fs USING (cik)
+        GROUP BY c.cik, px.ticker, px.price_date, fs.n_syms, fs.sym, fs.sym_members
+    ),
+    -- A cover read counts unless a DEI cover count at least as new exists (companyfacts' own).
+    cov_use AS (
+        SELECT cov.*, (sh.value IS NULL OR sh.tag IS DISTINCT FROM '{DEI_SHARES}'
+                       OR cov.cover_dei_date >= sh.period_end) AS cover_current
+        FROM cov LEFT JOIN sh USING (cik)
+    ),
     hi AS (
         -- Prices move opposite to share counts: a 10-for-1 split divides old prices by 10.
         SELECT cik, max(close_raw / split_factor(cik, price_date) * split_factor(cik, $as_of)) AS hi_52w
@@ -282,13 +350,23 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -
                held.cik IS NOT NULL AS held_source_action,
                -- Cover shares are counted before the price date; a split in between
                -- (NVDA: May 24 count, June 10 split) must scale them to the price's basis.
-               px.close_raw * sh.value * split_factor(px.cik, sh.period_end)
-                   / split_factor(px.cik, px.price_date) AS mcap,
+               -- M11 2b: a proved cover-class count replaces an older or non-DEI count.
+               CASE WHEN (cu.cover_method IS NOT NULL AND cu.cover_current)
+                    THEN px.close_raw * cu.cover_shares_adj
+                    ELSE px.close_raw * sh.value * split_factor(px.cik, sh.period_end)
+                         / split_factor(px.cik, px.price_date) END AS mcap,
                -- The count on the price's split basis, for the share floor (review C1: dividing mcap
                -- by the price again gives 999.9999999999999 for 1,000 shares at $1,048.63).
-               sh.value * split_factor(px.cik, sh.period_end) / split_factor(px.cik, px.price_date) AS shares_adj,
-               sh.tag AS shares_tag, sh.period_end AS shares_period_end,
-               datediff('day', sh.period_end, $as_of) AS shares_age_days,
+               CASE WHEN (cu.cover_method IS NOT NULL AND cu.cover_current) THEN cu.cover_shares_adj
+                    ELSE sh.value * split_factor(px.cik, sh.period_end) / split_factor(px.cik, px.price_date)
+                    END AS shares_adj,
+               CASE WHEN (cu.cover_method IS NOT NULL AND cu.cover_current) THEN 'cover_shares:' || cu.cover_method ELSE sh.tag END AS shares_tag,
+               CASE WHEN (cu.cover_method IS NOT NULL AND cu.cover_current) THEN cu.cover_dei_date ELSE sh.period_end END AS shares_period_end,
+               datediff('day', CASE WHEN (cu.cover_method IS NOT NULL AND cu.cover_current) THEN cu.cover_dei_date ELSE sh.period_end END, $as_of)
+                   AS shares_age_days,
+               -- Counted classes with no proved case: shown for manual review, never a market cap.
+               coalesce(cu.cover_method IS NULL AND cu.cover_current, FALSE) AS cover_unverified,
+               CASE WHEN cu.cover_current THEN cu.cover_classes END AS cover_classes,
                bs.bs_date,
                -- Investments only count at the cash date: an old figure may be long sold.
                cash.value + CASE WHEN sti.period_end = cash.period_end THEN sti.value ELSE 0 END AS cash_like,
@@ -331,7 +409,10 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -
                hi.hi_52w,
                1 - px.close_raw / nullif(hi.hi_52w, 0) AS drawdown_52w,
                list_filter([
-                   {{'item': 'shares', 'tag': sh.tag, 'period_end': sh.period_end, 'accns': [sh.accn]}},
+                   CASE WHEN (cu.cover_method IS NOT NULL AND cu.cover_current)
+                        THEN {{'item': 'shares', 'tag': 'cover_shares:' || cu.cover_method,
+                               'period_end': cu.cover_dei_date, 'accns': [cu.cover_accn]}}
+                        ELSE {{'item': 'shares', 'tag': sh.tag, 'period_end': sh.period_end, 'accns': [sh.accn]}} END,
                    {{'item': 'cash', 'tag': cash.tag, 'period_end': cash.period_end, 'accns': [cash.accn]}},
                    {{'item': 'st_investments', 'tag': sti.tag, 'period_end': sti.period_end,
                      'accns': CASE WHEN sti.period_end = cash.period_end THEN [sti.accn] END}},
@@ -353,6 +434,7 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -
         LEFT JOIN hi USING (cik) LEFT JOIN brk USING (cik) LEFT JOIN tkc USING (cik) LEFT JOIN held USING (cik)
         CROSS JOIN feed
         LEFT JOIN cover ON cover.cik = px.cik
+        LEFT JOIN cov_use cu ON cu.cik = px.cik
     )
     SELECT *,
         -- An older capex or software leg is never used as current (review S2, LPG): FCF unknown.
@@ -371,7 +453,9 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -
             -- Sanity (shortlist review S1-S3): a typo count (QVCG: 1 share) or a balance-sheet count
             -- of one class (MIR) makes a company look cheap; only a cover count prices all classes.
             CASE WHEN round(mcap, 2) < {MIN_MCAP} OR round(shares_adj, 6) < {MIN_SHARES} THEN 'implausible_shares' END,
-            CASE WHEN mcap IS NOT NULL AND shares_tag IS DISTINCT FROM '{DEI_SHARES}' THEN 'one_class_shares' END,
+            CASE WHEN mcap IS NOT NULL AND shares_tag IS DISTINCT FROM '{DEI_SHARES}'
+                      AND NOT starts_with(coalesce(shares_tag, ''), 'cover_shares:') THEN 'one_class_shares' END,
+            CASE WHEN cover_unverified THEN 'multi_class_unverified' END,
             -- EV at or below zero passes "EV/EBIT < 6" trivially; the 26 with positive EBIT on 11-13 were all data errors.
             -- At cent precision on the printed quote (review C2, re-checks 1-2). Yahoo quotes arrive as
             -- binary32 (SNAP's $5.26 is 5.260000228881836), and to_raw may multiply them by a later
