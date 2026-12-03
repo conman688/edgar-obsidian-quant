@@ -28,7 +28,7 @@ def instance(cik: int, counts: list[tuple[str | None, float, str]], symbols: lis
     A member of None is a context with no dimension."""
     ctx, facts = [], []
 
-    def context(i, member, when, other=False):
+    def context(i, member, when, other=False):           # when None: a duration, no instant
         seg = ""
         if member or other:
             mems = ([f'<xbrldi:explicitMember dimension="us-gaap:StatementClassOfStockAxis">{member}</xbrldi:explicitMember>']
@@ -38,8 +38,10 @@ def instance(cik: int, counts: list[tuple[str | None, float, str]], symbols: lis
                             '</xbrldi:explicitMember>')
             seg = f"<xbrli:segment>{''.join(mems)}</xbrli:segment>"
         ctx.append(f'<xbrli:context id="c{i}"><xbrli:entity><xbrli:identifier scheme="http://www.sec.gov/CIK">'
-                   f'{cik:010d}</xbrli:identifier>{seg}</xbrli:entity><xbrli:period><xbrli:instant>{when}'
-                   f'</xbrli:instant></xbrli:period></xbrli:context>')
+                   f'{cik:010d}</xbrli:identifier>{seg}</xbrli:entity><xbrli:period>'
+                   + (f'<xbrli:instant>{when}</xbrli:instant>' if when else
+                      '<xbrli:startDate>2024-01-01</xbrli:startDate><xbrli:endDate>2024-06-30</xbrli:endDate>')
+                   + '</xbrli:period></xbrli:context>')
         return f"c{i}"
 
     n = 0
@@ -47,9 +49,10 @@ def instance(cik: int, counts: list[tuple[str | None, float, str]], symbols: lis
         n += 1
         facts.append(f'<dei:EntityCommonStockSharesOutstanding contextRef="{context(n, member, when, extra_dims)}" '
                      f'unitRef="shares" decimals="INF">{shares:.0f}</dei:EntityCommonStockSharesOutstanding>')
-    for member, sym in symbols:
+    for member, sym, *other in symbols:                  # (member, symbol[, True: plus another dimension])
         n += 1
-        facts.append(f'<dei:TradingSymbol contextRef="{context(n, member, "2024-06-30")}">{sym}</dei:TradingSymbol>')
+        facts.append(f'<dei:TradingSymbol contextRef="{context(n, member, "2024-06-30", bool(other))}">{sym}'
+                     '</dei:TradingSymbol>')
     return ('<?xml version="1.0" encoding="utf-8"?><xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" '
             'xmlns:xbrldi="http://xbrl.org/2006/xbrldi" xmlns:dei="http://xbrl.sec.gov/dei/2024" '
             'xmlns:us-gaap="http://fasb.org/us-gaap/2024">'
@@ -76,9 +79,10 @@ def test_up_c_filers_report_a_voting_class_without_a_symbol(name, cik, other):
     assert all(r["member"] is None for r in rows if r["fact"] == "symbol")
 
 
-def test_counts_of_another_entity_or_with_other_dimensions_are_not_read():
+def test_counts_of_another_entity_are_not_read_and_a_class_count_with_other_dimensions_is_invalid():
     assert cs.parse_cover(instance(CIK, [(A, 1e6, "2024-07-25")], []), CIK + 1)[0] == "not_found"
-    assert cs.parse_cover(instance(CIK, [(A, 1e6, "2024-07-25")], [], extra_dims=True), CIK)[0] == "not_found"
+    with pytest.raises(cs.InvalidCover):        # round 2: a class count that cannot be used voids the read
+        cs.parse_cover(instance(CIK, [(A, 1e6, "2024-07-25")], [], extra_dims=True), CIK)
 
 
 def test_a_count_without_a_class_member_is_not_a_class_count():
@@ -426,6 +430,44 @@ def test_the_one_symbol_must_not_belong_to_another_class(con, sym_member, priced
         assert r["mcap"] == pytest.approx(12_000_000)
     else:
         assert r["mcap"] is None and "multi_class_unverified" in r["issues"]
+
+
+# --- review round 2 (Codex, 91b297f): parser to ledger to screen, from XML -----------------
+
+def read_xml(con, xml: bytes, accn: str = "q2") -> Counter:
+    """The fetch path for the screen's latest filing (q2, filed 2024-08-01)."""
+    sec = FakeSec({folder(CIK, accn) + "index.json": index("acme_htm.xml"), folder(CIK, accn) + "acme_htm.xml": xml})
+    return cs.fetch_cover(con, sec, [(CIK, accn, date(2024, 8, 1))])
+
+
+def test_xml_one_class_and_the_undimensioned_symbol_is_priced(con):                 # control
+    setup_no_cover(con)
+    assert read_xml(con, instance(CIK, [(A, 1e6, "2024-07-25"), (B, 0, "2024-07-25")], [(None, "ACME")])) == Counter(ok=1)
+    assert screen_rows(con)["ACME"]["mcap"] == pytest.approx(12_000_000)
+
+
+@pytest.mark.parametrize("counts", [
+    [(A, 1e6, "2024-07-25"), (B, 1e6, None)],          # C2: class B has no instant
+    [(A, 2e6, "2024-07-25"), (B, -1e6, "2024-07-25")],  # C6: a negative class count
+])
+def test_an_unusable_class_count_invalidates_the_whole_read(con, counts):          # Codex C2, C6
+    setup_no_cover(con)
+    assert read_xml(con, instance(CIK, counts, [(None, "ACME")])) == Counter(invalid=1)
+    (status, _, error), = con.execute("SELECT status, parser, error FROM quarantine_checks WHERE accn = 'q2'").fetchall()
+    assert status == "invalid" and error
+    assert con.execute("SELECT count(*) FROM cover_shares WHERE accn = 'q2'").fetchall() == [(0,)]
+    r = screen_rows(con)["ACME"]
+    assert r["mcap"] is None and r["status"] != "shortlist"
+    assert read_xml(con, instance(CIK, counts, [(None, "ACME")])) == Counter()    # final: not fetched again
+
+
+def test_a_symbol_on_another_class_keeps_that_class_with_an_extra_dimension(con):  # Codex C4
+    xml = instance(CIK, [(A, 1e6, "2024-07-25")], [(B, "ACME", True)])
+    assert [(r["member"], r["symbol"]) for r in cs.parse_cover(xml, CIK)[1] if r["fact"] == "symbol"] == [(B, "ACME")]
+    setup_no_cover(con)
+    read_xml(con, xml)
+    r = screen_rows(con)["ACME"]
+    assert r["mcap"] is None and "multi_class_unverified" in r["issues"]
 
 
 def test_fetch_text_with_cik_reads_only_those_issuers(con, monkeypatch):            # Codex C5

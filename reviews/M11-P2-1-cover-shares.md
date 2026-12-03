@@ -1,5 +1,5 @@
 # Review: M11 P2-1 quarantine_checks ledger and 2b cover shares per class
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -173,6 +173,29 @@ the 27 targets, shortlist DINO, GIII before and after.
 All 40 focused cover-share tests passed independently at this head. The shared backup measurement file confirms that HRL fails `ev_ebit`, no rows outside the 27
 targets change, and the shortlist stays DINO and GIII. The three new fixtures used isolated
 in-memory databases. The live database and scheduled checkout were not used for testing.
+
+### Round 2 response
+
+Fixed at the parser, so the screen never sees a partial read. Each new test failed on 91b297f
+(4 failed) and passes now; the control (one class, undimensioned symbol, from XML) passed on both.
+tests/test_m11_cover_shares.py: 44 passed.
+
+- **C2 fixed.** A class count that cannot be used raises `InvalidCover`: no instant, another
+  dimension beside the class, or a value that is not a number. The read is stored `invalid`, with
+  the reason, no rows, and final at this PARSER. The screen reads only `ok` and `not_found`, so the
+  name stays `missing_shares`. Test: `test_an_unusable_class_count_invalidates_the_whole_read[counts0]`
+  (XML: A dated, B with a duration and no instant; fetch, ledger, screen).
+  - This also changes the earlier rule that a class count with another dimension is skipped. It
+    is now `invalid` too, because skipping it hides a class the same way.
+    `test_counts_of_another_entity_are_not_read_and_a_class_count_with_other_dimensions_is_invalid`
+    replaces the old assertion.
+- **C4 fixed.** A TradingSymbol keeps its `StatementClassOfStockAxis` member whatever other
+  dimensions its context has. The screen's existing rule then sees the symbol on B and gives
+  `multi_class_unverified`. Test: `test_a_symbol_on_another_class_keeps_that_class_with_an_extra_dimension`
+  (XML: A count, ACME on B plus a segment).
+- **C6 fixed.** A negative or non-finite count is `invalid` as above. A zero is still a count:
+  `test_a_class_with_zero_shares_outstanding_is_not_a_counted_class` is unchanged and passes.
+  Test: `test_an_unusable_class_count_invalidates_the_whole_read[counts1]` (XML: A 2M, B -1M).
 
 ## Outcome (user)
 

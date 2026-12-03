@@ -8,14 +8,17 @@ then the instance (the same lookup as M10). Raw files are not kept.
 Read, in contexts of the filer itself (entity identifier = its CIK):
 - `shares`: each EntityCommonStockSharesOutstanding whose context has exactly one dimension,
   `StatementClassOfStockAxis`, with its member, DEI date (the context's instant) and decimals.
-  A count with no class member, or with any other dimension, is not a class count.
-- `symbol`: each TradingSymbol, with its class member when that is its context's only dimension,
-  else member NULL.
+  A count with no class dimension is not a class count. A class count that cannot be used (another
+  dimension beside the class, no instant, a value that is not a finite count of zero or more)
+  voids the whole read: dropping it would hide a class (review round 2, C2 and C6).
+- `symbol`: each TradingSymbol, with its class member whenever its context has the class
+  dimension, with or without others (round 2, C4), else member NULL.
 Duplicate contexts are kept as rows, so the screen sees any disagreement.
 
 The ledger is `quarantine_checks`, family `m11_cover`, one row per filing:
-- `ok`: at least one class count. `not_found`: the instance parsed and has none. Both are final
-  at this PARSER.
+- `ok`: at least one class count. `not_found`: the instance parsed and has none. `invalid`: a
+  class count that cannot be used, with the reason; no rows are kept and the screen never reads
+  it. All three are final at this PARSER.
 - `error`: a request failed, the index lists no or several `*_htm.xml`, or the response is not a
   well-formed, DTD-free XBRL instance. Retried on every run and listed in the health warnings.
 
@@ -24,6 +27,7 @@ How the screen uses the rows (market cap only in the two proved cases, C2) is in
 """
 from __future__ import annotations
 
+import math
 import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import date, datetime
@@ -36,13 +40,18 @@ from src.issue_checks import SHARE_ISSUES
 
 FAMILY = "m11_cover"
 PARSER = 1
-FINAL = ("ok", "not_found")              # an `error` row is fetched again
+FINAL = ("ok", "not_found", "invalid")   # an `error` row is fetched again
 CLASS_AXIS = "StatementClassOfStockAxis"
 _XBRLDI = "{http://xbrl.org/2006/xbrldi}"
 
 
+class InvalidCover(Exception):
+    """The instance parsed, but a class count in it cannot be used: the read proves nothing."""
+
+
 def _contexts(root: ET.Element, cik: int) -> dict[str, tuple[str | None, list[tuple[str, str]], str | None]]:
-    """id -> (class member or None, every (dimension, member), instant), for the filer's own contexts."""
+    """id -> (class member or None, every (dimension, member), instant), for the filer's own contexts.
+    The class member is the StatementClassOfStockAxis member, whatever other dimensions there are."""
     out = {}
     for c in root.iter(f"{_XBRLI}context"):
         if not _own((c.findtext(f"{_XBRLI}entity/{_XBRLI}identifier") or "").strip(), cik):
@@ -50,7 +59,7 @@ def _contexts(root: ET.Element, cik: int) -> dict[str, tuple[str | None, list[tu
         dims = [((m.get("dimension") or "").rpartition(":")[2], (m.text or "").strip())
                 for m in c.iter(f"{_XBRLDI}explicitMember")]
         dims += [((m.get("dimension") or "").rpartition(":")[2], "typed") for m in c.iter(f"{_XBRLDI}typedMember")]
-        member = dims[0][1] if len(dims) == 1 and dims[0][0] == CLASS_AXIS else None
+        member = next((m for d, m in dims if d == CLASS_AXIS), None)
         instant = c.findtext(f"{_XBRLI}period/{_XBRLI}instant")
         out[c.get("id")] = (member, dims, instant.strip() if instant else None)
     return out
@@ -58,7 +67,8 @@ def _contexts(root: ET.Element, cik: int) -> dict[str, tuple[str | None, list[tu
 
 def parse_cover(raw: bytes, cik: int) -> tuple[str, list[dict]]:
     """('ok' | 'not_found', rows). Raises on a DTD, malformed XML or a document that is not an
-    XBRL instance: the caller stores those as `error`, never as an absent count."""
+    XBRL instance: the caller stores those as `error`, never as an absent count. Raises
+    InvalidCover on a class count that cannot be used (stored as `invalid`)."""
     _refuse_dtd(raw)
     root = ET.fromstring(raw)
     if root.tag != f"{_XBRLI}xbrl":
@@ -71,13 +81,28 @@ def parse_cover(raw: bytes, cik: int) -> tuple[str, list[dict]]:
             continue
         member, dims, instant = ctx[el.get("contextRef")]
         text = (el.text or "").strip()
-        if local == "EntityCommonStockSharesOutstanding" and member and text and instant:
-            rows.append({"fact": "shares", "member": member, "shares": float(text), "symbol": None,
-                         "dei_date": date.fromisoformat(instant), "decimals": el.get("decimals")})
+        if local == "EntityCommonStockSharesOutstanding" and member:
+            rows.append({"fact": "shares", "member": member, "shares": _count(text, dims, instant, member),
+                         "symbol": None, "dei_date": date.fromisoformat(instant), "decimals": el.get("decimals")})
         elif local == "TradingSymbol" and text:
             rows.append({"fact": "symbol", "member": member, "shares": None, "symbol": text,
                          "dei_date": None, "decimals": None})
     return ("ok" if any(r["fact"] == "shares" for r in rows) else "not_found"), rows
+
+
+def _count(text: str, dims: list[tuple[str, str]], instant: str | None, member: str) -> float:
+    """A class count's value, or InvalidCover."""
+    if len(dims) != 1:
+        raise InvalidCover(f"{member}: a class count with other dimensions {[d for d, _ in dims if d != CLASS_AXIS]}")
+    if not instant:
+        raise InvalidCover(f"{member}: a class count with no instant")
+    try:
+        value = float(text)
+    except ValueError:
+        raise InvalidCover(f"{member}: class count {text!r} is not a number") from None
+    if not math.isfinite(value) or value < 0:
+        raise InvalidCover(f"{member}: class count {text!r} is not a count of zero or more")
+    return value
 
 
 def store(con: duckdb.DuckDBPyConnection, cik: int, accn: str, filed: date, status: str,
@@ -103,6 +128,8 @@ def read_filing(sec: Sec, cik: int, accn: str) -> tuple[str, str | None, list[di
     try:
         name = _instance_name(sec.get(_doc_url(cik, accn, "index.json")))
         status, rows = parse_cover(sec.get(_doc_url(cik, accn, name)), cik)
+    except InvalidCover as e:                       # final: the same bytes give the same answer
+        return "invalid", str(e)[:500], []
     except Exception as e:                          # noqa: BLE001 - see docstring
         return "error", f"{type(e).__name__}: {e}"[:500], []
     return status, None, rows
