@@ -10,7 +10,7 @@ from datetime import date
 
 import duckdb
 
-from src.db.pit import Policy, concepts_sql, latest_instant_sql, ttm_flow_sql
+from src.db.pit import FACTS, Policy, concepts_sql, latest_instant_sql, ttm_flow_sql
 from src.issue_checks import PERIODIC_FORMS
 
 
@@ -19,7 +19,7 @@ def share_count_trend(con: duckdb.DuckDBPyConnection, as_of: date, policy: Polic
     return con.sql(share_trend_sql(policy), params={"as_of": as_of})
 
 
-def share_trend_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -> str:
+def share_trend_sql(policy: Policy = "as_last_known", facts: str = FACTS) -> str:
     """SQL behind share_count_trend(); binds only $as_of.
 
     Split-adjusts every period to as_of basis via split_factor(cik, period_end).
@@ -89,7 +89,7 @@ _FLOWS = ("ebit", "cfo", "capex", "capsw", "capex_generic", "acquisitions_paid")
 _CAPEX_INCL_SOFTWARE = "PaymentsToAcquireProductiveAssets"
 
 
-def valuation_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -> str:
+def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS) -> str:
     """SQL behind valuation(); binds only $as_of, so other screens can embed it."""
     def one(concept: str) -> str:
         return f"SELECT * FROM pit WHERE concept = '{concept}'"
@@ -97,8 +97,6 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -
     parts = {k: latest_instant_sql(policy, one(c)) for k, c in _INSTANTS.items()}
     parts |= {k: ttm_flow_sql(policy, one(k)) for k in _FLOWS}
     ctes = ",\n".join(f"{k} AS ({v})" for k, v in parts.items())
-    # M11 2d (P2-3): the reviewed company-specific totals join the facts the concepts resolve from.
-    facts = f"(SELECT * FROM {facts} UNION ALL BY NAME SELECT * EXCLUDE (namespace) FROM extension_facts)"
     return f"""
     WITH pit AS MATERIALIZED ({concepts_sql(policy, tuple(_INSTANTS.values()) + _FLOWS, facts)}),
     {ctes},

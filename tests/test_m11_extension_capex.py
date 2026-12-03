@@ -196,3 +196,66 @@ def test_the_reviewed_rows_reach_only_their_issuer(con):  # noqa: F811
                 [other, date(2026, 11, 27)])
     r = next(r for r in valuation(con, date(2026, 11, 27)).to_arrow_table().to_pylist() if r["cik"] == other)
     assert r["cfo_ttm"] == 398_280_322 and r["capex_ttm"] is None and "missing_fcf" in r["issues"]
+
+
+# --- Codex C1: an issuer lineage edge carries the reviewed rows ----------------------------------
+
+SUCC = 2222
+
+
+def lineage_setup(con):  # noqa: F811
+    """LPG (the real seed and its CFO legs) as the predecessor of a covered successor; a 1:1 edge
+    effective 2026-11-15, filed 2026-11-20. Both are priced on each screen date."""
+    from tests.test_m13_lineage import edge
+    from tests.test_m4_screen import add_company
+    con.execute("DELETE FROM issuer_lineage_classes"); con.execute("DELETE FROM issuer_lineage")
+    lpg(con)
+    add_company(con, LPG, "LPG", {})
+    add_company(con, SUCC, "SUCC", {})
+    con.executemany("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, 'SUCC', ?, 40.0, 't')",
+                    [(SUCC, d) for d in (date(2026, 11, 10), date(2026, 11, 27))])
+    con.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, 'LPG', ?, 40.0, 't')",
+                [LPG, date(2026, 11, 10)])
+    edge(con, effective="2026-11-15", filed="2026-11-20", pred=LPG, succ=SUCC)
+
+
+def metrics(con, d, policy):  # noqa: F811
+    from src.screen import metrics_sql
+    rel = con.sql(metrics_sql(90, policy, lineage=True), params={"as_of": d})
+    return {r["cik"]: r for r in (dict(zip(rel.columns, t)) for t in rel.fetchall())}
+
+
+@pytest.mark.parametrize("policy, prior", [("as_last_known", "0001596993-26-000052"),
+                                           ("as_first_reported", "0001596993-25-000049")])
+def test_an_active_lineage_edge_carries_the_reviewed_capex_to_the_successor(con, policy, prior):  # noqa: F811
+    lineage_setup(con)
+    before = metrics(con, date(2026, 11, 10), policy)
+    assert before[LPG]["capex_ttm"] == 134_787_904 and before[SUCC]["capex_ttm"] is None
+    after = metrics(con, date(2026, 11, 27), policy)
+    assert LPG not in after
+    s = after[SUCC]
+    assert s["capex_ttm"] == 134_787_904 and s["cfo_ttm"] == 398_280_322 and s["fcf_ttm"] == 263_492_418
+    src = next(x for x in s["sources"] if x["item"] == "capex")
+    assert src["tag"] == TAG and set(src["accns"]) == {"0001596993-26-000025", "0001596993-26-000052", prior}
+
+
+# --- Codex C2: the facts command shows what valuation reads ----------------------------------
+
+def test_the_facts_command_shows_the_reviewed_capex_with_its_filings(con, capsys):  # noqa: F811
+    from argparse import Namespace
+    from src.cli import cmd_facts
+
+    def shown(d, policy="as_last_known"):
+        cmd_facts(Namespace(ident=str(LPG), concept="capex", as_of=d, policy=policy, limit=12), con)
+        return capsys.readouterr().out
+
+    assert shown(date(2025, 11, 5)).strip() == "no facts"
+    early = shown(date(2026, 5, 26)).splitlines()      # before the 10-K: only the first YTD row
+    assert len(early) == 1 and "2025-09-30" in early[0] and "0001596993-25-000049" in early[0]
+    out = shown(date(2026, 11, 27))
+    assert "2026-03-31" in out and "93,843,962" in out and "0001596993-26-000025" in out and "filed 2026-05-27" in out
+    assert "2026-09-30" in out and "57,256,911" in out and "filed 2026-11-05" in out
+    prior = [ln for ln in out.splitlines() if "2025-09-30" in ln]
+    assert len(prior) == 1 and "0001596993-26-000052" in prior[0]
+    prior = [ln for ln in shown(date(2026, 11, 27), "as_first_reported").splitlines() if "2025-09-30" in ln]
+    assert len(prior) == 1 and "0001596993-25-000049" in prior[0] and "filed 2025-11-06" in prior[0]
