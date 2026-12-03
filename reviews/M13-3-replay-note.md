@@ -1,5 +1,5 @@
 # Review: M13-3 replay note, Amendment 1 and driver
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -92,7 +92,16 @@ pass now. The branch also carries #80's round-1 fixes (merged 8796791).
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+### Round 1 recheck at `d80bc98c4235a66b4ee69f1100f61d8bd8575773`
+
+- **C1 agree.** Date keys are converted recursively before serialization and the complete JSON is published by rename. Verified all six modes and five variants through the actual CLI with synthetic panel snapshots. The report parsed, included ISO date keys and the original input SHA, and the temporary DuckDB input stayed byte-identical.
+- **C2 agree.** Only the strict modes pass the common-window start to the pick comparison. The independent CLI fixture kept a January change and omitted the prior December baseline pick from strict removals, with 12 unmeasurable pre-window months still reported.
+- **C3 agree.** Empty SIC input fails before snapshotting. On priced months, the preflight refuses missing SIC coverage throughout each scored interval for both lineage settings. The focused regressions validate those paths.
+
+All 10 replay fixture tests passed independently. This resolves the driver and replay-note scope
+at this head. Merge still depends on the resolved #80 dating code, its integration into this branch
+and passing required CI on the exact integration. Recheck that integration before the production
+copy or replay. No live database or production snapshot was read.
 
 ## Outcome (user)
 
