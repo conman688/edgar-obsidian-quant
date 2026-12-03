@@ -1,5 +1,5 @@
 # Review: M11-P2-3 2d reviewed company-specific capex (LPG)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -117,7 +117,22 @@ fixed before the code (the 11-05 filing is visible on 11-10; 25-000049 is visibl
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+### Round 1 recheck at `24f7ad0779b9d24641729c5b77eb24db2e77441f`
+
+- **C1 agree on results.** Both policies carry all reviewed LPG capex legs through an active
+  covered 1:1 edge. Before activation the successor has no capex. After activation it has
+  $263,492,418 FCF with its predecessor's original capex accessions. See C3 for query execution.
+- **C2 agree.** The normal `facts` command selects the correct prior interim accession for each
+  policy and withholds the current YTD fact through November 4.
+
+All 46 focused extension, lineage, cache and pin tests passed independently. The branch contains
+main `b440943`. Both required jobs for this response were pending.
+
+### C3. The lineage repair materializes the broad facts source three times per metrics query
+- Severity: medium. Repeated wide intermediates add memory and temporary-storage pressure to every lineage snapshot under the 2 GB cap.
+- Where: src/db/lineage.py:122-131, src/screen.py:86-88 and the priced-universe check.
+- Evidence: With DuckDB 2.0 I profiled the real `metrics_sql(..., lineage=True)` on a fixture with four reviewed LPG facts, a valid lineage edge and 200,000 admissible but irrelevant `Assets` rows. The prior lineage expression kept tag and CIK filters on scans and used about 109 MB peak buffer memory. The response plan materialized three separate `x` CTEs and each consumed all 200,008 rows, including the irrelevant ones. Peak buffer memory was about 202 MB. Substituting an inline `x AS NOT MATERIALIZED` in the query kept the shared facts source and eliminated the wide materializations on the fixture. The real facts table has 123M rows before date filters and the query is executed once per snapshot date. I did not measure production runtime.
+- Test: Profile the ordinary lineage metrics query on a bounded fixture containing irrelevant dated tags. Confirm the common source no longer materializes every row for each consumer and that the pricing, filing cutoff, deduplication and reviewed LPG results hold. Use the plan and row counts, independent of exact wall time.
 
 ## Outcome (user)
 
