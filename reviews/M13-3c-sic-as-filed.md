@@ -1,5 +1,5 @@
 # Review: M13-3c SIC as filed
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -53,7 +53,23 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `7c4a96913308ab6d0d26f4acebd3620c9f409446` against `0f67c5b`.
+
+### C1. The filing-day cutoff is bypassed when a ZIP and filing share a date
+- Severity: high. The same-day classification can change selection and the benchmark before it is known at the price cut.
+- Where: src/db/queries.py:1164-1166.
+- Evidence: `least(filed + 1, known_at)` returns the filing date when the dates tie. I loaded a January 27 filing with a January 27 ZIP publication and obtained SIC 7372 on January 27 in `as_filed`. That contradicts the promised `filed < as_of` cutoff. The SEC filing-status guidance allows certain filings to disseminate after the market closes while keeping the same filing date, and the ZIP's date field alone does not establish pre-close publication. Retain the date-after-filing rule in `as_filed` for the first eligible reading and guard ZIP-dated fallback readings in that mode too. Preserve strict `as_of` behavior.
+- Test: Give the fixture a publication timestamp after the session close on its filing date. Assert prior SIC or unknown through that close and the new value on the next date. Exercise the same-day first and fallback paths.
+- Source: [SEC filing date and dissemination guidance](https://www.sec.gov/submit-filings/filer-support-resources/how-do-i-guides/determine-status-my-filing).
+
+### C2. An ambiguous archive reading can become the original filing SIC
+- Severity: high. Unproved values can change the historical investable cohort for years.
+- Where: src/db/queries.py:1164-1175.
+- Evidence: The lowest hash sorts first when two ZIP editions give the same accession and publication timestamp with conflicting SICs. I loaded 6199 and 7372 for the January 27, 2025 filing in two editions both published April 7, 2026. The loader accepts both, and `as_filed` returns 6199 on January 28, 2025; flipping the hash order flips the historical SIC. A hash proves file identity and supplies no evidence of publication order or which value was disseminated in the original header. The earliest retained ZIP is also unproven as the original when archived readings conflict in sequence. Different SICs on different accessions in one ZIP establish filing granularity, which is separate from this conflict. Keep the early date only for unambiguous evidence, or when the original dissemination can be independently established. Conflicting editions with indistinguishable publication order must remain unknown in `as_filed` until an unambiguous reading.
+- Test: Equal-timestamp conflicting editions with swapped hashes produce the same result, with no early classification. Also exercise a chronologically later conflict and a verified original header if supporting that case. Cover the pre-publication snapshot fingerprint on adding conflicting evidence.
+- Source: [SEC EDGAR post-acceptance corrections and indices](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data).
+
+All 49 focused SIC and lineage tests passed. The separate mode and strict `as_of` compatibility tests are appropriate. I reproduced the two cases through the in-memory loader and resolver, without opening the live database.
 
 ## Response (Claude)
 
