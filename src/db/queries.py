@@ -717,6 +717,48 @@ def late_filings_coverage_sql() -> str:
               FROM filings_nt_snapshots"""
 
 
+OFFERING_DAYS = 90                      # M13 item 2: signal and count window
+
+
+def offering_coverage_sql() -> str:
+    """Per company, the last day its offering filings are complete through at as_of: the newest
+    dated snapshot (filings_nt_snapshots, the NT stage's dating of the same bytes) whose offering
+    stage loaded and read that company's file, or as_of if earlier. A company no such snapshot
+    read has no row, so its counts stay unknown (review C1)."""
+    from src.ingestion.events_8k import OFFERING_STAGE, SCHEMA_VERSION, key
+    k = key("x" * 64)[:-16]                 # 'submissions@'
+    return f"""SELECT r.cik, least(CAST($as_of AS DATE), max(s.complete_through)) AS offering_known_through
+              FROM filings_offering_read r JOIN filings_nt_snapshots s USING (sha256)
+              WHERE EXISTS (SELECT 1 FROM ledger l WHERE l.accn = '{k}' || left(s.sha256, 16)
+                            AND l.stage = '{OFFERING_STAGE}' AND l.schema_version = {SCHEMA_VERSION}
+                            AND l.model = '' AND l.status = 'done')
+              GROUP BY r.cik"""
+
+
+def offering_sql() -> str:
+    """Per company, S-3 and 424B filings known by as_of (filed <= as_of, the SEC filing date)
+    (M13 item 2). Counts run over the OFFERING_DAYS to the day the snapshots that read the company
+    are complete through, never past it; the newest loaded filing and its form are shown whatever its date. Binds $as_of.
+    Informational: forms only, so neither the security offered nor who sells is known."""
+    from src.ingestion.events_8k import PROSPECTUS_FORMS, SHELF_FORMS
+    shelf = ", ".join(f"'{f}'" for f in SHELF_FORMS)
+    pro = ", ".join(f"'{f}'" for f in PROSPECTUS_FORMS)
+    return f"""
+    WITH k AS ({offering_coverage_sql()})
+    SELECT o.cik,
+           count(*) FILTER (WHERE form IN ({shelf}) AND filed <= k.offering_known_through
+                              AND filed > k.offering_known_through - INTERVAL {OFFERING_DAYS} DAY) AS shelf_n,
+           count(*) FILTER (WHERE form IN ({pro}) AND filed <= k.offering_known_through
+                              AND filed > k.offering_known_through - INTERVAL {OFFERING_DAYS} DAY) AS prospectus_n,
+           max(filed) FILTER (WHERE form IN ({shelf})) AS shelf_last_filed,
+           max(filed) FILTER (WHERE form IN ({pro})) AS prospectus_last_filed,
+           max(filed) AS offering_last_filed, arg_max(form, CAST(filed AS VARCHAR) || form) AS offering_last_form
+    FROM filings_offering o LEFT JOIN k ON k.cik = o.cik
+    WHERE filed <= $as_of
+    GROUP BY o.cik
+    """
+
+
 # M12-A3: short interest as a share of shares outstanding that counts as high, and how old the
 # newest cycle may be (3 cycles) before a company is treated as having none.
 HIGH_SHORT_INTEREST = 0.10

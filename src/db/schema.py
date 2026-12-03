@@ -668,6 +668,29 @@ UPDATE form144_quarters q SET indexed_at = least(q.indexed_at, coalesce(
     (SELECT CAST(max(i.filed) + INTERVAL 1 DAY AS TIMESTAMP) FROM form144_index i WHERE i.quarter = q.quarter),
     CAST(make_date(CAST(left(q.quarter, 4) AS INTEGER), 3 * CAST(right(q.quarter, 1) AS INTEGER) - 2, 1) AS TIMESTAMP)));
 """),
+    (21, """
+-- M13 item 2: S-3 shelf registrations and Rule 424(b) prospectuses from submissions.zip, loaded
+-- beside the NT notices under a ledger stage of their own. Known at the filing date. The snapshot's
+-- date comes from filings_nt_snapshots (the same bytes), counted only where this stage loaded them.
+CREATE TABLE IF NOT EXISTS filings_offering (
+    accn         VARCHAR   NOT NULL,
+    cik          INTEGER   NOT NULL,
+    form         VARCHAR   NOT NULL,     -- 'S-3' | 'S-3/A' | 'S-3ASR' | '424B1' ... '424B8'
+    filed        DATE      NOT NULL,
+    accepted     TIMESTAMP,
+    report_date  DATE,
+    items        VARCHAR,                -- always NULL: the 8-K row layout, shared by the loader
+    primary_doc  VARCHAR,
+    PRIMARY KEY (accn, cik)
+);
+-- The issuers whose company file, with every page it declares, the offering stage read in each
+-- snapshot: only these have counts through that snapshot's date (review C1).
+CREATE TABLE IF NOT EXISTS filings_offering_read (
+    sha256  VARCHAR NOT NULL,
+    cik     INTEGER NOT NULL,
+    PRIMARY KEY (sha256, cik)
+);
+"""),
     (22, """
 -- M13 item 3, part A: SIC as of the filing date, from the FSN `sub` table (SEC: the Commission's
 -- assignment as of the filing date). One reading per submission per publication of zip bytes, public
