@@ -138,9 +138,13 @@ Logs: edgar-obsidian-quant-checks/m11-phase2/p22_round1_red.out and p22_round1_g
   `test_a_non_monetary_unit_keeps_the_quarantine`.
 - Docs: module docstring, AGENTS.md invariant, README paragraph.
 
-- Measurement: rerun on the 12-02 backup is pending (same command, output to
-  m11-phase2/measure_p22_r1.out). CAVA is expected to stay quarantined on the C1 rule. I post
-  the counts on LINE and add them here.
+- Measurement, rerun on 063361f (same command and backup, as of 2026-11-27):
+  m11-phase2/measure_p22_r1.out. 43 targets: 2 ok, 39 not_found, 2 error (DXR, IMMR, as before).
+  The only change from round 0 is CAVA: ok -> not_found ("us-gaap_AccruedLiabilitiesCurrent is
+  labelled 'Accrued expenses and other'"), debt stays None, status stays quarantine (was fail).
+  THM and RTSN are still proved (None -> 0, quarantine on other issues). 0 rows changed outside
+  targets. Status counts identical before and after: fail 4,043, quarantine 114, shortlist 2
+  (DINO, GIII).
 - Full suite on this head: pending; result on LINE.
 
 ## Re-check (Codex)
