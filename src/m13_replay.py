@@ -34,12 +34,46 @@ START, END, STRICT_START = date(2012, 1, 31), date(2026, 10, 31), date(2020, 12,
 PORCH = 1784535
 
 
-def _check_strict_window(coverage: list[dict], strict_start: date) -> None:
-    """The window is fixed in the note. Refuse a copy where the strict mode knows a SIC earlier:
-    those months would be measurable and dropping them would hide data."""
-    early = [r["as_of"] for r in coverage if r["as_of"] < strict_start and r["priced"] - r["unknown"] > 0]
-    if early:
-        raise ValueError(f"strict SIC is known before the common window ({early[0]}); the note's window is wrong for this copy")
+def check_coverage(coverage: dict[str, list[dict]], strict_start: date) -> None:
+    """Refuse a copy whose SIC input cannot support the note (review C3). Strict (zip-dated) SIC:
+    no SIC may be known before the common window, or dropping those months would hide data; and
+    every priced month in the window must know some SIC. Filing-dated SIC: every priced month of
+    the calendar must know some SIC. A priced month with none would score as an empty strategy
+    month when it is unmeasurable."""
+    for key, rows in coverage.items():
+        strict = key.split("+")[0] == STRICT
+        for r in rows:
+            known = r["priced"] - r["unknown"]
+            if strict and r["as_of"] < strict_start and known > 0:
+                raise ValueError(f"{key}: SIC is known on {r['as_of']}, before the common window; "
+                                 "the note's window is wrong for this copy")
+            if (not strict or r["as_of"] >= strict_start) and r["priced"] and not known:
+                raise ValueError(f"{key}: no SIC is known on {r['as_of']} for {r['priced']} priced companies; "
+                                 "the copy's SIC input is incomplete")
+
+
+def pick_moves(base: dict, here: dict, since: date | None = None) -> dict:
+    """Per month, the (cik, ticker) picks a mode adds to or removes from the `today` mode. With
+    since, only months on or after it: a strict mode cannot evaluate earlier months (review C2)."""
+    out = {}
+    for a in sorted(set(base) | set(here)):
+        if since is not None and a < since:
+            continue
+        b, h = {tuple(x) for x in base.get(a, [])}, {tuple(x) for x in here.get(a, [])}
+        if b != h:
+            out[a] = {"added": sorted(h - b), "removed": sorted(b - h)}
+    return out
+
+
+def to_jsonable(o):
+    """Dates as ISO strings, in keys too (review C1): json's default= reaches values only."""
+    if isinstance(o, dict):
+        return {(k.isoformat() if isinstance(k, date) else k): to_jsonable(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [to_jsonable(v) for v in o]
+    if isinstance(o, date):
+        return o.isoformat()
+    return o
 
 
 def edges(con: duckdb.DuckDBPyConnection) -> list[dict]:
@@ -53,6 +87,8 @@ def edges(con: duckdb.DuckDBPyConnection) -> list[dict]:
 def replay(con: duckdb.DuckDBPyConnection, start: date = START, end: date = END, cache_dir: Path | str = "cache",
            strict_start: date = STRICT_START, cost_bps: float = 50, draws: int = m13.DRAWS,
            mature_through: date = m13.MATURE_THROUGH) -> dict:
+    if not con.execute("SELECT 1 FROM filing_sic LIMIT 1").fetchall():
+        raise ValueError("the copy has no SIC readings in filing_sic: take it after ingest fsn")
     cache_dir = Path(cache_dir)
     dates = backtest.month_ends(start, end)
     common = [d for d in dates if d >= strict_start]
@@ -74,8 +110,7 @@ def replay(con: duckdb.DuckDBPyConnection, start: date = START, end: date = END,
                                              {"as_of": d}).fetchall() or [[None]])[0][0] for d in dates}
                          for s in ("as_of", "as_filed")},
            "modes": {}, "picks": {}, "moves": {}, "porch": {}}
-    for key in ("as_of", "as_of+lineage"):
-        _check_strict_window(res["sic_coverage"][key], strict_start)
+    check_coverage(res["sic_coverage"], strict_start)
 
     for mode, (sic, lineage) in MODES.items():
         backtest.snapshots(con, dates, POLICY, cache_dir, sic=sic, lineage=lineage)
@@ -100,16 +135,9 @@ def replay(con: duckdb.DuckDBPyConnection, start: date = START, end: date = END,
                 res["porch"][mode] = dict(con.execute(
                     f"SELECT as_of, status FROM r_rank WHERE cik = {PORCH} ORDER BY 1").fetchall())
 
-    for mode in MODES:
-        if mode == "today":
-            continue
-        res["moves"][mode] = {}
-        for v in backtest.VARIANTS:
-            base, here = res["picks"]["today"][v], res["picks"][mode][v]
-            moves = {}
-            for a in sorted(set(base) | set(here)):
-                b, h = {tuple(x) for x in base.get(a, [])}, {tuple(x) for x in here.get(a, [])}
-                if b != h:
-                    moves[a] = {"added": sorted(h - b), "removed": sorted(b - h)}
-            res["moves"][mode][v] = moves
+    for mode, (sic, _) in MODES.items():
+        if mode != "today":
+            since = strict_start if sic == STRICT else None
+            res["moves"][mode] = {v: pick_moves(res["picks"]["today"][v], res["picks"][mode][v], since)
+                                  for v in backtest.VARIANTS}
     return res

@@ -1,5 +1,5 @@
 # Review: M13-3 replay note, Amendment 1 and driver
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -62,7 +62,33 @@ reproductions above used synthetic fixtures only. Before the live replay, integr
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+All three reproduced: the four new tests below failed on e641878's driver (6 min 48 s run) and
+pass now. The branch also carries #80's round-1 fixes (merged 8796791).
+
+### C1. Fixed.
+- Test: `test_c1_the_cli_writes_date_keyed_results_as_iso_json`, through the real CLI and the path
+  and inode guard, with `replay` stubbed to a date-keyed result in `porch_sic`, `picks`, `porch` and
+  `moves`. It reads the JSON back: ISO keys in all four, the copy's sha256, no temp file left.
+- `m13_replay.to_jsonable` turns date keys and values into ISO strings; the CLI writes
+  `.tmp-replay.json` and replaces `replay.json` with it.
+
+### C2. Fixed.
+- Test: `test_c2_a_strict_mode_moves_no_pick_before_the_common_window`. A baseline pick before the
+  window gives no strict move; a pick removed inside it does; a full-calendar mode still compares
+  the earlier month.
+- `pick_moves(base, here, since)`; the strict modes pass `since=strict_start`. The pre-window
+  months stay in `unmeasurable_before_common` and `sic_coverage`. Note: Amendment 1 section 2 says so.
+
+### C3. Fixed.
+- Tests: `test_c3_a_copy_without_sic_readings_is_refused_before_any_snapshot` (priced fixture, no
+  FSN rows: `ValueError` naming filing_sic, no cache folder made) and
+  `test_c3_a_scored_month_with_no_known_sic_is_refused`.
+- `replay` refuses an empty `filing_sic` first. `check_coverage` replaces the old guard. For strict
+  keys, it refuses any known SIC before the window and a priced month with no known SIC inside it.
+  For filing-dated keys, it refuses a priced month with no known SIC anywhere in the calendar.
+  It checks with lineage on and off.
+- Live, read-only, under #80's final rule: as_filed has no priced month without a known SIC
+  across the 178 month-ends (unknown share 1.38% to 20.64%).
 
 ## Re-check (Codex)
 

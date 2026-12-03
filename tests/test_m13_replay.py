@@ -89,3 +89,53 @@ def test_the_cli_refuses_the_live_file(tmp_path):
     with pytest.raises(SystemExit, match="live database"):
         cli.main(["m13-replay", "--db", str(tmp_path / "live.duckdb"), "--live", str(tmp_path / "live.duckdb"),
                   "--out", str(tmp_path / "out")])
+
+
+# --- review round 1 (Codex) ---------------------------------------------------------------
+
+def test_c1_the_cli_writes_date_keyed_results_as_iso_json(tmp_path, monkeypatch):
+    import json
+    path = copy_file(tmp_path)
+    (tmp_path / "live.duckdb").write_bytes(b"live")
+    d = date(2024, 8, 30)
+    fake = {"porch_sic": {"as_of": {d: 7372}}, "picks": {"today": {"default": {d: [[CIK, "ACME"]]}}},
+            "porch": {"today": {d: "shortlist"}},
+            "moves": {"sic_as_of": {"default": {d: {"added": [], "removed": [(CIK, "ACME")]}}}}}
+    monkeypatch.setattr(m13_replay, "replay", lambda *a, **k: fake)
+    cli.main(["m13-replay", "--db", str(path), "--live", str(tmp_path / "live.duckdb"), "--out", str(tmp_path / "out")])
+    got = json.loads((tmp_path / "out" / "replay.json").read_text())
+    r = got["result"]
+    assert r["porch_sic"]["as_of"] == {"2024-08-30": 7372}
+    assert r["picks"]["today"]["default"] == {"2024-08-30": [[CIK, "ACME"]]}
+    assert r["porch"]["today"] == {"2024-08-30": "shortlist"}
+    assert r["moves"]["sic_as_of"]["default"]["2024-08-30"]["removed"] == [[CIK, "ACME"]]
+    assert got["meta"]["db_sha256"] == sha(path)
+    assert not list((tmp_path / "out").glob(".tmp*"))
+
+
+def test_c2_a_strict_mode_moves_no_pick_before_the_common_window():
+    base = {date(2022, 12, 30): [[CIK, "ACME"]], date(2023, 1, 31): [[CIK, "ACME"], [2000, "BANK"]]}
+    here = {date(2023, 1, 31): [[CIK, "ACME"]]}
+    got = m13_replay.pick_moves(base, here, since=date(2023, 1, 31))
+    assert got == {date(2023, 1, 31): {"added": [], "removed": [(2000, "BANK")]}}
+    assert date(2022, 12, 30) in m13_replay.pick_moves(base, here)          # a full-calendar mode does
+
+
+def test_c3_a_copy_without_sic_readings_is_refused_before_any_snapshot(tmp_path):
+    from tests.test_m13_runner import fixture_file
+    path = fixture_file(tmp_path)                                             # priced, no FSN rows
+    con = m13.open_read_only(str(path))
+    with pytest.raises(ValueError, match="filing_sic"):
+        m13_replay.replay(con, START, END, tmp_path / "cache", strict_start=STRICT, draws=50, mature_through=END)
+    con.close()
+    assert not (tmp_path / "cache").exists()
+
+
+def test_c3_a_scored_month_with_no_known_sic_is_refused():
+    row = lambda d, priced, unknown: {"as_of": d, "priced": priced, "unknown": unknown}
+    ok = [row(date(2023, 8, 31), 5, 5), row(date(2023, 9, 29), 5, 1)]
+    m13_replay.check_coverage({"as_of": ok, "as_filed": [row(date(2023, 8, 31), 5, 1), ok[1]]}, STRICT)
+    with pytest.raises(ValueError, match="as_of.*2023-09-29"):
+        m13_replay.check_coverage({"as_of": [ok[0], row(date(2023, 9, 29), 5, 5)]}, STRICT)
+    with pytest.raises(ValueError, match="as_filed.*2023-08-31"):
+        m13_replay.check_coverage({"as_filed": ok}, STRICT)

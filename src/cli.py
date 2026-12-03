@@ -473,7 +473,9 @@ def cmd_m13_replay(args) -> None:
     res = m13_replay.replay(con, args.start, args.end, Path(args.cache or out / "cache"), args.strict_start)
     meta = {"run_date": date.today().isoformat(), "db": str(db), "db_sha256": digest, "commit": _commit(),
             "argv": sys.argv[1:], "seconds": round(time.perf_counter() - t0)}
-    (out / "replay.json").write_text(json.dumps({"meta": meta, "result": res}, indent=1, default=str))
+    tmp = out / ".tmp-replay.json"
+    tmp.write_text(json.dumps(m13_replay.to_jsonable({"meta": meta, "result": res}), indent=1, default=str))
+    tmp.replace(out / "replay.json")
     print(f"wrote {out / 'replay.json'} in {meta['seconds']:,}s")
 
 
