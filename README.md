@@ -253,6 +253,7 @@ Without the file, notes say the lists are not installed.
 ```bash
 uv run --env-file .env python -m src.cli run weekly    # backup, ingest all, screen, fetch-text, sync-vault
 uv run --env-file .env python -m src.cli run daily     # Form 4, prices (both strict), then sync-vault
+uv run --env-file .env python -m src.cli run forward   # M13 step 6, only on a forward month-end
 uv run --env-file .env python -m src.cli backup        # the backup step alone
 uv run python -m src.cli schedule                      # launchd files in data/launchd (not installed)
 ```
@@ -291,9 +292,13 @@ any other file, and never creates the folder. If the folder is missing (drive un
 the database's own disk, or the disk has too little room, the backup is skipped and the health
 report says so. The rest of the run goes ahead.
 
-Scheduling: `schedule` writes two launchd agents: weekly on Saturday at 07:00, daily on weekdays
-at 21:00. Both run under `caffeinate`, and a run missed while the Mac sleeps starts when it
-wakes. Install them with the `launchctl bootstrap` commands that `schedule` prints. Logs go to
+Scheduling: `schedule` writes three launchd agents: weekly on Saturday at 07:00, daily on weekdays
+at 21:00, forward on weekdays at 22:30. All run under `caffeinate`, and a run missed while the Mac
+sleeps starts when it wakes. `run forward` does nothing except on a forward month-end (M13 step 6,
+from 2026-12-31): there, once that day's daily run finished ok, it copies the live file under the
+run lock (refusing a file with a `.wal`) to `data/m13-forward/edgar-<date>.duckdb`, read-only, and
+records the month-end from the copy as `m13-forward` does, in `reports/forward/<date>.json`. A
+record is written only on its day, so a forward run that starts after midnight records nothing. Install them with the `launchctl bootstrap` commands that `schedule` prints. Logs go to
 `data/logs/`. The jobs run the code checked out in this folder: keep `main` checked out here and
 do branch work in a separate worktree. GitHub Actions runs the tests on every push (`.github/workflows/tests.yml`).
 

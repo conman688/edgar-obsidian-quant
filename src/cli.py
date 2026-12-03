@@ -565,8 +565,51 @@ RUN_STEPS = {"weekly": [["ingest", "all"], ["screen"], ["fetch-text"], ["sync-va
              "daily": [["ingest", "form4", "--strict"], ["ingest", "prices", "--strict"], ["sync-vault"]]}
 
 
+# M13 step 6 on a schedule: `run forward` (weekdays 22:30, after the daily) records a forward
+# month-end from a copy of that day. Records go where `m13-forward` writes them by hand.
+FORWARD_REPORTS = "reports"
+
+
+def _run_forward() -> None:
+    """On a forward month-end (m13.forward_date_problem: from 2026-12-31, on the day), once today's
+    daily run finished ok: copy the live file under the run lock, so no run is mid-write, then
+    record from the read-only copy exactly as `m13-forward` does. Any other day does nothing."""
+    import argparse
+    import os
+    from src import m13
+    today = m13.today()
+    problem = m13.forward_date_problem(today, today)
+    if problem:
+        print(f"no forward record today: {problem}")
+        return
+    copy = config.DATA_DIR / "m13-forward" / f"edgar-{today}.duckdb"
+    if copy.exists():
+        sys.exit(f"not recorded: {copy} already exists; a month-end is recorded once")
+    try:
+        with ops.run_lock(config.DATA_DIR / ".run.lock"):
+            import duckdb
+            con = duckdb.connect(str(config.DB_PATH), read_only=True)       # the job never writes live
+            st = con.execute("SELECT status FROM run_log WHERE job = 'daily' AND CAST(started AS DATE) = ? "
+                             "ORDER BY started DESC LIMIT 1", [today]).fetchall()
+            con.close()
+            if not st or st[0][0] != "ok":
+                sys.exit(f"not recorded: today's daily run {'is ' + st[0][0] if st else 'has not run'}; "
+                         "the record needs the day's closes")
+            if Path(str(config.DB_PATH) + ".wal").exists():
+                sys.exit(f"not recorded: {config.DB_PATH}.wal exists; the file alone is not the database")
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(config.DB_PATH, copy)
+            os.chmod(copy, 0o444)
+    except ops.RunLocked as e:
+        sys.exit(f"not started: {e}")
+    cmd_m13_forward(argparse.Namespace(db=str(copy), live=str(config.DB_PATH), as_of=today, helped="",
+                                       reports=FORWARD_REPORTS))
+
+
 def cmd_run(args) -> None:
     """A scheduled run: lock, backup (weekly), the job's steps on one connection, health report."""
+    if args.job == "forward":
+        return _run_forward()
     today = date.today()
     ops.raise_open_files()
     try:
@@ -632,7 +675,8 @@ def cmd_schedule(args) -> None:
           f"  cp {args.out}/com.edgar-obsidian-quant.*.plist ~/Library/LaunchAgents/\n"
           "  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.edgar-obsidian-quant.weekly.plist\n"
           "  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.edgar-obsidian-quant.daily.plist\n"
-          "To remove: launchctl bootout gui/$(id -u)/com.edgar-obsidian-quant.weekly (and .daily).")
+          "  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.edgar-obsidian-quant.forward.plist\n"
+          "To remove: launchctl bootout gui/$(id -u)/com.edgar-obsidian-quant.weekly (and .daily, .forward).")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -748,9 +792,9 @@ def build_parser() -> argparse.ArgumentParser:
     st = sub.add_parser("stats", help="row counts and health checks")
     st.set_defaults(func=cmd_stats)
 
-    r = sub.add_parser("run", help="scheduled job: weekly (backup, ingest all, screen, fetch-text, sync-vault) "
-                                   "or daily (Form 4)")
-    r.add_argument("job", choices=sorted(RUN_STEPS))
+    r = sub.add_parser("run", help="scheduled job: weekly (backup, ingest all, screen, fetch-text, sync-vault), "
+                                   "daily (Form 4) or forward (M13 step 6 on a forward month-end)")
+    r.add_argument("job", choices=sorted([*RUN_STEPS, "forward"]))
     r.add_argument("--backup-dir", help="backup folder (default: EOQ_BACKUP_DIR)")
     r.set_defaults(func=cmd_run)
 
