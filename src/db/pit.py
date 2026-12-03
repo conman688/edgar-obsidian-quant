@@ -29,7 +29,13 @@ def admissible_sql(policy: Policy, a: str = "f") -> str:
       AND {a}.period_end <= $as_of               -- nor after the screen date (negative ages)"""
 
 
-def _resolve_sql(policy: Policy, concept_filter: str, facts: str = "xbrl_facts") -> str:
+# Every fact the resolver may read: companyfacts' xbrl_facts and the reviewed company-specific rows
+# of extension_facts (M11 2d), which only a concept_map row for their filer's taxonomy can select.
+# The one source for concept lookups, valuation and the issuer lineage view (Codex P2-3 C1, C2).
+FACTS = "(SELECT * FROM xbrl_facts UNION ALL BY NAME SELECT * EXCLUDE (namespace) FROM extension_facts)"
+
+
+def _resolve_sql(policy: Policy, concept_filter: str, facts: str = FACTS) -> str:
     first = policy != "as_last_known"
     order = "f.filed ASC" if first else "f.filed DESC"
     return f"""
@@ -57,12 +63,12 @@ def concept_sql(policy: Policy) -> str:
     return _resolve_sql(policy, "m.concept = $concept")
 
 
-def concepts_sql(policy: Policy, concepts: tuple[str, ...], facts: str = "xbrl_facts") -> str:
+def concepts_sql(policy: Policy, concepts: tuple[str, ...], facts: str = FACTS) -> str:
     """concept_sql for several concepts in one scan of xbrl_facts; binds only $as_of.
 
     Rows carry a `concept` column. Each pass over the 100M-row facts table costs seconds,
     so callers that need many concepts resolve them all at once and filter after. `facts` is the
-    table or subquery read (the backtest's lineage view, M13 item 3); default xbrl_facts.
+    table or subquery read (the backtest's lineage view, M13 item 3); default FACTS.
     """
     for c in concepts:
         if not c.replace("_", "").isalnum():
