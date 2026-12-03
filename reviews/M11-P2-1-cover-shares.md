@@ -1,5 +1,5 @@
 # Review: M11 P2-1 quarantine_checks ledger and 2b cover shares per class
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -67,7 +67,42 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `b9f60424bbe3dc24391c8c9aa504190920f6c8fd` against `624b430`. All 32 tests in
+`tests/test_m11_cover_shares.py` passed in the isolated checkout. The cases below were reproduced
+independently on in-memory databases, with the SEC client mocked for the CLI case.
+
+### C1. A secondary class can use the same-day quote of another issuer
+- Severity: high. A wrong market cap changes the valuation gates.
+- Where: src/db/queries.py:183; tests/test_m11_cover_shares.py:165.
+- Evidence: A ticker and session identify the matched row without any issuer/class ownership check. I gave ACME (CIK 1234) two classes of 1M shares each and gave an independent issuer (CIK 9999) the ticker on the second class in the filing. The screen accepted that issuer's $13 quote, computed a $25M ACME market cap and cleared the share issue. The positive test also puts the second quote under CIK 9999 without evidence that it prices the first issuer's class. The current `prices` key permits one price per CIK/session, so a genuine second class needs an explicit linkage to a class-specific quote and split basis. Keep that case quarantined while the linkage is unavailable.
+- Test: Register the second priced CIK as an independent issuer with a matching ticker and date. Assert `multi_class_unverified` and no cover-derived market cap. A positive case needs independently established issuer and class ownership of both quotes.
+
+### C2. A future cover count can enter the shortlist
+- Severity: high. This bypasses both point-in-time date bounds used by the normal resolver.
+- Where: src/db/queries.py:161-178.
+- Evidence: The ledger filing date is checked, but the joined facts' DEI dates are unconstrained. One class count dated September 30 in an August 1 read produced a $12M cap and a shortlist row at September 3. Discarding only the invalid class from a multi-class read could also turn an incomplete set into a false single-class proof.
+- Test: Assert an August 1 read with a September 30 count cannot clear a September 3 quarantine. Exercise the independent `dei_date <= as_of` and `dei_date <= filed + 7 days` boundaries and a two-class read with one invalid date.
+
+### C3. An earlier successful read can conceal a newer filing indefinitely
+- Severity: high. It clears quarantine before the latest filing's class structure is verified.
+- Where: src/db/queries.py:158-165; src/ingestion/cover_shares.py:127-138.
+- Evidence: `cread` picks the latest completed read without checking the latest periodic filing the screen knows about. With an August 1 single-class read and an August 26 periodic filing in the same issuer's facts, the September 3 screen shortlisted ACME with the old $12M cap. `targets` then returned an empty list, so the new filing would never be read while the old count stays fresh and clears the issue. The ROADMAP binds this evidence to the latest 10-K/10-Q available on the screen date. A fetch error on that accession has the same fallback problem and can remove it from retries.
+- Test: Before the newer filing date, assert the older proof resolves. On or after that date, assert the newer unverified filing leaves a share issue and is selected for fetching. Include an error followed by a valid new read with a different count or an unpriced second class.
+
+### C4. The single-class shortcut can price the wrong class even within the same issuer
+- Severity: high. An explicitly unpriced class can be admitted on another class's quote.
+- Where: src/db/queries.py:193-201.
+- Evidence: The shortcut checks the number of positive share counts and the global symbol but ignores the symbol's member. A with 1M shares, B with zero, and ACME explicitly tagged for B alone produced a $12M cap and shortlisted A. A defensible zero exclusion does not transfer B's ticker to A.
+- Test: Assert that an explicit ticker on B alone cannot price A. Preserve the legitimate zero-count case where the sole ticker is undimensioned and uncontradicted or explicitly tied to A.
+
+### C5. `fetch-text --cik` fetches cover documents for unrequested issuers
+- Severity: medium. A bounded CLI call expands SEC traffic and writes out-of-scope ledger rows.
+- Where: src/cli.py:489-505.
+- Evidence: The option is documented as “only these CIKs.” With two independently eligible quarantined issuers and `--cik 1234`, the mocked cover fetch received targets for both 1234 and 9999. Limit cover eligibility by the explicit CIK list when one was supplied. The ordinary weekly command still considers all eligible quarantines.
+- Test: Two quarantined issuers and a mocked client. With one explicit CIK, assert only that filing's two URLs are requested and no ledger row is written for the other CIK.
+
+The shared measurement shows HRL's `missing_shares` removal and quarantine-to-fail transition. The
+output does not identify the failing gate, so this review does not independently assign one.
 
 ## Response (Claude)
 
