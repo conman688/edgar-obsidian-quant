@@ -721,6 +721,35 @@ CREATE TABLE IF NOT EXISTS fsn_sic_files (
     PRIMARY KEY (name, sha256, published_at)
 );
 """),
+    (23, """
+-- M13 item 3, part B: issuer lineage, synced from LINEAGE_SEED (src/db/lineage.py) on connect.
+-- One row per predecessor/successor pair, with the succession and cover evidence; one row per
+-- class pair with the successor's symbol. Applied by the backtest only, from active_from.
+CREATE TABLE IF NOT EXISTS issuer_lineage (
+    predecessor_cik     INTEGER NOT NULL,
+    successor_cik       INTEGER NOT NULL,
+    effective           DATE,
+    succession_accn     VARCHAR,           -- 8-K12B / 8-K12G3 under Rule 12g-3(a)
+    succession_form     VARCHAR,
+    succession_filed    DATE,
+    succession_locator  VARCHAR,
+    succession_quote    VARCHAR,
+    cover_accn          VARCHAR,           -- the successor's cover evidence for the priced class
+    cover_filed         DATE,
+    cover_locator       VARCHAR,
+    cover_quote         VARCHAR,
+    share_ratio         DOUBLE,
+    PRIMARY KEY (predecessor_cik, successor_cik)
+);
+CREATE TABLE IF NOT EXISTS issuer_lineage_classes (
+    predecessor_cik     INTEGER NOT NULL,
+    successor_cik       INTEGER NOT NULL,
+    predecessor_class   VARCHAR,
+    successor_class     VARCHAR,
+    symbol              VARCHAR NOT NULL,
+    PRIMARY KEY (predecessor_cik, successor_cik, symbol)
+);
+"""),
 
 ]
 
@@ -905,4 +934,6 @@ def connect(path: str = str(config.DB_PATH)) -> duckdb.DuckDBPyConnection:
     con.execute(MACROS)
     sync_concept_map(con)
     sync_market_holidays(con)
+    from src.db.lineage import sync_lineage
+    sync_lineage(con)
     return con

@@ -18,7 +18,7 @@ def share_count_trend(con: duckdb.DuckDBPyConnection, as_of: date, policy: Polic
     return con.sql(share_trend_sql(policy), params={"as_of": as_of})
 
 
-def share_trend_sql(policy: Policy = "as_last_known") -> str:
+def share_trend_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -> str:
     """SQL behind share_count_trend(); binds only $as_of.
 
     Split-adjusts every period to as_of basis via split_factor(cik, period_end).
@@ -33,7 +33,7 @@ def share_trend_sql(policy: Policy = "as_last_known") -> str:
     sql = f"""
     WITH s AS (
         SELECT cik, period_end, value * split_factor(cik, period_end) / split_factor(cik, $as_of) AS shares
-        FROM ({concepts_sql(policy, ('diluted_shares',))}) WHERE period_kind = 'annual'
+        FROM ({concepts_sql(policy, ('diluted_shares',), facts)}) WHERE period_kind = 'annual'
         QUALIFY row_number() OVER (PARTITION BY cik, period_end
                                    ORDER BY filed {way}, accn {way}, period_start DESC) = 1
     ),
@@ -88,7 +88,7 @@ _FLOWS = ("ebit", "cfo", "capex", "capsw", "capex_generic", "acquisitions_paid")
 _CAPEX_INCL_SOFTWARE = "PaymentsToAcquireProductiveAssets"
 
 
-def valuation_sql(policy: Policy = "as_last_known") -> str:
+def valuation_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -> str:
     """SQL behind valuation(); binds only $as_of, so other screens can embed it."""
     def one(concept: str) -> str:
         return f"SELECT * FROM pit WHERE concept = '{concept}'"
@@ -97,7 +97,7 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
     parts |= {k: ttm_flow_sql(policy, one(k)) for k in _FLOWS}
     ctes = ",\n".join(f"{k} AS ({v})" for k, v in parts.items())
     return f"""
-    WITH pit AS MATERIALIZED ({concepts_sql(policy, tuple(_INSTANTS.values()) + _FLOWS)}),
+    WITH pit AS MATERIALIZED ({concepts_sql(policy, tuple(_INSTANTS.values()) + _FLOWS, facts)}),
     {ctes},
     capsw_seen AS (SELECT cik, max(period_end) AS last_end FROM pit WHERE concept = 'capsw' GROUP BY cik),
     gen_legs AS (

@@ -28,6 +28,7 @@ import pyarrow.parquet as pq
 
 from typing import Literal
 
+from src.db.lineage import active_edges_sql, lineage_facts_sql
 from src.db.pit import Policy
 from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, LATE_FILING_DAYS, STALE_DAYS, UNTRUSTED_SHARE_ISSUES,
                              index_known_sql,
@@ -64,11 +65,16 @@ SHELL_SIC = 6770
 SicMode = Literal["today", "as_of"]
 
 
-def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known", sic: SicMode = "today") -> str:
+def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known", sic: SicMode = "today",
+                lineage: bool = False) -> str:
     """One row of screen inputs per priced, non-financial company as of $as_of. No filters.
 
     sic="today" reads companies.sic (the live screen: today's assignment is point-in-time today).
-    sic="as_of" (backtest, M13 item 3) reads the FSN assignment as of $as_of; unknown is excluded."""
+    sic="as_of" (backtest, M13 item 3) reads the FSN assignment as of $as_of; unknown is excluded.
+    lineage=True (backtest, M13 item 3) reads facts through issuer lineage edges in force on $as_of
+    and drops their predecessors (src/db/lineage.py)."""
+    facts = lineage_facts_sql(policy) if lineage else "xbrl_facts"
+    drop = (f"\n      AND v.cik NOT IN (SELECT predecessor_cik FROM ({active_edges_sql()}))" if lineage else "")
     if sic == "as_of":
         sic_join = f"\n    LEFT JOIN ({sic_as_of_sql()}) sa ON sa.cik = v.cik"
         keep = (f"sa.sic IS NOT NULL AND NOT sa.sic BETWEEN {FINANCIAL_SIC[0]} AND {FINANCIAL_SIC[1]} "
@@ -77,8 +83,8 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known",
     else:
         sic_join, keep, no_sic = "", "NOT c.is_financial AND NOT c.is_shell", "c.sic IS NULL"
     return f"""
-    WITH v AS ({valuation_sql(policy)}),
-    st AS ({share_trend_sql(policy)}),
+    WITH v AS ({valuation_sql(policy, facts)}),
+    st AS ({share_trend_sql(policy, facts)}),
     b AS ({cluster_buys_sql(insider_window_days)})
     SELECT $as_of::DATE AS as_of, ps.ticker, c.name,
            v.* REPLACE (list_concat(v.issues, CASE WHEN st.quarantine THEN ['share_jump'] END) AS issues),
@@ -101,11 +107,11 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known",
       -- Investment companies with no SIC code (BDCs: PSEC, ARCC, ...) are financials too: an issuer
       -- with no SIC that has reported ASC 946 financial highlights or NAV per share by as_of
       -- (shortlist fix 6). An issuer with a SIC code is judged by it.
-      AND NOT ({no_sic} AND v.cik IN (SELECT cik FROM xbrl_facts
+      AND NOT ({no_sic} AND v.cik IN (SELECT cik FROM {facts}
                                            WHERE taxonomy = 'us-gaap' AND tag IN {INVESTMENT_COMPANY_TAGS}
                                              AND filed <= $as_of
                                              -- the project's PIT guards (db/pit.py), as for any fact
-                                             AND period_end <= $as_of AND period_end <= filed + INTERVAL 7 DAY))
+                                             AND period_end <= $as_of AND period_end <= filed + INTERVAL 7 DAY)){drop}
     """
 
 
