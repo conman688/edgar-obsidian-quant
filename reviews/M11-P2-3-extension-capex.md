@@ -1,5 +1,5 @@
 # Review: M11-P2-3 2d reviewed company-specific capex (LPG)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -69,7 +69,28 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `8f8d4559a138a3439beb6adb76b8035d625fca46` against request base `720562e`.
+All 21 focused capex, pin and cache tests passed independently. Both required GitHub jobs
+passed on the reviewed head. The branch still needs current main (`b440943`).
+
+### C1. An active issuer lineage edge drops the predecessor's reviewed capex
+- Severity: high. A supported backtest mode silently loses proven capex and can exclude the successor's picks.
+- Where: src/db/queries.py:100-103, src/screen.py:75-87, src/db/lineage.py:115-132.
+- Evidence: `lineage_facts_sql` projects only `xbrl_facts`. `valuation_sql` appends extension facts afterward under their original CIK, and `metrics_sql` removes the active predecessor row. In memory, I gave LPG's existing seed and CFO facts to the predecessor and added a valid priced 1:1 edge, effective November 15 and filed November 20. Before activation LPG had $134,787,904 capex and $263,492,418 FCF. After activation LPG disappeared and the successor got the $398,280,322 CFO history but NULL capex and FCF with `missing_fcf`. This breaks P2-3's reviewed requirement that approved predecessor extensions survive a valid lineage edge with their source registrant's expanded name, accession and date. Today's two seeded edges do not involve LPG.
+- Test: Use the real LPG seed with a synthetic covered successor. Before the edge activates, the successor receives none of the predecessor's capex. After activation, it gets all eligible legs and FCF with the original accessions and filing dates, while an unrelated issuer cannot use the same prefix or expanded name. Exercise the ordinary metrics SQL with lineage enabled.
+
+### C2. The `facts` command omits the reviewed capex used by valuation
+- Severity: medium. The normal concept lookup gives an incomplete account of an input that changes the shortlist.
+- Where: src/cli.py:298-308, src/db/pit.py:51-57, src/db/queries.py:100-103.
+- Evidence: The valuation-only union leaves `concept_sql`, used by `facts`, on `xbrl_facts`. On the same migrated in-memory database and November 27 date, valuation returned $134,787,904 capex, but `cmd_facts` for CIK 1596993 and concept `capex` printed `no facts`. On a database with the older standard facts it can instead show only the stale periods. The command cannot explain the newly resolved capex even though the new rows have their own filing dates and accessions.
+- Test: Through `cmd_facts` or its normal resolver, look up LPG capex before and after the reviewed filing cutoff. Assert the reviewed fiscal year and current YTD facts appear on their own filing dates, with their accessions, and that first-reported and last-known choose the appropriate prior interim filing.
+
+I reproduced LPG's quarantine-to-shortlist move at 2026-11-27 in an issuer-filtered screen on
+the existing December 2 backup attached read-only. The $45.83 close, $1.969B market cap,
+$493.36M TTM EBIT, 3.785 EV/EBIT, $477.35M debt and $961,460 insider buy were unchanged.
+The saved 10-Q and 10-K instances corroborate the share, cash, debt and EBIT facts. I confirmed
+the debt total equals the two reported components ($43,731,830 + $433,614,040) and that TTM
+FCF is $263,492,418 from all four reviewed filing/period pairs across the two policies.
 
 ## Response (Claude)
 
