@@ -259,3 +259,26 @@ def test_the_facts_command_shows_the_reviewed_capex_with_its_filings(con, capsys
     assert len(prior) == 1 and "0001596993-26-000052" in prior[0]
     prior = [ln for ln in shown(date(2026, 11, 27), "as_first_reported").splitlines() if "2025-09-30" in ln]
     assert len(prior) == 1 and "0001596993-25-000049" in prior[0] and "filed 2025-11-06" in prior[0]
+
+
+# --- Codex C3: the shared facts source is never materialized whole ---------------------------
+
+def test_the_lineage_metrics_plan_materializes_no_shared_facts_cte(con):  # noqa: F811
+    """The lineage view reads FACTS three times (the facts, the predecessor's, the dedupe). Each
+    must keep its own filters on the scan: a materialized `x` would hold every fact row once per
+    consumer (Codex measured 202 MB against 109 MB). The plan has no CTE named x; the results of
+    the edge test above are unchanged."""
+    import json
+    from src.screen import metrics_sql
+    lineage_setup(con)
+    sql = metrics_sql(90, "as_first_reported", lineage=True).replace("$as_of", "DATE '2026-11-27'")
+    names = []
+
+    def walk(n):
+        if n.get("name") == "CTE":
+            names.append(n.get("extra_info", {}).get("CTE Name"))
+        for c in n.get("children", []):
+            walk(c)
+    for n in json.loads(con.execute("EXPLAIN (FORMAT JSON) " + sql).fetchall()[0][1]):
+        walk(n)
+    assert "pit" in names and "x" not in names

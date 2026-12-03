@@ -121,7 +121,9 @@ def lineage_facts_sql(policy: str = "as_first_reported") -> str:
     known one (review C1). Binds $as_of."""
     from src.db.pit import FACTS, admissible_sql
     return f"""(
-    WITH e AS ({active_edges_sql()}), x AS ({FACTS})
+    -- NOT MATERIALIZED: each of the three reads keeps its own filters on the scan; a materialized x
+    -- would hold every fact row once per reader (Codex P2-3 C3).
+    WITH e AS ({active_edges_sql()}), x AS NOT MATERIALIZED ({FACTS})
     SELECT * FROM x
     UNION ALL
     SELECT f.* REPLACE (e.successor_cik AS cik)

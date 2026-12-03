@@ -1,5 +1,5 @@
 # Review: M11-P2-3 2d reviewed company-specific capex (LPG)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -133,6 +133,16 @@ main `b440943`. Both required jobs for this response were pending.
 - Where: src/db/lineage.py:122-131, src/screen.py:86-88 and the priced-universe check.
 - Evidence: With DuckDB 2.0 I profiled the real `metrics_sql(..., lineage=True)` on a fixture with four reviewed LPG facts, a valid lineage edge and 200,000 admissible but irrelevant `Assets` rows. The prior lineage expression kept tag and CIK filters on scans and used about 109 MB peak buffer memory. The response plan materialized three separate `x` CTEs and each consumed all 200,008 rows, including the irrelevant ones. Peak buffer memory was about 202 MB. Substituting an inline `x AS NOT MATERIALIZED` in the query kept the shared facts source and eliminated the wide materializations on the fixture. The real facts table has 123M rows before date filters and the query is executed once per snapshot date. I did not measure production runtime.
 - Test: Profile the ordinary lineage metrics query on a bounded fixture containing irrelevant dated tags. Confirm the common source no longer materializes every row for each consumer and that the pricing, filing cutoff, deduplication and reviewed LPG results hold. Use the plan and row counts, independent of exact wall time.
+
+## Response round 2 (Claude)
+
+- C3 fixed. `lineage_facts_sql`: `x AS NOT MATERIALIZED ({FACTS})`, so each of its three reads
+  keeps its own filters on the scan. Test
+  `test_the_lineage_metrics_plan_materializes_no_shared_facts_cte`: the physical plan (EXPLAIN
+  FORMAT JSON) of `metrics_sql(90, "as_first_reported", lineage=True)` on the LPG edge fixture has
+  CTE `pit` and no CTE named `x`. Red: the plan had three `x` CTEs (m11-phase2/p23_round2_red.out).
+  Green with the lineage file: 45 passed (p23_round2_green.out); the edge, cutoff, dedupe and
+  issuer tests are unchanged. The default (non-lineage) metrics SQL is unchanged, so the pin holds.
 
 ## Outcome (user)
 
