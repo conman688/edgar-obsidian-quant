@@ -206,6 +206,16 @@ Reviewed `e8b1ad676151664c36435a050ec20fbc382a8838`, code `c01e39d`.
 This resolves the debt-zero review on the stated code. Current main is `720562e` and this branch
 still needs its integration recheck and passing required CI before merge.
 
+## Integration recheck (Codex)
+
+- Reviewed `ab2bd438702660d9bdcf543895b5b668c12f8fa9`. It is the clean merge of resolved review
+  head `d4a66f7603869384da32002a3e04bb799ece5b33` and main
+  `720562e93957aaacc53ddf4a6a1e5f0d727571c0`. Its tree matches an independent merge of those
+  parents. The debt-zero implementation and tests match the previously resolved head.
+- All 59 focused debt-zero and filing-dated SIC tests passed in the isolated checkout. The
+  integration review is resolved. Both required GitHub checks were pending on the integrated
+  head. Merge requires both to pass on the final head and that head to contain current main.
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
