@@ -112,6 +112,8 @@ def ingest_companies(con, args) -> None:
     print(f"8-K: {n:,} new filings stored" if n else "8-K: no new filings in this version")
     n = events_8k.load_nt_zip(con, path, sha, _published(path, sha))
     print(f"NT 10-K/10-Q: {n:,} new notices stored" if n else "NT 10-K/10-Q: no new notices in this version")
+    n = events_8k.load_offering_zip(con, path, sha)
+    print(f"S-3/424B: {n:,} new filings stored" if n else "S-3/424B: no new filings in this version")
     _finish(path, delete, args.keep_raw)
 
 

@@ -51,6 +51,9 @@ locks the database.
   the others are counted and named as left out, never summed.
 - NT 10-K / NT 10-Q notices (M12) are read only from their filing date; their report date is
   never used to decide whether the late report came.
+- S-3 and 424B filings (M13 item 2) are read only from their filing date. Their counts are NULL
+  without a dated snapshot whose offering filings are loaded. The flags say "shelf" or
+  "prospectus activity" only: the form tells neither the security offered nor who sells.
 - SIC as of a date (M13 item 3, backtest `--sic as_of`) comes only from FSN `sub` readings public
   by then (the later of the filing date and the zip bytes' Last-Modified), never today's
   `companies.sic`. Unknown is excluded from picks and universe alike and counted each month.
