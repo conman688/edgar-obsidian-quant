@@ -1,5 +1,5 @@
 # Review: M11-P2-2 2c debt confirmed zero
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -72,7 +72,35 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `9c8467d9814c0332935282de318f0654a9a815e4` against `0f67c5b`. All 31 focused
+debt-zero tests passed independently. The following cases were reproduced without live data.
+
+### C1. A mixed accrued-expense liability clears the debt gate on its tag alone
+- Severity: high. A mixed liability whose contents are unproved can turn missing debt into zero.
+- Where: src/ingestion/debt_zero.py:63-66,107-122; ROADMAP.md:1010-1013.
+- Evidence: The R page parser discards the row label. The saved CAVA filing shows 107,462 thousand under “Accrued expenses and other” but tags it `AccruedLiabilitiesCurrent`. The actual fixture resolves as proved with four non-debt rows. Reconciliation establishes that the four lines account for the total. It does not establish what the aggregate contains. M11 explicitly excludes an “Accrued and other” aggregate. The conservative reading keeps CAVA quarantined unless separate, reviewed evidence establishes the full breakdown of that line.
+- Test: The same numeric fixture with a pure accrued-liability label can prove zero. The mixed label, even on the same whitelisted tag, keeps the debt issue and identifies the line. Update the canned CAVA expectation and the backup measurement accordingly.
+
+### C2. A populated debt row can disappear when the instance cannot supply its current fact
+- Severity: high. Missing evidence is interpreted as absence of a liability.
+- Where: src/ingestion/debt_zero.py:107-122,185-195.
+- Evidence: `read_page` collects every row label but has no per-column cell presence. The proof skips a standard row whenever the parsed instance has no fact on `bs_date`, even if the selected R2 column displays it. I used the mocked SEC reader with a populated `ShortTermBorrowings` row, only its old fact in the instance, and a $1,000 residual inside the $3,500 rounding budget. It returned `ok`. The existing prior-only test also puts a numeric cell on every rendered row, so it exercises the unsafe interpretation.
+- Test: Distinguish a populated current column with no matching fact, which must block the whole proof, from a blank current cell and populated prior-period column, which may be omitted. The rounding budget cannot excuse a known unresolved row.
+
+### C3. A zero proof can overwrite positively reported current debt
+- Severity: high. A current lower bound can become zero and admit a company to the shortlist.
+- Where: src/db/queries.py:364-373.
+- Evidence: The `dropped_recent` branch permits replacement independently of the current debt period. In an in-memory screen I supplied $1M of long-term debt at `bs_date`, with an older $2M short-term line that had dropped out. Before the new proof the result had $1M and `stale_debt` and was quarantined. The proof for the latest accession and exact `bs_date` erased the $1M and the issue; the company entered the shortlist. A positive debt fact at the selected date contradicts a zero proof even when another line is stale.
+- Test: Exercise the current-positive-plus-dropped-line case. The new proof must preserve the reported amount and quarantine or flag the contradiction for review. Keep the distinct positive case where the only prior debt is dated before `bs_date` and a later statement proves zero.
+
+### C4. Liability values in different currencies can reconcile as though they share a unit
+- Severity: high. An invalid reconciliation can clear missing debt.
+- Where: src/ingestion/debt_zero.py:125-152,185-206,234-238.
+- Evidence: The parser does not resolve `unitRef` and throws units away before matching rows. Replacing the current payable's USD unit with an explicitly defined EUR unit while keeping the other facts and total in USD still produced a successful six-row proof. Equal raw numbers across currencies are not a reconciliation.
+- Test: Match the selected column's monetary unit to the resolved instance units, and reject a mixed or unknown unit. Include a USD positive using a nonstandard unit ID whose definition resolves to USD.
+
+The backup output matches the PR's reported count and unchanged shortlist on its current rule.
+I did not rerun the network measurement or open a production database.
 
 ## Response (Claude)
 
