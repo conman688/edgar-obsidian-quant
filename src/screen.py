@@ -26,14 +26,19 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from typing import Literal
+
+from src.db.lineage import active_edges_sql, lineage_facts_sql
 from src.db.pit import Policy
 from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, LATE_FILING_DAYS, STALE_DAYS, UNTRUSTED_SHARE_ISSUES,
                              index_known_sql,
                              cluster_buys_sql, events_8k_sql, form144_coverage_sql, form144_sql,
                              going_concern_coverage_sql, going_concern_sql, insider_flow_sql,
                              institutional_sql, last_results_8k_sql, late_filings_coverage_sql,
-                             late_filings_sql, share_trend_sql, short_interest_sql, stakes_coverage_sql,
-                             stakes_sql, valuation_sql)
+                             late_filings_sql, offering_coverage_sql, offering_sql, OFFERING_DAYS,
+                             share_trend_sql, short_interest_sql, stakes_coverage_sql,
+                             sic_as_of_sql, stakes_sql, valuation_sql)
+from src.issue_checks import issue_checks_sql
 
 
 @dataclass(frozen=True)
@@ -54,11 +59,32 @@ class Filters:
 INVESTMENT_COMPANY_TAGS = ("InvestmentCompanyTotalReturn", "NetAssetValuePerShare")
 
 
-def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known") -> str:
-    """One row of screen inputs per priced, non-financial company as of $as_of. No filters."""
+# The SIC ranges reference.py marks financial and shell by.
+FINANCIAL_SIC = (6000, 6799)
+SHELL_SIC = 6770
+SicMode = Literal["today", "as_of"]
+
+
+def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known", sic: SicMode = "today",
+                lineage: bool = False) -> str:
+    """One row of screen inputs per priced, non-financial company as of $as_of. No filters.
+
+    sic="today" reads companies.sic (the live screen: today's assignment is point-in-time today).
+    sic="as_of" (backtest, M13 item 3) reads the FSN assignment as of $as_of; unknown is excluded.
+    lineage=True (backtest, M13 item 3) reads facts through issuer lineage edges in force on $as_of
+    and drops their predecessors (src/db/lineage.py)."""
+    facts = lineage_facts_sql(policy) if lineage else "xbrl_facts"
+    drop = (f"\n      AND v.cik NOT IN (SELECT predecessor_cik FROM ({active_edges_sql()}))" if lineage else "")
+    if sic == "as_of":
+        sic_join = f"\n    LEFT JOIN ({sic_as_of_sql()}) sa ON sa.cik = v.cik"
+        keep = (f"sa.sic IS NOT NULL AND NOT sa.sic BETWEEN {FINANCIAL_SIC[0]} AND {FINANCIAL_SIC[1]} "
+                f"AND sa.sic <> {SHELL_SIC}")
+        no_sic = "FALSE"                    # unknown is already excluded; fix 6 never applies
+    else:
+        sic_join, keep, no_sic = "", "NOT c.is_financial AND NOT c.is_shell", "c.sic IS NULL"
     return f"""
-    WITH v AS ({valuation_sql(policy)}),
-    st AS ({share_trend_sql(policy)}),
+    WITH v AS ({valuation_sql(policy, facts)}),
+    st AS ({share_trend_sql(policy, facts)}),
     b AS ({cluster_buys_sql(insider_window_days)})
     SELECT $as_of::DATE AS as_of, ps.ticker, c.name,
            v.* REPLACE (list_concat(v.issues, CASE WHEN st.quarantine THEN ['share_jump'] END) AS issues),
@@ -76,16 +102,16 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known")
     JOIN companies c USING (cik)
     JOIN price_status ps USING (cik)
     LEFT JOIN st USING (cik)
-    LEFT JOIN b ON b.issuer_cik = v.cik
-    WHERE NOT c.is_financial AND NOT c.is_shell
+    LEFT JOIN b ON b.issuer_cik = v.cik{sic_join}
+    WHERE {keep}
       -- Investment companies with no SIC code (BDCs: PSEC, ARCC, ...) are financials too: an issuer
       -- with no SIC that has reported ASC 946 financial highlights or NAV per share by as_of
       -- (shortlist fix 6). An issuer with a SIC code is judged by it.
-      AND NOT (c.sic IS NULL AND v.cik IN (SELECT cik FROM xbrl_facts
+      AND NOT ({no_sic} AND v.cik IN (SELECT cik FROM {facts}
                                            WHERE taxonomy = 'us-gaap' AND tag IN {INVESTMENT_COMPANY_TAGS}
                                              AND filed <= $as_of
                                              -- the project's PIT guards (db/pit.py), as for any fact
-                                             AND period_end <= $as_of AND period_end <= filed + INTERVAL 7 DAY))
+                                             AND period_end <= $as_of AND period_end <= filed + INTERVAL 7 DAY)){drop}
     """
 
 
@@ -98,7 +124,7 @@ _PRICE_ISSUES = ("stale_price", "price_feed_stale", "price_break", "ticker_chang
 # every gate that reads the quote doubts it, drawdown included (Codex C6).
 _SECURITY_ISSUES = ("priced_security_not_common", "priced_security_conflict")
 _MCAP_ISSUES = _PRICE_ISSUES + _SECURITY_ISSUES + ("missing_shares", "stale_shares", "share_jump", "foreign_filer",
-                                                   "implausible_shares", "one_class_shares")
+                                                   "implausible_shares", "one_class_shares", "multi_class_unverified")
 _BALANCE_ISSUES = ("missing_cash", "stale_cash", "missing_debt", "stale_debt", "debt_sources_disagree",
                    "stale_balance_sheet")
 GATE_ISSUES = {
@@ -190,10 +216,11 @@ INST_ADR_RE = r"\bADRS?\b|\bADS\b|SPON|DEPOSITAR"
 INST_CLASS_RE = r"\bCL(ASS)?\.?\s*[A-Z]\b"
 
 
-def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
+def informational_sql(ranked: str, insider_window_days: int = 90, checks: bool = True) -> str:
     """Ranked rows (one as_of) plus M12 information: insider selling and `signals`. Joined
     after ranking, so status, rank and order are exactly `ranked`'s. Binds $as_of.
-    8-K signals (M12-A2) follow EVENT_ITEMS order."""
+    8-K signals (M12-A2) follow EVENT_ITEMS order. `checks`: M11's issue_checks, which read the
+    rows' `sources`; off for backtest snapshots, which drop them (backtest.SNAPSHOT_DROP)."""
     eight_k = ",\n                        ".join(
         f"CASE WHEN list_contains(ev.items_8k, '{k}') THEN '{name}' END" for k, (name, _, _) in EVENT_ITEMS.items())
     return f"""
@@ -210,8 +237,12 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
     cov144 AS ({form144_coverage_sql()}),
     nt AS ({late_filings_sql()}),
     covnt AS ({late_filings_coverage_sql()}),
+    off AS ({offering_sql()}),
+    covoff AS ({offering_coverage_sql()}),
     gcv AS ({going_concern_sql()}),
     gck AS ({going_concern_coverage_sql()}),
+    -- M11 Phase 1: a reason per issue of each quarantined row, after ranking (informational).
+    chk AS ({issue_checks_sql('r') if checks else "SELECT NULL::INTEGER AS cik, NULL AS issue_checks WHERE FALSE"}),
     x0 AS (
         SELECT r.*,
                -- FINRA counts shares at settlement: put them on the price date's split basis.
@@ -260,7 +291,11 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
                         CASE WHEN cov144.has_144 AND f144.pending_n > 0 THEN 'form144_pending' END,
                         CASE WHEN nt.nt_last_filed > $as_of - INTERVAL {LATE_FILING_DAYS} DAY
                              THEN 'late_filing' END,
-                        CASE WHEN gcv.gc_label = 'gc' THEN 'going_concern' END],
+                        CASE WHEN gcv.gc_label = 'gc' THEN 'going_concern' END,
+                        -- M13 item 2: forms only (shelf or prospectus activity, not "dilution").
+                        CASE WHEN off.shelf_last_filed > $as_of - INTERVAL {OFFERING_DAYS} DAY THEN 'shelf_activity' END,
+                        CASE WHEN off.prospectus_last_filed > $as_of - INTERVAL {OFFERING_DAYS} DAY
+                             THEN 'prospectus_activity' END],
                        lambda x: x IS NOT NULL) AS signals,
            ev.accns AS form8k_accns, res.last_results_8k,
            -- Schedule 13D/13G stakes of 5% or more (M12-B7)
@@ -290,7 +325,12 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
            -- Going-concern doubt in the latest 10-K (M12 item 10): NULL without full coverage of the
            -- window or without a 10-K in it, so a gap never reads as "no doubt".
            CASE WHEN gcv.gc_label IS NOT NULL AND gcv.gc_label <> 'unreadable' THEN gcv.gc_label = 'gc' END AS going_concern,
-           gcv.gc_label, gcv.gc_10k_filed, gcv.gc_10k_accn, gcv.gc_sentence, gck.fsn_through
+           gcv.gc_label, gcv.gc_10k_filed, gcv.gc_10k_accn, gcv.gc_sentence, gck.fsn_through,
+           -- S-3 / 424B filings (M13 item 2); counts NULL unless a dated snapshot read this company (C1).
+           CASE WHEN covoff.cik IS NOT NULL THEN coalesce(off.shelf_n, 0) END AS shelf_90d,
+           CASE WHEN covoff.cik IS NOT NULL THEN coalesce(off.prospectus_n, 0) END AS prospectus_90d,
+           off.offering_last_filed, off.offering_last_form, covoff.offering_known_through,
+           chk.issue_checks
     FROM x r LEFT JOIN fl ON fl.issuer_cik = r.cik
     LEFT JOIN ev ON ev.cik = r.cik
     LEFT JOIN res ON res.cik = r.cik
@@ -298,6 +338,8 @@ def informational_sql(ranked: str, insider_window_days: int = 90) -> str:
     LEFT JOIN f144 ON f144.cik = r.cik CROSS JOIN cov144
     LEFT JOIN nt ON nt.cik = r.cik CROSS JOIN covnt
     LEFT JOIN gcv ON gcv.cik = r.cik CROSS JOIN gck
+    LEFT JOIN off ON off.cik = r.cik LEFT JOIN covoff ON covoff.cik = r.cik
+    LEFT JOIN chk ON chk.cik = r.cik
     ORDER BY r.as_of, CASE r.status WHEN 'shortlist' THEN 0 WHEN 'quarantine' THEN 1 ELSE 2 END,
              r.ev_ebit NULLS LAST, r.cik
     """

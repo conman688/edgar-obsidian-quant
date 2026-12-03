@@ -1,0 +1,297 @@
+{
+  "meta": {
+    "commit": "0cf4bd049f7d4fb07d3c794520bfcb39b73d33cb",
+    "db": "edgar-snapshot-2026-12-01.duckdb",
+    "db_sha256": "8452d7d3202de3a716dd06f282b8aca1f6e7cda16e3b6924b15c1323e264684b",
+    "run_date": "2026-12-01"
+  },
+  "result": {
+    "comparisons": {
+      "insider_fcf": {
+        "E": 0.02450495023278935,
+        "E_ci95": [
+          -0.0060193230430440475,
+          0.06275804799709614
+        ],
+        "H": 0.45347618493070924,
+        "H_ci95": [
+          0.40557613783093377,
+          0.5143582876832328
+        ],
+        "dropped": 0,
+        "states": {
+          "empty": 0,
+          "immature": 12,
+          "measured": 166,
+          "unmeasured": 0
+        },
+        "valid": 10000
+      },
+      "value": {
+        "E": 0.022382404387466626,
+        "E_ci95": [
+          -0.03597766312340317,
+          0.08179073037412836
+        ],
+        "H": 0.48770894788593905,
+        "H_ci95": [
+          0.4020386723225602,
+          0.5543480284243582
+        ],
+        "dropped": 0,
+        "states": {
+          "empty": 0,
+          "immature": 12,
+          "measured": 166,
+          "unmeasured": 0
+        },
+        "valid": 10000
+      }
+    },
+    "cost_bps": 50,
+    "coverage": {
+      "8k_red_flag": {
+        "all": false,
+        "first": null,
+        "gaps": [],
+        "reason": "no dated, verifiable comparison with EDGAR's full-index form.idx (per quarter and per pick) exists yet: unproved, not tested"
+      },
+      "cluster_sell": {
+        "all": false,
+        "first": "2014-12-31",
+        "gaps": [],
+        "reason": "source not known on every month: first known 2014-12-31, 0 unknown months after it"
+      },
+      "going_concern": {
+        "all": false,
+        "first": null,
+        "gaps": [],
+        "reason": "source never known"
+      },
+      "late_filing": {
+        "all": false,
+        "first": null,
+        "gaps": [],
+        "reason": "no dated, verifiable comparison with EDGAR's full-index form.idx (per quarter and per pick) exists yet: unproved, not tested"
+      },
+      "new_13d": {
+        "all": false,
+        "first": null,
+        "gaps": [],
+        "reason": "this run's code checks 13D coverage for the as_of quarter only, not the 3-year stake window (#66 is not in it): unproved, not tested (Codex C10)"
+      }
+    },
+    "dates": [
+      "2012-01-31",
+      "2026-10-31"
+    ],
+    "default": {
+      "ablations": {},
+      "baseline": {
+        "E": 0.16305580766437486,
+        "E_ci95": [
+          -0.0032850627509312916,
+          0.432639207342928
+        ],
+        "H": 0.5126582278481012,
+        "H_ci95": [
+          0.4090909090909091,
+          0.661772312373225
+        ],
+        "dropped": 0,
+        "states": {
+          "empty": 81,
+          "immature": 12,
+          "measured": 85,
+          "unmeasured": 0
+        },
+        "valid": 10000
+      },
+      "settings": {
+        "block_months": 12,
+        "draws": 10000,
+        "mature_months": 166,
+        "seed": 20261130,
+        "start_indices_first_five": [
+          [
+            124,
+            101,
+            68,
+            50,
+            140,
+            74,
+            141,
+            0,
+            111,
+            67,
+            91,
+            71,
+            59,
+            78
+          ],
+          [
+            139,
+            105,
+            73,
+            124,
+            83,
+            141,
+            76,
+            139,
+            122,
+            92,
+            121,
+            114,
+            84,
+            59
+          ],
+          [
+            8,
+            104,
+            146,
+            112,
+            133,
+            55,
+            26,
+            109,
+            85,
+            15,
+            62,
+            63,
+            153,
+            9
+          ],
+          [
+            130,
+            132,
+            129,
+            88,
+            29,
+            37,
+            109,
+            12,
+            147,
+            25,
+            90,
+            60,
+            6,
+            110
+          ],
+          [
+            55,
+            131,
+            146,
+            82,
+            35,
+            125,
+            61,
+            130,
+            53,
+            56,
+            29,
+            138,
+            78,
+            142
+          ]
+        ]
+      }
+    },
+    "eligibility": {
+      "8k_red_flag": {
+        "eligible": false,
+        "why": "no dated, verifiable comparison with EDGAR's full-index form.idx (per quarter and per pick) exists yet: unproved, not tested"
+      },
+      "cluster_sell": {
+        "eligible": false,
+        "why": "source not known on every month: first known 2014-12-31, 0 unknown months after it"
+      },
+      "going_concern": {
+        "eligible": false,
+        "why": "source never known"
+      },
+      "late_filing": {
+        "eligible": false,
+        "why": "no dated, verifiable comparison with EDGAR's full-index form.idx (per quarter and per pick) exists yet: unproved, not tested"
+      },
+      "new_13d": {
+        "eligible": false,
+        "why": "this run's code checks 13D coverage for the as_of quarter only, not the 3-year stake window (#66 is not in it): unproved, not tested (Codex C10)"
+      }
+    },
+    "family": [],
+    "helped": [],
+    "mature_through": "2025-10-31",
+    "monthly": {
+      "cagr": 0.056258084778002315,
+      "max_drawdown": 0.43700314946971075,
+      "months": 178,
+      "months_unmeasured": 0,
+      "months_with_picks": 91,
+      "turnover": 0.3650315167412213,
+      "universe_cagr": 0.0950518526995956,
+      "universe_max_drawdown": 0.3484692311325823
+    },
+    "placebo": null,
+    "placebo_absent": "no signal was tested",
+    "placebo_share": null,
+    "provenance": {
+      "form4_filings_by_status": {
+        "done": 2829500
+      },
+      "form4_quarters": {
+        "by_source": {
+          "dataset": 60,
+          "index": 1
+        },
+        "first": "2011q4",
+        "last": "2026q4",
+        "n": 61
+      },
+      "max_price_date": "2026-11-30",
+      "migrations": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19
+      ],
+      "security_reads": [
+        [
+          4,
+          "error",
+          9
+        ],
+        [
+          4,
+          "incomplete",
+          75
+        ],
+        [
+          4,
+          "not_found",
+          12
+        ],
+        [
+          4,
+          "ok",
+          3167
+        ]
+      ]
+    },
+    "survivorship_gap": 0.5719891565585484
+  }
+}

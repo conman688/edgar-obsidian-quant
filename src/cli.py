@@ -31,7 +31,8 @@ from src.db.schema import connect
 from src.ingestion import (companyfacts, events_8k, factors, form4_sources, form13f, form144, form_index,
                            going_concern, macro, prices, reference, sched13, short_interest)
 from src.ingestion.sec import SecClient, sha256_file
-from src.ingestion.filing_text import fetch_sections
+from src.ingestion import cover_shares
+from src.ingestion.filing_text import RunCache, fetch_sections
 from src.ingestion.related_party import fetch_related_party
 from src.journal import REVIEW_DAYS
 from src.obsidian.sync import sync_vault, vault_ciks, write_journal
@@ -112,6 +113,8 @@ def ingest_companies(con, args) -> None:
     print(f"8-K: {n:,} new filings stored" if n else "8-K: no new filings in this version")
     n = events_8k.load_nt_zip(con, path, sha, _published(path, sha))
     print(f"NT 10-K/10-Q: {n:,} new notices stored" if n else "NT 10-K/10-Q: no new notices in this version")
+    n = events_8k.load_offering_zip(con, path, sha)
+    print(f"S-3/424B: {n:,} new filings stored" if n else "S-3/424B: no new filings in this version")
     _finish(path, delete, args.keep_raw)
 
 
@@ -388,6 +391,10 @@ def cmd_screen(args, con=None) -> None:
     for r in q[:args.limit]:
         print(f"    {r['ticker']:<7} {(r['name'] or '')[:26]:<26} {_num(r['ev_ebit'], '7.1f')} "
               f"{_num(r['drawdown_52w'], '6.0%')} {_usd(r['insider_buy_90d_usd']):>7}  {','.join(r['issues'] + r['flags'])}")
+        for c in r["issue_checks"] or []:          # M11 Phase 1: why, from stored facts
+            print(f"      {c['issue']}: {c['reason']}  {c['detail']}")
+            for x in c["candidates"] or []:
+                print(f"        {x['kind']:<9} {x['tag']}  {_usd(x['value'])}  {x['accn']}  {x['period_end']}")
     print(f"\nwrote {path}")
 
 
@@ -403,11 +410,67 @@ def cmd_backtest(args, con=None) -> None:
     snap = factors.load(snap) if snap else None
     print(f"factor snapshot: {snap.path if snap else 'none (run fetch-factors for the attribution section)'}")
     md, _ = backtest.run(con, args.start, args.end, Path(args.cache), args.cost_bps,
-                         leak_check=not args.no_leak_check, progress=progress, factors=snap)
+                         leak_check=not args.no_leak_check, progress=progress, factors=snap, sic=args.sic,
+                         lineage=args.lineage)
     path, note = backtest.write_report(md, date.today(), Path(args.reports), config.VAULT_DIR)
     print(md)
     print(f"wrote {path}" + (f" and {note}" if note else " (EOQ_VAULT_DIR not set: no vault note)"))
     print(f"total {time.perf_counter() - t0:,.0f}s")
+
+
+def _m13_copy(args) -> tuple[Path, str]:
+    """The copy to read and its sha256, after refusing the live file by path or by inode (a hard
+    link, Codex C7), before anything reads it."""
+    import hashlib
+    import os
+    if not Path(args.live).is_file():
+        sys.exit(f"--live {args.live} does not exist: name the live database file")
+    db = Path(args.db).resolve()
+    for live in {Path(args.live), Path(config.DB_PATH)}:
+        if live.exists() and (db == live.resolve() or os.path.samefile(db, live)):
+            sys.exit(f"{args.db} is the live database ({live}); m13 reads only the pre-registered copy")
+    h = hashlib.sha256()
+    with open(db, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 24), b""):
+            h.update(chunk)
+    return db, h.hexdigest()
+
+
+def _commit() -> str:
+    import subprocess
+    return subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+
+def cmd_m13(args) -> None:
+    """M13 item 1 on the pre-registered read-only copy (never the live file, never written): the
+    baseline (all variants, both policies), then steps 4 and 5. Writes reports/m13-<date>-baseline.md,
+    reports/m13-<date>.md and .json; the snapshot cache sits beside the copy unless --cache is given."""
+    from src import m13
+    db, digest = _m13_copy(args)
+    con = m13.open_read_only(str(db))
+    out = m13.run_all(con, args.start, args.end, Path(args.cache or db.parent / "m13-cache"), args.cost_bps)
+    meta = {"run_date": date.today().isoformat(), "db": db.name, "db_sha256": digest, "commit": _commit()}
+    rep = Path(args.reports)
+    rep.mkdir(parents=True, exist_ok=True)
+    (rep / f"m13-{meta['run_date']}-baseline.md").write_text(out["baseline"]["md"])
+    report = rep / f"m13-{meta['run_date']}.md"
+    report.write_text(m13.render(out["m13"], meta))
+    (rep / f"m13-{meta['run_date']}.json").write_text(m13.to_json({"meta": meta, "result": out["m13"]}))
+    print(f"wrote {report}")
+
+
+def cmd_m13_forward(args) -> None:
+    """Step 6 for one month-end, by hand, from a read-only copy of that date: reports/forward/<date>.json,
+    written once."""
+    from src import m13
+    problem = m13.forward_date_problem(args.as_of, m13.today())
+    if problem:
+        sys.exit(f"not recorded: {problem}")
+    db, digest = _m13_copy(args)
+    con = m13.open_read_only(str(db))
+    rec = m13.forward(con, args.as_of, [s for s in (args.helped or "").split(",") if s],
+                      commit=_commit(), db_sha256=digest)
+    print(f"wrote {m13.write_forward(rec, Path(args.reports))}")
 
 
 def cmd_fetch_factors(args, con=None) -> None:
@@ -423,15 +486,26 @@ def cmd_fetch_factors(args, con=None) -> None:
 def cmd_fetch_text(args, con=None) -> None:
     vault = Path(args.vault) if args.vault else config.VAULT_DIR
     con = _db(con)
-    ciks = args.cik or vault_ciks(con, vault, args.as_of)
+    rows = screen(con, args.as_of).to_arrow_table().to_pylist()
+    ciks = args.cik or vault_ciks(con, vault, args.as_of, rows=rows)
+    # M11 2b: quarantined no_cover_count names only (C6). One run cache for their filings, so an
+    # instance M10 already read is not fetched again (C5).
+    targets = [t for t in cover_shares.targets(rows) if not args.cik or t[0] in args.cik]   # --cik: only those (C5)
+    cache = RunCache(_client(), {f"https://www.sec.gov/Archives/edgar/data/{c}/{a.replace('-', '')}/"
+                                 for c, a, _ in targets})
     t0 = time.perf_counter()
     got = fetch_sections(con, _client(), ciks, args.as_of)
     print(f"10-K risk factors for {len(ciks)} companies as of {args.as_of}: "
           f"{got['ok']} found, {got['not_found']} not found, in {time.perf_counter() - t0:.0f}s")
     t0 = time.perf_counter()
-    rp = fetch_related_party(con, _client(), ciks, args.as_of)
+    rp = fetch_related_party(con, cache, ciks, args.as_of)
     print(f"10-K related-party notes: {rp['ok']} found, {rp['not_found']} not tagged, {rp['ambiguous']} ambiguous, "
           f"{rp['error']} could not be read (retried next run), in {time.perf_counter() - t0:.0f}s")
+    t0 = time.perf_counter()
+    cv = cover_shares.fetch_cover(con, cache, targets)
+    print(f"M11 cover shares per class for {len(targets)} quarantined filings: {cv['ok']} with class counts, "
+          f"{cv['not_found']} with none, {cv['error']} could not be read (retried next run), "
+          f"in {time.perf_counter() - t0:.0f}s")
 
 
 def cmd_sync_vault(args, con=None) -> None:
@@ -590,7 +664,29 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--reports", default="reports")
     b.add_argument("--no-leak-check", action="store_true", help="skip the look-ahead control run")
     b.add_argument("--factors", help="factor snapshot folder (default: the newest under data/factors)")
+    b.add_argument("--sic", choices=("today", "as_of"), default="today",
+                   help="financial exclusion by today's SIC, or by the FSN SIC known each month (M13 item 3)")
+    b.add_argument("--lineage", action="store_true",
+                   help="read predecessors' facts through reviewed issuer lineage edges (M13 item 3)")
     b.set_defaults(func=cmd_backtest)
+
+    mm = sub.add_parser("m13", help="M13 item 1: baseline, power and signal ablation on a read-only copy (pre-registered)")
+    mm.add_argument("--db", required=True, help="the read-only copy, named in the report by its sha256")
+    mm.add_argument("--live", required=True, help="the live database file, refused by path and by inode")
+    mm.add_argument("--start", type=date.fromisoformat, default=date(2012, 1, 31))
+    mm.add_argument("--end", type=date.fromisoformat, default=date(2026, 10, 31))
+    mm.add_argument("--cost-bps", type=float, default=50, help="one-way trading cost")
+    mm.add_argument("--cache", help="snapshot cache folder (default: m13-cache beside the copy)")
+    mm.add_argument("--reports", default="reports")
+    mm.set_defaults(func=cmd_m13)
+
+    mf = sub.add_parser("m13-forward", help="M13 step 6: write reports/forward/<date>.json once, from a read-only copy")
+    mf.add_argument("--db", required=True)
+    mf.add_argument("--live", required=True)
+    mf.add_argument("--as-of", type=date.fromisoformat, required=True)
+    mf.add_argument("--helped", help="signals that helped in step 5, comma-separated (none: no candidate)")
+    mf.add_argument("--reports", default="reports")
+    mf.set_defaults(func=cmd_m13_forward)
 
     ff = sub.add_parser("fetch-factors", help="download French, q5 and AQR factor returns as a dated snapshot "
                                               "for the backtest's attribution (no database)")

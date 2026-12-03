@@ -655,6 +655,132 @@ CREATE TABLE IF NOT EXISTS security_covers (
     PRIMARY KEY (cik, accn, symbol)
 );
 """),
+    (20, """
+-- 13D/G and Form 144 quarters indexed before the coverage fix carry the fetch time, which proves
+-- nothing about how far the bytes reached (Codex, #61 C1 follow-up). Lower each to a conservative
+-- bound from its own stored lines: the day after the newest, or the quarter's start when there is
+-- none, never later than the old stamp. Index rows and loaded filings are kept; the bounded ingest
+-- re-reads every quarter whose bound stops short of its end (form_index.indexed_quarters).
+UPDATE sched13_quarters q SET indexed_at = least(q.indexed_at, coalesce(
+    (SELECT CAST(max(i.filed) + INTERVAL 1 DAY AS TIMESTAMP) FROM sched13_index i WHERE i.quarter = q.quarter),
+    CAST(make_date(CAST(left(q.quarter, 4) AS INTEGER), 3 * CAST(right(q.quarter, 1) AS INTEGER) - 2, 1) AS TIMESTAMP)));
+UPDATE form144_quarters q SET indexed_at = least(q.indexed_at, coalesce(
+    (SELECT CAST(max(i.filed) + INTERVAL 1 DAY AS TIMESTAMP) FROM form144_index i WHERE i.quarter = q.quarter),
+    CAST(make_date(CAST(left(q.quarter, 4) AS INTEGER), 3 * CAST(right(q.quarter, 1) AS INTEGER) - 2, 1) AS TIMESTAMP)));
+"""),
+    (21, """
+-- M13 item 2: S-3 shelf registrations and Rule 424(b) prospectuses from submissions.zip, loaded
+-- beside the NT notices under a ledger stage of their own. Known at the filing date. The snapshot's
+-- date comes from filings_nt_snapshots (the same bytes), counted only where this stage loaded them.
+CREATE TABLE IF NOT EXISTS filings_offering (
+    accn         VARCHAR   NOT NULL,
+    cik          INTEGER   NOT NULL,
+    form         VARCHAR   NOT NULL,     -- 'S-3' | 'S-3/A' | 'S-3ASR' | '424B1' ... '424B8'
+    filed        DATE      NOT NULL,
+    accepted     TIMESTAMP,
+    report_date  DATE,
+    items        VARCHAR,                -- always NULL: the 8-K row layout, shared by the loader
+    primary_doc  VARCHAR,
+    PRIMARY KEY (accn, cik)
+);
+-- The issuers whose company file, with every page it declares, the offering stage read in each
+-- snapshot: only these have counts through that snapshot's date (review C1).
+CREATE TABLE IF NOT EXISTS filings_offering_read (
+    sha256  VARCHAR NOT NULL,
+    cik     INTEGER NOT NULL,
+    PRIMARY KEY (sha256, cik)
+);
+"""),
+    (22, """
+-- M13 item 3, part A: SIC as of the filing date, from the FSN `sub` table (SEC: the Commission's
+-- assignment as of the filing date). One reading per submission per publication of zip bytes, public
+-- from the later of the filing date and those bytes' Last-Modified (UTC date), as going-concern
+-- readings. The backtest reads, per company, its newest submission with a reading public by as_of.
+CREATE TABLE IF NOT EXISTS filing_sic (
+    adsh          VARCHAR   NOT NULL,
+    cik           INTEGER   NOT NULL,
+    sic           INTEGER   NOT NULL,       -- only 1-9999: a blank or 0000 reading is not stored
+    form          VARCHAR   NOT NULL,
+    filed         DATE      NOT NULL,
+    sha256        VARCHAR   NOT NULL,       -- the zip bytes read
+    published_at  TIMESTAMP NOT NULL,       -- SEC's Last-Modified for those bytes (UTC); load time if none
+    fsn_file      VARCHAR   NOT NULL,
+    known_at      DATE      NOT NULL,
+    PRIMARY KEY (adsh, sha256, published_at)
+);
+CREATE INDEX IF NOT EXISTS filing_sic_cik ON filing_sic (cik, filed);
+-- Which zip bytes have their SIC readings loaded, and by which version. Separate from fsn_files, so
+-- adding SIC never re-reads or re-dates going-concern readings.
+CREATE TABLE IF NOT EXISTS fsn_sic_files (
+    name          VARCHAR   NOT NULL,
+    sha256        VARCHAR   NOT NULL,
+    published_at  TIMESTAMP NOT NULL,       -- the publication of those bytes the readings carry
+    parser        INTEGER   NOT NULL,
+    rows          INTEGER   NOT NULL,       -- SIC readings in those bytes
+    loaded_at     TIMESTAMP NOT NULL,
+    PRIMARY KEY (name, sha256, published_at)
+);
+"""),
+    (23, """
+-- M13 item 3, part B: issuer lineage, synced from LINEAGE_SEED (src/db/lineage.py) on connect.
+-- One row per predecessor/successor pair, with the succession and cover evidence; one row per
+-- class pair with the successor's symbol. Applied by the backtest only, from active_from.
+CREATE TABLE IF NOT EXISTS issuer_lineage (
+    predecessor_cik     INTEGER NOT NULL,
+    successor_cik       INTEGER NOT NULL,
+    effective           DATE,
+    succession_accn     VARCHAR,           -- 8-K12B / 8-K12G3 under Rule 12g-3(a)
+    succession_form     VARCHAR,
+    succession_filed    DATE,
+    succession_locator  VARCHAR,
+    succession_quote    VARCHAR,
+    cover_accn          VARCHAR,           -- the successor's cover evidence for the priced class
+    cover_filed         DATE,
+    cover_locator       VARCHAR,
+    cover_quote         VARCHAR,
+    share_ratio         DOUBLE,
+    PRIMARY KEY (predecessor_cik, successor_cik)
+);
+CREATE TABLE IF NOT EXISTS issuer_lineage_classes (
+    predecessor_cik     INTEGER NOT NULL,
+    successor_cik       INTEGER NOT NULL,
+    predecessor_class   VARCHAR,
+    successor_class     VARCHAR,
+    symbol              VARCHAR NOT NULL,
+    PRIMARY KEY (predecessor_cik, successor_cik, symbol)
+);
+"""),
+    (24, """
+-- M11 Phase 2 (P2-1): the fetch ledger of the quarantine families, one row per filing and family
+-- (m11_cover now; m11_balance_sheet in P2-2), and 2b's cover facts per class. A filing is complete
+-- for a family when its row is ok or not_found at the family's current parser; error is retried.
+CREATE TABLE IF NOT EXISTS quarantine_checks (
+    cik         INTEGER NOT NULL,
+    accn        VARCHAR NOT NULL,
+    family      VARCHAR NOT NULL,
+    filed       DATE    NOT NULL,          -- the filing's date: a read is visible from it on
+    parser      INTEGER NOT NULL,
+    status      VARCHAR NOT NULL,          -- ok | not_found | error
+    error       VARCHAR,
+    checked_at  TIMESTAMP NOT NULL,
+    PRIMARY KEY (cik, accn, family)
+);
+-- One row per dei fact in a context of the filer: fact 'shares' (EntityCommonStockSharesOutstanding
+-- with a StatementClassOfStockAxis member, its only dimension) or 'symbol' (TradingSymbol; member
+-- NULL when its context has no class member). Duplicate contexts stay as rows, so a disagreement
+-- is visible to the screen.
+CREATE TABLE IF NOT EXISTS cover_shares (
+    cik         INTEGER NOT NULL,
+    accn        VARCHAR NOT NULL,
+    filed       DATE    NOT NULL,
+    fact        VARCHAR NOT NULL,
+    member      VARCHAR,
+    shares      DOUBLE,
+    symbol      VARCHAR,
+    dei_date    DATE,
+    decimals    VARCHAR
+);
+"""),
 
 ]
 
@@ -850,4 +976,6 @@ def connect(path: str = str(config.DB_PATH)) -> duckdb.DuckDBPyConnection:
     con.execute(MACROS)
     sync_concept_map(con)
     sync_market_holidays(con)
+    from src.db.lineage import sync_lineage
+    sync_lineage(con)
     return con
