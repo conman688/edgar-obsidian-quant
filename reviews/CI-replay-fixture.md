@@ -21,8 +21,8 @@ Status: awaiting-review
   28m02s, PR cancelled at 30m15s).
 
 ### Known gaps (not findings unless they are worse than stated)
-- measured is 0 on both calendars (fixture prices start 2024-01-02); the old test did not assert
-  it either.
+- measured is 0 on the new calendar (fixture prices start 2024-01-02). I did not print the old
+  calendar's state counts; the old test asserted only the state keys, as the new one does.
 
 ## Findings (Codex)
 
