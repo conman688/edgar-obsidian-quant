@@ -189,3 +189,29 @@ def test_renamed_source_filing_is_linked_from_the_company(con, tmp_path):       
     company = (tmp_path / "Companies" / "ACME.md").read_text()
     assert "[[My 10-K]]" in company and f"[[{accn}]]" not in company
     assert not sum(sync_vault(con, tmp_path, AS_OF).written.values())
+
+
+# --- Dashboard membership from the published screen (Codex, 2026-12-02) ----------------
+
+def test_dashboard_tables_list_only_the_published_screen(con, tmp_path):
+    """A company that drops out of the screen keeps its note (history) but leaves the Dashboard
+    tables, also when the same date is published again."""
+    add_company(con, 2000, "OTHER", cheap_company(debt=False))
+    add_buy(con, 2000, "f4-other")
+    sync_vault(con, tmp_path, AS_OF)
+    first = fm(tmp_path / "Dashboard.md")
+    status = {t: fm(tmp_path / "Companies" / f"{t}.md")["status"] for t in ("ACME", "OTHER")}
+    for s in ("shortlist", "quarantine"):
+        assert sorted(first[f"{s}_ciks"]) == sorted(c for t, c in (("ACME", CIK), ("OTHER", 2000)) if status[t] == s)
+    con.execute("DELETE FROM prices WHERE cik = ?", [CIK])                 # ACME leaves the screen entirely
+    sync_vault(con, tmp_path, AS_OF)                                         # same date, republished
+    again = fm(tmp_path / "Dashboard.md")
+    assert CIK not in again["shortlist_ciks"] + again["quarantine_ciks"]
+    assert fm(tmp_path / "Companies" / "ACME.md")["status"] == status["ACME"]    # the old note stays
+
+
+def test_dashboard_tables_filter_on_its_own_lists(con, tmp_path):
+    sync_vault(con, tmp_path, AS_OF)
+    text = (tmp_path / "Dashboard.md").read_text()
+    assert 'WHERE status = "shortlist" AND contains(this.shortlist_ciks, cik)' in text
+    assert 'WHERE status = "quarantine" AND contains(this.quarantine_ciks, cik)' in text
