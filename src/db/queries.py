@@ -18,7 +18,7 @@ def share_count_trend(con: duckdb.DuckDBPyConnection, as_of: date, policy: Polic
     return con.sql(share_trend_sql(policy), params={"as_of": as_of})
 
 
-def share_trend_sql(policy: Policy = "as_last_known") -> str:
+def share_trend_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -> str:
     """SQL behind share_count_trend(); binds only $as_of.
 
     Split-adjusts every period to as_of basis via split_factor(cik, period_end).
@@ -33,7 +33,7 @@ def share_trend_sql(policy: Policy = "as_last_known") -> str:
     sql = f"""
     WITH s AS (
         SELECT cik, period_end, value * split_factor(cik, period_end) / split_factor(cik, $as_of) AS shares
-        FROM ({concepts_sql(policy, ('diluted_shares',))}) WHERE period_kind = 'annual'
+        FROM ({concepts_sql(policy, ('diluted_shares',), facts)}) WHERE period_kind = 'annual'
         QUALIFY row_number() OVER (PARTITION BY cik, period_end
                                    ORDER BY filed {way}, accn {way}, period_start DESC) = 1
     ),
@@ -88,7 +88,7 @@ _FLOWS = ("ebit", "cfo", "capex", "capsw", "capex_generic", "acquisitions_paid")
 _CAPEX_INCL_SOFTWARE = "PaymentsToAcquireProductiveAssets"
 
 
-def valuation_sql(policy: Policy = "as_last_known") -> str:
+def valuation_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -> str:
     """SQL behind valuation(); binds only $as_of, so other screens can embed it."""
     def one(concept: str) -> str:
         return f"SELECT * FROM pit WHERE concept = '{concept}'"
@@ -97,7 +97,7 @@ def valuation_sql(policy: Policy = "as_last_known") -> str:
     parts |= {k: ttm_flow_sql(policy, one(k)) for k in _FLOWS}
     ctes = ",\n".join(f"{k} AS ({v})" for k, v in parts.items())
     return f"""
-    WITH pit AS MATERIALIZED ({concepts_sql(policy, tuple(_INSTANTS.values()) + _FLOWS)}),
+    WITH pit AS MATERIALIZED ({concepts_sql(policy, tuple(_INSTANTS.values()) + _FLOWS, facts)}),
     {ctes},
     capsw_seen AS (SELECT cik, max(period_end) AS last_end FROM pit WHERE concept = 'capsw' GROUP BY cik),
     gen_legs AS (
@@ -1020,4 +1020,16 @@ def going_concern_sql() -> str:
     WHERE k.fsn_through IS NOT NULL AND g.filed <= k.fsn_through
       AND g.filed > CAST($as_of AS DATE) - INTERVAL {GOING_CONCERN_DAYS} DAY
     QUALIFY row_number() OVER (PARTITION BY g.cik ORDER BY g.filed DESC, g.adsh DESC) = 1
+    """
+
+
+def sic_as_of_sql() -> str:
+    """Per company, the SIC as of $as_of (M13 item 3): the newest submission (filed, then adsh) with
+    a reading public by as_of, in its newest such reading. No reading: no row (unknown), never
+    today's companies.sic. Binds $as_of."""
+    return """
+    WITH r AS (SELECT * FROM filing_sic WHERE known_at <= $as_of
+               QUALIFY row_number() OVER (PARTITION BY adsh ORDER BY published_at DESC, sha256 DESC) = 1)
+    SELECT cik, sic, adsh AS sic_adsh, filed AS sic_filed FROM r
+    QUALIFY row_number() OVER (PARTITION BY cik ORDER BY filed DESC, adsh DESC) = 1
     """

@@ -41,6 +41,9 @@ import pyarrow as pa
 PAGE_URL = "https://www.sec.gov/data-research/sec-markets-data/financial-statement-notes-data-sets"
 BASE = "https://www.sec.gov"
 PARSER = 1
+# M13 item 3: SIC readings (filing_sic) have their own version and ledger (fsn_sic_files), so adding
+# them never re-reads or re-dates going-concern readings, which the screen reads at PARSER only.
+SIC_PARSER = 1
 FORMS = ("10-K", "10-KT")
 RECHECK = 2                     # newest loaded zips asked again each run: SEC can republish them
 SENTENCE_MAX = 400              # characters of the deciding sentence kept
@@ -317,54 +320,104 @@ def read_zip(path: Path) -> list[dict]:
     return list(subs.values())
 
 
+def read_sic(path: Path) -> list[dict]:
+    """One dict per submission in the zip's `sub` table with a SIC of 1-9999 (M13 item 3), any form.
+    Anything else is no reading, so the company stays unknown."""
+    out = []
+    with zipfile.ZipFile(path) as zf:
+        for ix, row in _rows(zf, "sub.tsv"):
+            raw = row[ix["sic"]].strip() if "sic" in ix and len(row) > ix["sic"] else ""
+            filed = _ymd(row[ix["filed"]])
+            if not raw.isdigit() or not 1 <= int(raw) <= 9999 or filed is None:     # a 4-digit code (review C3)
+                continue
+            out.append({"adsh": row[ix["adsh"]], "cik": int(row[ix["cik"]]), "sic": int(raw),
+                        "form": row[ix["form"]], "filed": filed})
+    return out
+
+
 def load_zip(con: duckdb.DuckDBPyConnection, path: Path, name: str, sha: str,
              last_modified: datetime | None, today: date | None = None) -> int:
-    """Load one zip. Returns the 10-Ks new to the table. The bytes the ledger already holds (same
-    sha256 and PARSER) load nothing. Other bytes, including earlier bytes published again, add a
-    reading per 10-K for that publication; the screen reads, per 10-K, the newest one public by
-    as_of. One transaction: a failed load
-    leaves no partial rows."""
+    """Load one zip. Returns the 10-Ks new to the table. Two parts, each with its own ledger:
+    going-concern readings (fsn_files, PARSER) and SIC readings (fsn_sic_files, SIC_PARSER, M13
+    item 3). A part the ledger already holds for these bytes is skipped. Other bytes, including
+    earlier bytes published again, add a reading per 10-K for that publication; the screen reads,
+    per 10-K, the newest one public by as_of. One transaction: a failed load leaves no partial rows."""
     today = today or date.today()
-    if con.execute("SELECT 1 FROM fsn_files WHERE name = ? AND sha256 = ? AND parser = ?",
-                   [name, sha, PARSER]).fetchall():
-        return 0
+    gc_done = bool(con.execute("SELECT 1 FROM fsn_files WHERE name = ? AND sha256 = ? AND parser = ?",
+                               [name, sha, PARSER]).fetchall())
     lo, hi = file_period(name)
     known = _known_date(last_modified, today)
-    recs = read_zip(path)
     lm_ts = (last_modified.astimezone(timezone.utc).replace(tzinfo=None)
              if last_modified and last_modified.tzinfo else last_modified)
     published = lm_ts or datetime.now(timezone.utc).replace(tzinfo=None)
-    tbl = pa.table({
-        "adsh": [r["adsh"] for r in recs], "cik": pa.array([r["cik"] for r in recs], pa.int32()),
-        "form": [r["form"] for r in recs], "period": pa.array([r["period"] for r in recs], pa.date32()),
-        "filed": pa.array([r["filed"] for r in recs], pa.date32()), "label": [r["label"] for r in recs],
-        "sentence": pa.array([r["sentence"] for r in recs], pa.string())})
+    if gc_done and lm_ts is None:
+        # The bytes on file, loaded before SIC readings existed, with no Last-Modified: their SIC
+        # readings take that load's own publication time and its UTC day, from these exact bytes
+        # (their going-concern reading, else the ledger's load time for them), never another
+        # hash's date nor a new one (review M13-3a C2, C4).
+        prior = con.execute("""
+            SELECT coalesce((SELECT max(published_at) FROM going_concern_readings WHERE sha256 = $sha AND fsn_file = $name),
+                            (SELECT timezone('UTC', CAST(loaded_at AS TIMESTAMPTZ)) FROM fsn_files   -- stored local, read as UTC
+                             WHERE name = $name AND sha256 = $sha))""", {"sha": sha, "name": name}).fetchall()[0][0]
+        if prior is not None:
+            published, known = prior, prior.date()
+    # One SIC ledger row per publication of these bytes (review C5): a republication of earlier
+    # bytes is new, the same publication read again is not.
+    sic_done = bool(con.execute("SELECT 1 FROM fsn_sic_files WHERE name = ? AND sha256 = ? AND published_at = ? AND parser = ?",
+                                [name, sha, published, SIC_PARSER]).fetchall())
+    if gc_done and sic_done:
+        return 0
+    n = 0
     con.begin()
     try:
-        con.register("gc_new", tbl)
-        before = con.execute("SELECT count(*) FROM going_concern").fetchall()[0][0]
-        con.execute("""INSERT INTO going_concern SELECT adsh, cik, form, period, filed FROM gc_new
-                       ON CONFLICT (adsh) DO NOTHING""")
-        n = con.execute("SELECT count(*) FROM going_concern").fetchall()[0][0] - before
-        # One reading per 10-K and per zip bytes, public from those bytes' date (review C1): a later
-        # republication with a different reading never inherits an earlier date. The same bytes
-        # read by a new PARSER replace their own reading, keeping its date.
-        # One reading per 10-K per publication of these bytes (review re-check C5): the same bytes
-        # published again after other bytes count again from their new time, and two versions on
-        # one day are ordered by their time, not their hash.
-        con.execute("""
-            INSERT INTO going_concern_readings
-            SELECT adsh, ?, ?::TIMESTAMP, ?, ?, label, sentence, greatest(filed, ?::DATE) FROM gc_new
-            ON CONFLICT (adsh, sha256, published_at) DO UPDATE SET
-                label = excluded.label, sentence = excluded.sentence, parser = excluded.parser""",
-                    [sha, published, name, PARSER, known])
-        con.unregister("gc_new")
-        con.execute("""
-            INSERT INTO fsn_files VALUES (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
-            ON CONFLICT (name) DO UPDATE SET sha256 = excluded.sha256, last_modified = excluded.last_modified,
-                known_date = least(fsn_files.known_date, excluded.known_date), parser = excluded.parser,
-                tenk = excluded.tenk, loaded_at = excluded.loaded_at""",
-                    [name, lo, hi, sha, lm_ts, known, PARSER, len(recs)])
+        if not gc_done:
+            recs = read_zip(path)
+            tbl = pa.table({
+                "adsh": [r["adsh"] for r in recs], "cik": pa.array([r["cik"] for r in recs], pa.int32()),
+                "form": [r["form"] for r in recs], "period": pa.array([r["period"] for r in recs], pa.date32()),
+                "filed": pa.array([r["filed"] for r in recs], pa.date32()), "label": [r["label"] for r in recs],
+                "sentence": pa.array([r["sentence"] for r in recs], pa.string())})
+            con.register("gc_new", tbl)
+            before = con.execute("SELECT count(*) FROM going_concern").fetchall()[0][0]
+            con.execute("""INSERT INTO going_concern SELECT adsh, cik, form, period, filed FROM gc_new
+                           ON CONFLICT (adsh) DO NOTHING""")
+            n = con.execute("SELECT count(*) FROM going_concern").fetchall()[0][0] - before
+            # One reading per 10-K and per zip bytes, public from those bytes' date (review C1): a later
+            # republication with a different reading never inherits an earlier date. The same bytes
+            # read by a new PARSER replace their own reading, keeping its date.
+            # One reading per 10-K per publication of these bytes (review re-check C5): the same bytes
+            # published again after other bytes count again from their new time, and two versions on
+            # one day are ordered by their time, not their hash.
+            con.execute("""
+                INSERT INTO going_concern_readings
+                SELECT adsh, ?, ?::TIMESTAMP, ?, ?, label, sentence, greatest(filed, ?::DATE) FROM gc_new
+                ON CONFLICT (adsh, sha256, published_at) DO UPDATE SET
+                    label = excluded.label, sentence = excluded.sentence, parser = excluded.parser""",
+                        [sha, published, name, PARSER, known])
+            con.unregister("gc_new")
+            con.execute("""
+                INSERT INTO fsn_files VALUES (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+                ON CONFLICT (name) DO UPDATE SET sha256 = excluded.sha256, last_modified = excluded.last_modified,
+                    known_date = least(fsn_files.known_date, excluded.known_date), parser = excluded.parser,
+                    tenk = excluded.tenk, loaded_at = excluded.loaded_at""",
+                        [name, lo, hi, sha, lm_ts, known, PARSER, len(recs)])
+        if not sic_done:
+            # SIC readings (M13 item 3): the same publication rule as the going-concern readings.
+            sics = read_sic(path)
+            con.register("sic_new", pa.table({
+                "adsh": [r["adsh"] for r in sics], "cik": pa.array([r["cik"] for r in sics], pa.int32()),
+                "sic": pa.array([r["sic"] for r in sics], pa.int32()), "form": [r["form"] for r in sics],
+                "filed": pa.array([r["filed"] for r in sics], pa.date32())}))
+            con.execute("""
+                INSERT INTO filing_sic
+                SELECT adsh, cik, sic, form, filed, ?, ?::TIMESTAMP, ?, greatest(filed, ?::DATE) FROM sic_new
+                ON CONFLICT (adsh, sha256, published_at) DO UPDATE SET sic = excluded.sic""",
+                        [sha, published, name, known])
+            con.unregister("sic_new")
+            con.execute("""INSERT INTO fsn_sic_files VALUES (?, ?, ?::TIMESTAMP, ?, ?, current_timestamp)
+                           ON CONFLICT (name, sha256, published_at) DO UPDATE SET parser = excluded.parser,
+                               rows = excluded.rows, loaded_at = excluded.loaded_at""",
+                        [name, sha, published, SIC_PARSER, len(sics)])
         con.commit()
     except BaseException:
         con.rollback()
@@ -385,7 +438,9 @@ def ingest(con: duckdb.DuckDBPyConnection, client, raw_dir: Path, limit: int | N
     the RECHECK newest loaded ones (SEC republishes recent files). Raw zips are deleted after
     loading unless keep_raw. Manual: not part of `ingest all` or any schedule."""
     links = zip_links(client.get(PAGE_URL).decode("utf-8", "replace"))
-    done = {n for (n,) in con.execute("SELECT name FROM fsn_files WHERE parser = ?", [PARSER]).fetchall()}
+    done = {n for (n,) in con.execute("""
+        SELECT DISTINCT f.name FROM fsn_files f JOIN fsn_sic_files s ON s.name = f.name AND s.sha256 = f.sha256
+        WHERE f.parser = ? AND s.parser = ?""", [PARSER, SIC_PARSER]).fetchall()}
     recheck = {n for n, _ in [l for l in links if l[0] in done][-RECHECK:]}
     s = IngestStats()
     for name, url in links:
@@ -404,8 +459,9 @@ def ingest(con: duckdb.DuckDBPyConnection, client, raw_dir: Path, limit: int | N
             # A 304 for bytes never committed (a run died after the download; review C2).
             meta = client.download(url, dest, force=True)
         lm = email.utils.parsedate_to_datetime(meta["last_modified"]) if meta.get("last_modified") else None
-        same = con.execute("SELECT 1 FROM fsn_files WHERE name = ? AND sha256 = ? AND parser = ?",
-                           [name, meta["sha256"], PARSER]).fetchall() != []
+        same = con.execute("""SELECT 1 FROM fsn_files f JOIN fsn_sic_files s ON s.name = f.name AND s.sha256 = f.sha256
+                              WHERE f.name = ? AND f.sha256 = ? AND f.parser = ? AND s.parser = ?""",
+                           [name, meta["sha256"], PARSER, SIC_PARSER]).fetchall() != []
         try:
             n = load_zip(con, Path(meta["path"]), name, meta["sha256"], lm)
         except BaseException:

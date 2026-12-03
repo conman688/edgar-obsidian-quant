@@ -668,6 +668,65 @@ UPDATE form144_quarters q SET indexed_at = least(q.indexed_at, coalesce(
     (SELECT CAST(max(i.filed) + INTERVAL 1 DAY AS TIMESTAMP) FROM form144_index i WHERE i.quarter = q.quarter),
     CAST(make_date(CAST(left(q.quarter, 4) AS INTEGER), 3 * CAST(right(q.quarter, 1) AS INTEGER) - 2, 1) AS TIMESTAMP)));
 """),
+    (22, """
+-- M13 item 3, part A: SIC as of the filing date, from the FSN `sub` table (SEC: the Commission's
+-- assignment as of the filing date). One reading per submission per publication of zip bytes, public
+-- from the later of the filing date and those bytes' Last-Modified (UTC date), as going-concern
+-- readings. The backtest reads, per company, its newest submission with a reading public by as_of.
+CREATE TABLE IF NOT EXISTS filing_sic (
+    adsh          VARCHAR   NOT NULL,
+    cik           INTEGER   NOT NULL,
+    sic           INTEGER   NOT NULL,       -- only 1-9999: a blank or 0000 reading is not stored
+    form          VARCHAR   NOT NULL,
+    filed         DATE      NOT NULL,
+    sha256        VARCHAR   NOT NULL,       -- the zip bytes read
+    published_at  TIMESTAMP NOT NULL,       -- SEC's Last-Modified for those bytes (UTC); load time if none
+    fsn_file      VARCHAR   NOT NULL,
+    known_at      DATE      NOT NULL,
+    PRIMARY KEY (adsh, sha256, published_at)
+);
+CREATE INDEX IF NOT EXISTS filing_sic_cik ON filing_sic (cik, filed);
+-- Which zip bytes have their SIC readings loaded, and by which version. Separate from fsn_files, so
+-- adding SIC never re-reads or re-dates going-concern readings.
+CREATE TABLE IF NOT EXISTS fsn_sic_files (
+    name          VARCHAR   NOT NULL,
+    sha256        VARCHAR   NOT NULL,
+    published_at  TIMESTAMP NOT NULL,       -- the publication of those bytes the readings carry
+    parser        INTEGER   NOT NULL,
+    rows          INTEGER   NOT NULL,       -- SIC readings in those bytes
+    loaded_at     TIMESTAMP NOT NULL,
+    PRIMARY KEY (name, sha256, published_at)
+);
+"""),
+    (23, """
+-- M13 item 3, part B: issuer lineage, synced from LINEAGE_SEED (src/db/lineage.py) on connect.
+-- One row per predecessor/successor pair, with the succession and cover evidence; one row per
+-- class pair with the successor's symbol. Applied by the backtest only, from active_from.
+CREATE TABLE IF NOT EXISTS issuer_lineage (
+    predecessor_cik     INTEGER NOT NULL,
+    successor_cik       INTEGER NOT NULL,
+    effective           DATE,
+    succession_accn     VARCHAR,           -- 8-K12B / 8-K12G3 under Rule 12g-3(a)
+    succession_form     VARCHAR,
+    succession_filed    DATE,
+    succession_locator  VARCHAR,
+    succession_quote    VARCHAR,
+    cover_accn          VARCHAR,           -- the successor's cover evidence for the priced class
+    cover_filed         DATE,
+    cover_locator       VARCHAR,
+    cover_quote         VARCHAR,
+    share_ratio         DOUBLE,
+    PRIMARY KEY (predecessor_cik, successor_cik)
+);
+CREATE TABLE IF NOT EXISTS issuer_lineage_classes (
+    predecessor_cik     INTEGER NOT NULL,
+    successor_cik       INTEGER NOT NULL,
+    predecessor_class   VARCHAR,
+    successor_class     VARCHAR,
+    symbol              VARCHAR NOT NULL,
+    PRIMARY KEY (predecessor_cik, successor_cik, symbol)
+);
+"""),
 
 ]
 
@@ -852,4 +911,6 @@ def connect(path: str = str(config.DB_PATH)) -> duckdb.DuckDBPyConnection:
     con.execute(MACROS)
     sync_concept_map(con)
     sync_market_holidays(con)
+    from src.db.lineage import sync_lineage
+    sync_lineage(con)
     return con
