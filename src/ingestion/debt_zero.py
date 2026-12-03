@@ -258,13 +258,21 @@ def prove(page: Page, facts: dict, bs_date: date) -> tuple[bool, str, list[dict]
             role = "aggregate"
         at = [f for f in facts.get(local, []) if f[3] == bs_date] if e.startswith(GAAP) else []
         plain = [f for f in at if not f[2]]
+        # The page's cell and the instance's fact must agree (Codex C2, C5): a fact is used only
+        # for a row the page shows in the bs_date column, and a row is left out only when its
+        # cell there is blank and it has no fact there.
+        if shown is None:
+            problems.append(f"{e}: its cells do not match the page's {len(cols)} columns")
+            used.append({"element": e, "value": None, "decimals": None, "role": role})
+            continue
         if e.startswith(GAAP) and not at:
-            if shown is None:
-                problems.append(f"{e}: its cells do not match the page's {len(cols)} columns")
-            elif shown:
-                problems.append(f"{e} shows a value at {bs_date} that has no fact in the instance")
-            else:
+            if not shown:
                 continue                                # blank in the bs_date column
+            problems.append(f"{e} shows a value at {bs_date} that has no fact in the instance")
+            used.append({"element": e, "value": None, "decimals": None, "role": role})
+            continue
+        if at and not shown:
+            problems.append(f"{e} has a fact at {bs_date} but its cell in that column is blank")
             used.append({"element": e, "value": None, "decimals": None, "role": role})
             continue
         if e.startswith(GAAP) and not plain:

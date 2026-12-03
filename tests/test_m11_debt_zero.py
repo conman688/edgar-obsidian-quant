@@ -40,18 +40,19 @@ SUMMARY = summary(("0000001 - Document - Cover", "Cover", "R1.htm"),
                   ("0000003 - Statement - CONSOLIDATED BALANCE SHEETS (Parenthetical)", "Statements", "R3.htm"))
 
 
-def page(rows, dates=("Jun. 30, 2024", "Dec. 31, 2023"), currency="USD", blank=()):
+def page(rows, dates=("Jun. 30, 2024", "Dec. 31, 2023"), currency="USD", blank=(), ncells=()):
     """A balance-sheet R page: Assets, then the given elements, in order. A row is an element or
     (element, label). Each row shows a number in every column, except a column index listed in
-    `blank` for the elements in it as {element: (index, ...)}."""
-    blank = dict(blank)
+    `blank` for the elements in it as {element: (index, ...)}. `ncells` {element: n} gives a row
+    only n cells."""
+    blank, ncells = dict(blank), dict(ncells)
     head = "".join(f'<th class="th"><div>{d}</div></th>' for d in dates)
     title = f"CONSOLIDATED BALANCE SHEETS - {currency} ($)" if currency else "CONSOLIDATED BALANCE SHEETS"
     trs = ""
     for r in [G + "Assets", *rows]:
         e, label = r if isinstance(r, tuple) else (r, r)
         cells = "".join('<td class="text">&#160;<span></span></td>' if i in blank.get(e, ()) else
-                        '<td class="nump">1<span></span></td>' for i in range(len(dates)))
+                        '<td class="nump">1<span></span></td>' for i in range(ncells.get(e, len(dates))))
         trs += (f'<tr class="re"><td class="pl"><a onclick="top.Show.showAR( this, \'defref_{e}\', window );">'
                 f'{label}</a></td>{cells}</tr>')
     return (f'<table class="report"><tr><th class="tl"><div><strong>{title}<br> $ in Thousands</strong></div></th>'
@@ -77,8 +78,10 @@ def instance(facts, cik=CIK):
             f'xmlns:srt="http://fasb.org/srt/2024">{cs}{units}{fs}</xbrl>').encode()
 
 
-def prove(rows, facts, dates=("Jun. 30, 2024", "Dec. 31, 2023"), cik=CIK, bs_date=BS, currency="USD", blank=()):
-    return dz.prove(dz.read_page(page(rows, dates, currency, blank)), dz.instance_facts(instance(facts, cik), cik), bs_date)
+def prove(rows, facts, dates=("Jun. 30, 2024", "Dec. 31, 2023"), cik=CIK, bs_date=BS, currency="USD", blank=(),
+          ncells=()):
+    return dz.prove(dz.read_page(page(rows, dates, currency, blank, ncells)),
+                    dz.instance_facts(instance(facts, cik), cik), bs_date)
 
 
 # Thousands (decimals -3): 6 rows and the total, budget 7 x $500 = $3,500.
@@ -202,6 +205,38 @@ def test_a_row_shown_at_the_column_with_no_fact_there_keeps_the_quarantine():
     assert not proved and "ShortTermBorrowings" in detail
 
 
+# --- Codex C5: the cell and the fact must agree -----------------------------------------------
+
+def blank_taxes():
+    """Six listed rows ($100M) and TaxesPayableCurrent blank at June 30, but with a June 30 $1M fact;
+    Liabilities $101M. Without the tax fact the $1M gap is far beyond the $4,000 budget."""
+    rows, facts = six(total=101_000_000)
+    rows = rows[:-1] + [G + "TaxesPayableCurrent", rows[-1]]
+    return rows, facts + [("TaxesPayableCurrent", 1_000_000, -3, "bs")], {G + "TaxesPayableCurrent": (0,)}
+
+
+def test_a_fact_for_a_blank_cell_keeps_the_quarantine():
+    rows, facts, blank = blank_taxes()
+    proved, detail, _ = prove(rows, facts, blank=blank)
+    assert not proved and "TaxesPayableCurrent" in detail
+
+
+def test_a_row_whose_cells_do_not_match_the_columns_keeps_the_quarantine_even_with_a_fact():
+    rows, facts = six()
+    proved, detail, _ = prove(rows, facts, ncells={G + "AccountsPayableCurrent": 1})
+    assert not proved and "AccountsPayableCurrent" in detail
+
+
+def test_a_blank_cell_fact_writes_no_proof_and_the_screen_keeps_missing_debt(con):  # noqa: F811
+    debtless(con)
+    rows, facts, blank = blank_taxes()
+    sec = FakeSec(docs(rows, facts, accn="q2", blank=blank))
+    assert dz.fetch_debt_zero(con, sec, [(CIK, "q2", date(2024, 8, 1), BS)]) == {"not_found": 1}
+    assert con.execute("SELECT count(*) FROM debt_zero").fetchall() == [(0,)]
+    r = row(con)
+    assert r["debt"] is None and "missing_debt" in r["issues"]
+
+
 # --- Codex C1: the line's label, not only its element ---------------------------------------
 
 def test_an_accrued_and_other_label_keeps_the_quarantine_on_a_listed_element():
@@ -312,10 +347,10 @@ def test_hubs_has_an_accrued_and_other_line_so_it_stays():
 ACCN = "0000000001-24-000002"
 
 
-def docs(rows, facts, cik=CIK, accn=ACCN):
+def docs(rows, facts, cik=CIK, accn=ACCN, blank=()):
     f = folder(cik, accn)
     return {f + "index.json": index("abc-20240630_htm.xml", "R2.htm"), f + "FilingSummary.xml": SUMMARY,
-            f + "R2.htm": page(rows), f + "abc-20240630_htm.xml": instance(facts, cik)}
+            f + "R2.htm": page(rows, blank=blank), f + "abc-20240630_htm.xml": instance(facts, cik)}
 
 
 def test_a_proof_is_stored_with_its_accession_and_column_and_read_once(con):  # noqa: F811
