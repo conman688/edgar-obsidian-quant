@@ -750,6 +750,37 @@ CREATE TABLE IF NOT EXISTS issuer_lineage_classes (
     PRIMARY KEY (predecessor_cik, successor_cik, symbol)
 );
 """),
+    (24, """
+-- M11 Phase 2 (P2-1): the fetch ledger of the quarantine families, one row per filing and family
+-- (m11_cover now; m11_balance_sheet in P2-2), and 2b's cover facts per class. A filing is complete
+-- for a family when its row is ok or not_found at the family's current parser; error is retried.
+CREATE TABLE IF NOT EXISTS quarantine_checks (
+    cik         INTEGER NOT NULL,
+    accn        VARCHAR NOT NULL,
+    family      VARCHAR NOT NULL,
+    filed       DATE    NOT NULL,          -- the filing's date: a read is visible from it on
+    parser      INTEGER NOT NULL,
+    status      VARCHAR NOT NULL,          -- ok | not_found | error
+    error       VARCHAR,
+    checked_at  TIMESTAMP NOT NULL,
+    PRIMARY KEY (cik, accn, family)
+);
+-- One row per dei fact in a context of the filer: fact 'shares' (EntityCommonStockSharesOutstanding
+-- with a StatementClassOfStockAxis member, its only dimension) or 'symbol' (TradingSymbol; member
+-- NULL when its context has no class member). Duplicate contexts stay as rows, so a disagreement
+-- is visible to the screen.
+CREATE TABLE IF NOT EXISTS cover_shares (
+    cik         INTEGER NOT NULL,
+    accn        VARCHAR NOT NULL,
+    filed       DATE    NOT NULL,
+    fact        VARCHAR NOT NULL,
+    member      VARCHAR,
+    shares      DOUBLE,
+    symbol      VARCHAR,
+    dei_date    DATE,
+    decimals    VARCHAR
+);
+"""),
 
 ]
 

@@ -86,6 +86,12 @@ _DATED_INPUTS = {
     "security": ("(SELECT r.cik, r.accn, r.filed, r.status, c.symbol, c.kind FROM security_reads r "
                  "LEFT JOIN security_covers c USING (cik, accn))", "filed",
                  "cik, accn, filed, status, symbol, kind"),
+    # M11 2b cover reads with their class facts, dated by the filing: a read (or a re-read under a
+    # new parser) moves every snapshot from that filing date on.
+    "cover_shares": ("(SELECT q.cik, q.accn, q.filed, q.parser, q.status, s.fact, s.member, s.shares, s.symbol, "
+                     "s.dei_date FROM quarantine_checks q LEFT JOIN cover_shares s USING (cik, accn) "
+                     "WHERE q.family = 'm11_cover')", "filed",
+                     "cik, accn, filed, parser, status, fact, member, shares, symbol, dei_date"),
     # Form 4 coverage inputs (shortlist fix 5): what was indexed, what was read, and when each quarter
     # was read (dated by quarter start: a read changes coverage from that quarter on).
     # Each indexed accession with its read status, dated by the index's own filed date: a status
