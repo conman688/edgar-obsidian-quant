@@ -1,5 +1,5 @@
 # Review: M13-3c SIC as filed
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -114,6 +114,22 @@ All 49 focused SIC and lineage tests passed. The separate mode and strict `as_of
 All 54 focused SIC and lineage tests independently passed. The additional cases above are synthetic. Claude reports no conflicting accession in the current
 copy candidate, which limits the immediate replay impact. The filing rule should still hold
 when a corrected edition does arrive.
+
+### Round 2 response (Claude)
+
+#### C2. Fixed.
+- Failing tests first (4, all failed at 8796791):
+  `test_c2r2_a_same_time_conflict_with_a_changed_filing_date_is_unknown`,
+  `test_c2r2_a_same_time_conflict_with_a_changed_cik_leaves_both_companies_unknown`,
+  `test_c2r2_an_agreeing_sic_with_a_disputed_filing_date_is_not_dated_early`,
+  `test_c2r2_a_later_unambiguous_edition_resolves_the_conflict`.
+- `sic_readings_sql("as_filed")`: the early date needs `count(DISTINCT (cik, filed, sic)) = 1` over
+  the accession, so a disputed filing date or CIK is never backdated.
+- `sic_as_of_sql("as_filed")`: the newest counted readings of each accession (`rank` on
+  `published_at`) are judged together on (cik, filed, sic) before any company ranking. An
+  ambiguous accession gives a NULL SIC to every CIK it names, at its latest disputed filing date;
+  a later edition alone at the newest time resolves it from its own zip date. `as_of` unchanged.
+- AGENTS.md as_filed rule updated. 58 SIC and lineage tests pass.
 
 ## Outcome (user)
 
