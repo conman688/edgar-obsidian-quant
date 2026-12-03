@@ -103,6 +103,23 @@ at this head. Merge still depends on the resolved #80 dating code, its integrati
 and passing required CI on the exact integration. Recheck that integration before the production
 copy or replay. No live database or production snapshot was read.
 
+### Integration recheck (Codex)
+
+- Reviewed `f960600e7b8c96795e626a2352bb14314f15de82`, the clean merge of resolved driver head
+  `80eb2f156fa5af7d2d83ce41e693ea1b048418f6` and main
+  `720562e93957aaacc53ddf4a6a1e5f0d727571c0`. The note, driver, CLI and replay tests match the
+  previously reviewed head. The SIC implementation and tests match merged #80.
+- All 68 replay, SIC and lineage tests passed independently. A separate real CLI run on a
+  13-month synthetic fixture ran all six modes and five variants, kept the priced pre-window
+  month unmeasurable in strict mode, produced the expected common-window pick, and left the
+  input file byte-identical.
+- Both required pytest jobs passed at the exact integrated head ([pull request][integration-pr-ci],
+  [push][integration-push-ci]). The integration review is resolved. The final review-only head
+  still needs both required jobs green and must contain current main before merge.
+
+[integration-pr-ci]: https://github.com/conman688/edgar-obsidian-quant/actions/runs/47193120149/job/144563749994
+[integration-push-ci]: https://github.com/conman688/edgar-obsidian-quant/actions/runs/47193112122/job/144563720400
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
