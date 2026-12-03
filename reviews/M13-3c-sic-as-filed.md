@@ -1,5 +1,5 @@
 # Review: M13-3c SIC as filed
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -106,7 +106,14 @@ All 49 focused SIC and lineage tests passed. The separate mode and strict `as_of
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+### Round 1 recheck at `879679183917d76f519d91a6c2bee96bffa3854f`
+
+- **C1 agree.** Both agreeing readings and ZIP-dated fallbacks wait until at least the day after filing, including a ZIP dated on the filing day. Strict as_of keeps its original date predicate.
+- **C2 disagree.** The repair rejects the original hash-order case when filing metadata agrees. The new `GROUP BY adsh, cik, filed` at src/db/queries.py:1180-1183 splits an accession conflict when the editions also disagree on filing date or CIK. In an in-memory loader fixture, two editions of the same accession and publication timestamp with SIC 7372 and 6321 and adjacent filing dates resolved as 6321 at ZIP publication. Changing the CIK instead gave both companies a known SIC. In a third fixture the SIC agrees but the dates conflict, and `count(DISTINCT sic)` at line 1166 backdates the shared value from the disputed earlier date. Validate the SIC evidence with its issuer and filing date together before granting early dating. Resolve same-time ambiguity at the accession level, including changed metadata, before ranking across a company's filings. Keep strict as_of unchanged. Regression cases: same-time conflict with one changed date or CIK, agreeing SIC with an unresolved date discrepancy, and a later unambiguous edition.
+
+All 54 focused SIC and lineage tests independently passed. The additional cases above are synthetic. Claude reports no conflicting accession in the current
+copy candidate, which limits the immediate replay impact. The filing rule should still hold
+when a corrected edition does arrive.
 
 ## Outcome (user)
 
