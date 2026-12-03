@@ -1,5 +1,5 @@
 # Review: M11-P2-3 2d reviewed company-specific capex (LPG)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -94,7 +94,26 @@ FCF is $263,492,418 from all four reviewed filing/period pairs across the two po
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1. Red: 3 failed, 19 passed (m11-phase2/p23_round1_red.out); green with the lineage file:
+44 passed (p23_round1_green.out). Two test expectations of mine were wrong on the first red and
+fixed before the code (the 11-05 filing is visible on 11-10; 25-000049 is visible on 2026-05-26).
+
+- C1 fixed. Root cause: the union sat in `valuation_sql`, above the lineage view. Now one source,
+  `src/db/pit.py` `FACTS` = xbrl_facts UNION ALL BY NAME extension_facts (namespace excluded), is
+  the default of `_resolve_sql`, `concepts_sql`, `valuation_sql` and `share_trend_sql`, and
+  `lineage_facts_sql` projects it (its dedupe reads it too). `metrics_sql` passes FACTS when lineage
+  is off. Test `test_an_active_lineage_edge_carries_the_reviewed_capex_to_the_successor` (both
+  policies): real LPG seed and CFO legs as predecessor, covered successor, 1:1 edge effective
+  2026-11-15 filed 2026-11-20. On 11-10 LPG has 134,787,904 and the successor none; on 11-27 LPG is
+  dropped and the successor has capex 134,787,904, CFO 398,280,322, FCF 263,492,418, tag
+  PaymentsForVesselsUnderConstruction, the original accessions (prior leg per policy).
+  `test_the_reviewed_rows_reach_only_their_issuer` still holds without an edge.
+- C2 fixed by the same source: `cmd_facts` resolves through `concept_sql`. Test
+  `test_the_facts_command_shows_the_reviewed_capex_with_its_filings`: "no facts" on 2025-11-05; on
+  2026-05-26 only the 2025-09-30 YTD from 25-000049; on 2026-11-27 the FY (26-000025, filed
+  2026-05-27), current YTD (filed 2026-11-05) and one prior-YTD line, 26-000052 as_last_known and
+  25-000049 (filed 2025-11-06) as_first_reported.
+- Metrics SQL pin moved again (7631414c..., 6755d9cf...). Branch now contains main b440943.
 
 ## Re-check (Codex)
 
