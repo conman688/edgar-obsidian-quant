@@ -1149,12 +1149,29 @@ def going_concern_sql() -> str:
     """
 
 
-def sic_as_of_sql() -> str:
+def sic_readings_sql(mode: str = "as_of") -> str:
+    """filing_sic with known_from, the day each reading counts from (M13 item 3).
+
+    as_of: its known_at (the later of the filing date and the zip bytes' Last-Modified).
+    as_filed (item 3c): the first reading of a submission from the day after its filing date, when
+    EDGAR had disseminated the filing and its header SIC (SUB.sic is that header value), and no
+    later than its known_at; any later reading of the same submission (a republished zip) from its
+    own known_at, so a changed value is never backdated."""
+    if mode == "as_of":
+        return "SELECT *, known_at AS known_from FROM filing_sic"
+    if mode != "as_filed":
+        raise ValueError(f"no SIC dating mode {mode!r}")
+    return """SELECT *, CASE WHEN row_number() OVER (PARTITION BY adsh ORDER BY published_at, sha256) = 1
+                         THEN least(filed + 1, known_at) ELSE known_at END AS known_from
+              FROM filing_sic"""
+
+
+def sic_as_of_sql(mode: str = "as_of") -> str:
     """Per company, the SIC as of $as_of (M13 item 3): the newest submission (filed, then adsh) with
-    a reading public by as_of, in its newest such reading. No reading: no row (unknown), never
-    today's companies.sic. Binds $as_of."""
-    return """
-    WITH r AS (SELECT * FROM filing_sic WHERE known_at <= $as_of
+    a reading counted by as_of (sic_readings_sql's known_from for the mode), in its newest such
+    reading. No reading: no row (unknown), never today's companies.sic. Binds $as_of."""
+    return f"""
+    WITH r AS (SELECT * FROM ({sic_readings_sql(mode)}) WHERE known_from <= $as_of
                QUALIFY row_number() OVER (PARTITION BY adsh ORDER BY published_at DESC, sha256 DESC) = 1)
     SELECT cik, sic, adsh AS sic_adsh, filed AS sic_filed FROM r
     QUALIFY row_number() OVER (PARTITION BY cik ORDER BY filed DESC, adsh DESC) = 1

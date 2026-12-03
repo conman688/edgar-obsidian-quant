@@ -62,7 +62,7 @@ INVESTMENT_COMPANY_TAGS = ("InvestmentCompanyTotalReturn", "NetAssetValuePerShar
 # The SIC ranges reference.py marks financial and shell by.
 FINANCIAL_SIC = (6000, 6799)
 SHELL_SIC = 6770
-SicMode = Literal["today", "as_of"]
+SicMode = Literal["today", "as_of", "as_filed"]
 
 
 def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known", sic: SicMode = "today",
@@ -71,12 +71,13 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known",
 
     sic="today" reads companies.sic (the live screen: today's assignment is point-in-time today).
     sic="as_of" (backtest, M13 item 3) reads the FSN assignment as of $as_of; unknown is excluded.
+    sic="as_filed" (backtest, item 3c) is the same, with each reading dated by its filing (sic_readings_sql).
     lineage=True (backtest, M13 item 3) reads facts through issuer lineage edges in force on $as_of
     and drops their predecessors (src/db/lineage.py)."""
     facts = lineage_facts_sql(policy) if lineage else "xbrl_facts"
     drop = (f"\n      AND v.cik NOT IN (SELECT predecessor_cik FROM ({active_edges_sql()}))" if lineage else "")
-    if sic == "as_of":
-        sic_join = f"\n    LEFT JOIN ({sic_as_of_sql()}) sa ON sa.cik = v.cik"
+    if sic != "today":
+        sic_join = f"\n    LEFT JOIN ({sic_as_of_sql(sic)}) sa ON sa.cik = v.cik"
         keep = (f"sa.sic IS NOT NULL AND NOT sa.sic BETWEEN {FINANCIAL_SIC[0]} AND {FINANCIAL_SIC[1]} "
                 f"AND sa.sic <> {SHELL_SIC}")
         no_sic = "FALSE"                    # unknown is already excluded; fix 6 never applies
