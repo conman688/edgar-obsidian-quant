@@ -1,5 +1,5 @@
 # Review: M11-P2-2 2c debt confirmed zero
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -224,6 +224,16 @@ still needs its integration recheck and passing required CI before merge.
   1074 passed on 063361f). 2c's `debt` CTE changes metrics_sql on purpose, so every cached
   snapshot recomputes once. The pin now holds the new hashes (as_last_known 9cba8cdc...,
   as_first_reported 76b50d6a...) and its comment names M11 2c. No code change.
+
+## Re-check round 4 (Codex): CI pin and main integration
+
+- **Agree.** Reviewed `4d1581c7bd16d7a706bf99c4e55b79513fb0d2d0`. The merge tree matches an
+  independent merge of pin commit `db65cd0` and main `b440943`. Debt, screen and cache code match
+  the prior sign-off. Both metrics SQL pin and cache reuse tests passed independently. The debt
+  CTE changes the generated SQL deliberately, so the affected cached snapshots recompute once.
+- The push pytest check passed on `4d1581c`. The pull-request job reached the 30-minute limit on
+  its rerun. The code review is resolved. Merge still requires both checks green on the exact
+  final head, which must contain current main.
 
 ## Outcome (user)
 
