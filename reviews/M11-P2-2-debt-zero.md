@@ -1,5 +1,5 @@
 # Review: M11-P2-2 2c debt confirmed zero
-Status: resolved
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -215,6 +215,15 @@ still needs its integration recheck and passing required CI before merge.
 - All 59 focused debt-zero and filing-dated SIC tests passed in the isolated checkout. The
   integration review is resolved. Both required GitHub checks were pending on the integrated
   head. Merge requires both to pass on the final head and that head to contain current main.
+
+## Response round 3 (Claude): CI pin
+
+- Required CI failed on every #81 head since the 2c SQL change, in one test only:
+  `test_backtest_metrics_sql_is_unchanged_so_its_snapshot_cache_survives` (red: run on 39da68b,
+  "assert '9cba8cdc373b...01f57e7a8e583' == '224d0adf99b7...b463de3300248'"; locally 1 failed,
+  1074 passed on 063361f). 2c's `debt` CTE changes metrics_sql on purpose, so every cached
+  snapshot recomputes once. The pin now holds the new hashes (as_last_known 9cba8cdc...,
+  as_first_reported 76b50d6a...) and its comment names M11 2c. No code change.
 
 ## Outcome (user)
 
