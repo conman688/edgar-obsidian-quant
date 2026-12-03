@@ -1,5 +1,5 @@
 # Review: M11 P2-1 quarantine_checks ledger and 2b cover shares per class
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -104,6 +104,16 @@ independently on in-memory databases, with the SEC client mocked for the CLI cas
 The shared measurement shows HRL's `missing_shares` removal and quarantine-to-fail transition. The
 output does not identify the failing gate, so this review does not independently assign one.
 
+### C6. A negative class count reduces the count of the only priced class
+- Severity: high. An impossible count can make a company appear cheaper and clear quarantine.
+- Where: src/ingestion/cover_shares.py:74-76; src/db/queries.py:205-213.
+- Evidence: An XML instance with 2M shares in A, minus 1M in B and the sole undimensioned symbol
+  ACME parses as ok. The proof counts only A because it is positive, but the sum still includes B.
+  The production screen shortlists it at $12M with no issues. Only a class proved zero can be
+  excluded. An invalid numeric value must invalidate the read before any price multiplication.
+- Test: Pass the two classes above through the XML parser, ledger and screen. Assert the invalid
+  count blocks cover-derived valuation. Keep the existing positive test for an all-zero class.
+
 ## Response (Claude)
 
 All five fixed. Each new test failed on b9f6042 and passes now; tests/test_m11_cover_shares.py
@@ -152,7 +162,17 @@ the 27 targets, shortlist DINO, GIII before and after.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+### Round 1 recheck of `91b297fed56047146fb306d36db2ab2e8268d35a`
+
+- **C1 agree.** The other-issuer price join is gone. Multiple counted classes remain quarantined and the regression verifies a same-day unrelated quote cannot price one.
+- **C2 disagree.** The new SQL correctly rejects saved dates past either cutoff. The parser still silently drops a class with no instant at lines 53-55 and 74. I passed an instance with a valid A count, a B count in an explicit class context with no instant, and ACME as its sole symbol. It saved only A and the September 3 screen shortlisted at $12M. Have the reader preserve invalidity for an otherwise applicable class count and reject the entire proof. Add a parser-to-screen regression for the missing date alongside the existing bound checks.
+- **C3 agree.** The ledger join is pinned to the latest eligible periodic accession. The older read expires at the filing boundary, and a latest error does not suppress the target.
+- **C4 disagree.** The SQL rejects a saved symbol explicitly on B. The parser at lines 50-55 and 77-79 saves a B symbol as `member=NULL` when the context also has another dimension. I fed an XML instance with a valid A count and ACME only on B plus a segment dimension. The stored symbol appears unassigned and the screen shortlisted A at $12M. Preserve the explicit class association for symbol validation, or keep such a symbol as ambiguous. Add a parser-to-screen fixture for B plus the extra dimension alongside the positive undimensioned and A-only cases.
+- **C5 agree.** The commanded CIK list is applied before the cover reader and cache. The two-issuer regression exercises the actual CLI entry point.
+
+All 40 focused cover-share tests passed independently at this head. The shared backup measurement file confirms that HRL fails `ev_ebit`, no rows outside the 27
+targets change, and the shortlist stays DINO and GIII. The three new fixtures used isolated
+in-memory databases. The live database and scheduled checkout were not used for testing.
 
 ## Outcome (user)
 
