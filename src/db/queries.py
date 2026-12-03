@@ -97,6 +97,8 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -
     parts = {k: latest_instant_sql(policy, one(c)) for k, c in _INSTANTS.items()}
     parts |= {k: ttm_flow_sql(policy, one(k)) for k in _FLOWS}
     ctes = ",\n".join(f"{k} AS ({v})" for k, v in parts.items())
+    # M11 2d (P2-3): the reviewed company-specific totals join the facts the concepts resolve from.
+    facts = f"(SELECT * FROM {facts} UNION ALL BY NAME SELECT * EXCLUDE (namespace) FROM extension_facts)"
     return f"""
     WITH pit AS MATERIALIZED ({concepts_sql(policy, tuple(_INSTANTS.values()) + _FLOWS, facts)}),
     {ctes},
