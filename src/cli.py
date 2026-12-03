@@ -664,8 +664,9 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--reports", default="reports")
     b.add_argument("--no-leak-check", action="store_true", help="skip the look-ahead control run")
     b.add_argument("--factors", help="factor snapshot folder (default: the newest under data/factors)")
-    b.add_argument("--sic", choices=("today", "as_of"), default="today",
-                   help="financial exclusion by today's SIC, or by the FSN SIC known each month (M13 item 3)")
+    b.add_argument("--sic", choices=("today", "as_of", "as_filed"), default="today",
+                   help="financial exclusion by today's SIC, or by the FSN SIC known each month: as_of dates "
+                        "each reading by its zip, as_filed by its filing (M13 item 3)")
     b.add_argument("--lineage", action="store_true",
                    help="read predecessors' facts through reviewed issuer lineage edges (M13 item 3)")
     b.set_defaults(func=cmd_backtest)
