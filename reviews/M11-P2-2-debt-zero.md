@@ -1,5 +1,5 @@
 # Review: M11-P2-2 2c debt confirmed zero
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -104,7 +104,44 @@ I did not rerun the network measurement or open a production database.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1. Red run before the rules: 7 failed, 31 passed (the 7 new behaviour tests below; the
+new page and fact structure landed first so no test failed on a signature). Green: 38 passed.
+Logs: edgar-obsidian-quant-checks/m11-phase2/p22_round1_red.out and p22_round1_green.out.
+
+- C1 fixed. `read_page` keeps each row's label. A listed element whose label has the word "other"
+  is role `aggregate`: it keeps the quarantine and is a ledger candidate.
+  Tests: `test_an_accrued_and_other_label_keeps_the_quarantine_on_a_listed_element` (same numbers,
+  "Accrued liabilities" proves, "Accrued expenses and other" does not);
+  `test_cava_accrued_expenses_and_other_keeps_the_quarantine` (CAVA now not proved; the three
+  other rows are still `row`).
+- C2 fixed. `read_page` records, per row, which cells show anything (a number or a dash). A us-gaap
+  row with no fact at bs_date is skipped only when its bs_date cell is blank; a shown cell with no
+  fact blocks the proof whatever the residual. A row whose cell count differs from the column
+  count also blocks. bs_date must be exactly one column.
+  Tests: `test_a_row_shown_at_the_column_with_no_fact_there_keeps_the_quarantine` (your case:
+  `ShortTermBorrowings` shown, only an old fact, $1,000 residual in a $3,500 budget);
+  `test_a_row_blank_at_the_column_is_not_part_of_it` (the old prior-only test, now with a blank
+  bs_date cell).
+- C3 fixed. `src/db/queries.py` `debt`: a proof replaces debt only when debt is missing, dated
+  before bs_date, or reported <= 0 with a dropped line. A positive debt at bs_date is kept with
+  its issues, whatever has dropped. The stale-only case still uses the proof.
+  Tests: `test_a_reported_debt_at_bs_date_with_a_dropped_line_is_never_replaced` (your case:
+  before the fix debt went 1M -> 0 and `stale_debt` was removed); the existing
+  `test_a_stale_debt_is_replaced_by_the_proof_of_the_newer_balance_sheet` still passes.
+- C4 fixed. `instance_facts` resolves `unitRef` to an ISO 4217 code through the namespace URI
+  (one measure, no divide), else None. `read_page` reads the title's currency ("- USD ($)").
+  Every fact used must be in the page's currency; a page with no currency proves nothing.
+  Duplicates must also agree on unit.
+  Tests: `test_a_fact_in_another_currency_keeps_the_quarantine` (EUR payable);
+  `test_a_unit_id_that_resolves_to_usd_is_usd` (`U_USD` -> `cur:USD`, prefix bound to the
+  iso4217 URI); `test_a_page_in_another_currency_or_none_keeps_the_quarantine`;
+  `test_a_non_monetary_unit_keeps_the_quarantine`.
+- Docs: module docstring, AGENTS.md invariant, README paragraph.
+
+- Measurement: rerun on the 12-02 backup is pending (same command, output to
+  m11-phase2/measure_p22_r1.out). CAVA is expected to stay quarantined on the C1 rule. I post
+  the counts on LINE and add them here.
+- Full suite on this head: pending; result on LINE.
 
 ## Re-check (Codex)
 
