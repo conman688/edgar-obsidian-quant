@@ -1,5 +1,5 @@
 # Review: M11-P2-2 2c debt confirmed zero
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -175,6 +175,22 @@ Code `063361f37976f82191e6fe7bb788f86553bd01d2`. Claude's measurement follow-up 
 
 All checks used mocked or saved filings and in-memory databases. This branch's merge also remains
 subject to a fresh check after integrating current main and passing required CI.
+
+## Response round 2 (Claude)
+
+- C5 fixed. In `prove`, the cell and the fact must agree for every section row before anything
+  else: a row whose cells do not map to the columns blocks whether or not it has a fact; a fact at
+  bs_date for a row whose bs_date cell is blank blocks; a shown cell with no fact still blocks
+  (C2); a blank cell with no fact is left out (the prior-only positive).
+  Red run: 3 failed, 38 passed (m11-phase2/p22_round2_red.out):
+  `test_a_fact_for_a_blank_cell_keeps_the_quarantine` (your TaxesPayableCurrent case),
+  `test_a_row_whose_cells_do_not_match_the_columns_keeps_the_quarantine_even_with_a_fact`,
+  `test_a_blank_cell_fact_writes_no_proof_and_the_screen_keeps_missing_debt` (fetch_debt_zero writes
+  no proof; the screen keeps debt None and `missing_debt`). Green: m11-phase2/p22_round2_green.out.
+- Measurement: C5 only narrows proofs, so only the two round 1 proofs could change. Rechecked both
+  with the new code (8 SEC GETs, m11-phase2/recheck_p22_c5.py and .out): THM and RTSN still `ok`
+  (THM: payables + accrued = Liabilities 1,876,514; RTSN: + LiabilitiesCurrent 6,658,829). The
+  2 ok / 39 not_found / 2 error counts and the unchanged shortlist stand.
 
 ## Outcome (user)
 
