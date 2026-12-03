@@ -459,6 +459,24 @@ def cmd_m13(args) -> None:
     print(f"wrote {report}")
 
 
+def cmd_m13_replay(args) -> None:
+    """M13 item 3 replay (reports/m13-3-replay-note-2026-12-03.md) on a read-only copy, never the
+    live file: <out>/replay.json, with the copy's sha256, the commit and the invocation."""
+    import json
+
+    from src import m13, m13_replay
+    db, digest = _m13_copy(args)
+    con = m13.open_read_only(str(db))
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    t0 = time.perf_counter()
+    res = m13_replay.replay(con, args.start, args.end, Path(args.cache or out / "cache"), args.strict_start)
+    meta = {"run_date": date.today().isoformat(), "db": str(db), "db_sha256": digest, "commit": _commit(),
+            "argv": sys.argv[1:], "seconds": round(time.perf_counter() - t0)}
+    (out / "replay.json").write_text(json.dumps({"meta": meta, "result": res}, indent=1, default=str))
+    print(f"wrote {out / 'replay.json'} in {meta['seconds']:,}s")
+
+
 def cmd_m13_forward(args) -> None:
     """Step 6 for one month-end, by hand, from a read-only copy of that date: reports/forward/<date>.json,
     written once."""
@@ -680,6 +698,18 @@ def build_parser() -> argparse.ArgumentParser:
     mm.add_argument("--cache", help="snapshot cache folder (default: m13-cache beside the copy)")
     mm.add_argument("--reports", default="reports")
     mm.set_defaults(func=cmd_m13)
+
+    from src import m13_replay
+    mr = sub.add_parser("m13-replay", help="M13 item 3: the SIC and lineage replay on a read-only copy (replay note)")
+    mr.add_argument("--db", required=True, help="the read-only copy, named in the output by its sha256")
+    mr.add_argument("--live", required=True, help="the live database file, refused by path and by inode")
+    mr.add_argument("--out", required=True, help="output folder for replay.json")
+    mr.add_argument("--start", type=date.fromisoformat, default=m13_replay.START)
+    mr.add_argument("--end", type=date.fromisoformat, default=m13_replay.END)
+    mr.add_argument("--strict-start", type=date.fromisoformat, default=m13_replay.STRICT_START,
+                    help="first month-end of the common window (the strict as_of SIC modes are scored from it)")
+    mr.add_argument("--cache", help="snapshot cache folder (default: <out>/cache)")
+    mr.set_defaults(func=cmd_m13_replay)
 
     mf = sub.add_parser("m13-forward", help="M13 step 6: write reports/forward/<date>.json once, from a read-only copy")
     mf.add_argument("--db", required=True)
