@@ -156,3 +156,36 @@ def test_c2_adding_conflicting_evidence_moves_the_fingerprint_back_to_the_filing
     at = backtest._input_hashes(con, "as_first_reported", sic="as_filed")
     assert at(date(2024, 8, 2)) != before
     assert sic(con, date(2024, 8, 2), "as_filed", CIK) is None
+
+
+# --- review round 2 (Codex) ---------------------------------------------------------------
+
+def test_c2r2_a_same_time_conflict_with_a_changed_filing_date_is_unknown(con, tmp_path):
+    load(con, tmp_path, "2024q4_notes", [sub("old", PORCH, "3571", "2024-12-02")], "2025-01-05")
+    edition(con, tmp_path, "2025q1_notes", [sub("j", PORCH, "7372", "2025-01-27")], "2026-04-07T13:31:41", "a")
+    edition(con, tmp_path, "2025q1_notes", [sub("j", PORCH, "6321", "2025-01-28")], "2026-04-07T13:31:41", "b")
+    assert sic(con, date(2025, 1, 29), "as_filed") == 3571                # not dated early
+    assert sic(con, date(2026, 4, 7), "as_filed") is None
+
+
+def test_c2r2_a_same_time_conflict_with_a_changed_cik_leaves_both_companies_unknown(con, tmp_path):
+    edition(con, tmp_path, "2025q1_notes", [sub("j", PORCH, "7372", "2025-01-27")], "2026-04-07T13:31:41", "a")
+    edition(con, tmp_path, "2025q1_notes", [sub("j", 1050446, "6321", "2025-01-27")], "2026-04-07T13:31:41", "b")
+    assert sic(con, date(2026, 4, 7), "as_filed") is None
+    assert sic(con, date(2026, 4, 7), "as_filed", 1050446) is None
+
+
+def test_c2r2_an_agreeing_sic_with_a_disputed_filing_date_is_not_dated_early(con, tmp_path):
+    edition(con, tmp_path, "2025q1_notes", [sub("j", PORCH, "7372", "2025-01-27")], "2026-04-07T13:31:41", "a")
+    edition(con, tmp_path, "2025q1_notes", [sub("j", PORCH, "7372", "2025-01-28")], "2026-05-01T13:31:41", "b")
+    assert sic(con, date(2025, 1, 29), "as_filed") is None
+    assert sic(con, date(2026, 4, 7), "as_filed") == 7372                 # from its own zip
+    assert sic(con, date(2026, 5, 1), "as_filed") == 7372
+
+
+def test_c2r2_a_later_unambiguous_edition_resolves_the_conflict(con, tmp_path):
+    edition(con, tmp_path, "2025q1_notes", [sub("j", PORCH, "7372", "2025-01-27")], "2026-04-07T13:31:41", "a")
+    edition(con, tmp_path, "2025q1_notes", [sub("j", PORCH, "6321", "2025-01-28")], "2026-04-07T13:31:41", "b")
+    edition(con, tmp_path, "2025q1_notes", [sub("j", PORCH, "7372", "2025-01-27")], "2026-06-01T13:31:41", "c")
+    assert sic(con, date(2026, 5, 15), "as_filed") is None
+    assert sic(con, date(2026, 6, 1), "as_filed") == 7372
