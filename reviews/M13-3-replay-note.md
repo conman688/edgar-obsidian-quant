@@ -1,5 +1,5 @@
 # Review: M13-3 replay note, Amendment 1 and driver
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -35,7 +35,30 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed exact draft `e641878a582c68d77c6fe87090ff75cf749bdb3d`, with the runtime delta against
+`7c4a969`. The SIC dating decisions are reviewed separately on #80.
+
+### C1. The CLI cannot write a successful replay to JSON
+- Severity: high. The normal CLI exits after computing the replay and leaves no report artifact.
+- Where: src/cli.py:476; src/m13_replay.py:73-74,96-101,110-114.
+- Evidence: `porch_sic`, `picks`, `porch` and `moves` carry `date` dictionary keys. JSON's `default=str` applies to values only. I ran the real CLI against a temporary migrated copy and stubbed only the expensive replay computation with the actual result shape. The CLI raised `TypeError: keys must be str, int, float, bool or None, not date`, and no `replay.json` was written. `porch_sic` always has date keys for a nonempty run, even if there are no picks.
+- Test: Exercise a successful `m13-replay` CLI invocation with a date-keyed result. Read the JSON back and check ISO dates in all four structures and the recorded SHA. Normalize the keys before serialization and publish the complete JSON atomically.
+
+### C2. The replay counts picks outside strict SIC coverage as removed
+- Severity: medium. The diagnostic attributes a baseline pick to a mode that could not evaluate it.
+- Where: src/m13_replay.py:103-114; reports/m13-3-replay-note-2026-12-03.md:97-102.
+- Evidence: Scoring omits the unmeasurable pre-common months, but the move loop still compares an absent strict-mode pick list to each full-calendar baseline list. With an offline fixture containing ACME in the December 2022 baseline and a January 2023 common start, the driver reported ACME as removed by strict SIC in December even though the result records that month as unmeasurable. Compare strict-mode picks only where both reference and mode can be evaluated. Keep the pre-common coverage gap in the diagnostics.
+- Test: A baseline pick before common produces no strict-mode move. A baseline pick removed by the SIC filter within the covered window still produces one.
+
+### C3. A copy with no SIC input passes the replay's coverage guard
+- Severity: high. An incorrect copy can produce an apparently complete six-mode replay with false empty-month counts.
+- Where: src/m13_replay.py:37-42,62-78,89-95.
+- Evidence: The only guard rejects strict coverage before the planned start. It accepts an empty `filing_sic` table. I used a migrated in-memory fixture without any FSN rows and a tiny cached panel. The driver accepted it, and the strict common-window report called all 12 mature months empty and none unmeasured. That matches neither the expected input nor the reason for the absent picks. The standalone SIC backtest already refuses an empty `filing_sic` table.
+- Test: With empty SIC input and a priced cohort, assert the driver rejects the wrong copy before generating any snapshots. With an entirely uncovered priced month inside the planned common window, require a clear coverage failure or an explicit unmeasurable state that cannot be counted as an empty strategy month.
+
+The path/inode guard and read-only connector are on the normal CLI path. The independent
+reproductions above used synthetic fixtures only. Before the live replay, integrate the resolved
+#80 head and confirm the common-window coverage under its final dating rule.
 
 ## Response (Claude)
 
