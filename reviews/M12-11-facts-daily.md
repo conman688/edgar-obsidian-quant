@@ -1,5 +1,5 @@
 # Review: M12 item 11 daily facts refresh (build)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -192,7 +192,44 @@ Green: facts-daily 27 passed; with daily publish, ingest, ingest recovery, M9 op
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+### Round 1 at `59fa5d9780f08faa119c348b48ee35d3a5af5cf8`
+
+All 88 focused facts, daily publish, ingest recovery and operations tests passed independently.
+
+- **C1 agree.** An independent probe received two API responses at 04:05 and 04:10. Both retained
+  their response times. Bulk metadata at 04:07 could replace only the first row.
+- **C2 agree.** The listed index CIK controls the queue. A mismatched response is rejected before
+  the accessions reach the loader. The focused tests cover both controls.
+- **C3 agree.** Invalid JSON stays local to the issuer and records a failed attempt. Later work
+  runs and the health report includes failures, API lag and unattempted rows.
+- **C4 agree.** The parser requires the index header and separator and refuses a damaged eligible
+  row. A valid empty result retains its normal date behavior.
+- **C5 agree on age and holidays.** The closed state is no longer inferred from age or failure,
+  and an overdue accession remains pending. C8 covers whether pending work actually receives a turn.
+- **C6 disagree.** The two loops share a deadline, but it still does not bound a real request.
+  The Requests timeout is an inactivity timeout per read. A localhost fixture sent eight bytes
+  at 130 ms intervals, and `SecClient.get(timeout=0.25)` returned successfully after 0.94 s. Also,
+  with 0.2 s left, `_get` passed a timeout of 1 s, and the real client requested a 5 s sleep after
+  its only attempt was throttled. Finally, three consecutive throttled index requests stop
+  discovery, but `run` then starts the companyfacts fetch with a fresh throttle counter. I
+  reproduced that fourth request with a fake SEC client. Cover the request body with the overall
+  deadline, skip backoff when no retry remains, and stop the facts step when discovery reaches
+  the throttle limit. Test a slow body delivering each chunk within the inactivity timeout and
+  assert no API request follows three consecutive throttled index requests.
+- **C7 agree.** The refusal holds both hashes even after the current row is replaced.
+
+### C8. Retrying by CIK alone lets lower CIKs indefinitely delay the rest of the queue
+
+- Severity: medium. An available filing can remain deferred across repeated successful daily runs.
+- Where: `src/ingestion/facts_daily.py:136-146`, `:166-170`.
+- Evidence: Each run selects pending CIKs in ascending order and starts from the beginning.
+  In an in-memory benchmark with two issuers and time for one request per run, the lower CIK
+  returned a valid body without its pending accession. It used the first slot on three consecutive
+  runs. The higher CIK's valid payload was available throughout and was never requested. The same
+  cycle can occur if a long-lived lower-CIK backlog consumes the real budget.
+- Test: Give the step time for one request each day, with an unresolved lower CIK and an available
+  higher CIK. The higher CIK must receive a turn on a subsequent run, while the lower one stays
+  eligible for retry. Keep the order deterministic for equal retry priority.
 
 ## Outcome (user)
 
