@@ -7,7 +7,11 @@ on:
 jobs:
   pytest:
     runs-on: ubuntu-latest
-    timeout-minutes: 30          # the suite ran 14:11 on main f22e890 (864 tests); 15 cut runs at 90-91%
+    # The suite ran 14:11 on main f22e890 (864 tests). On 2026-12-03 runs were cancelled at 30m15s:
+    # main b440943 (push) and #81 c74c9bf (both jobs), and #83 f15d8b9 (main 1a9788a merged in),
+    # whose pull_request job reached [100%] 3 s before the cut and whose push job [99%]. The same
+    # code took 17m16s and 25m46s in two jobs of one push, so runner speed varies ~1.5x.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
