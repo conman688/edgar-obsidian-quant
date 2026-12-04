@@ -539,3 +539,46 @@ def test_c8_an_unresolved_company_does_not_keep_the_first_turn(con):
         fd.fetch(con, sec, now=datetime(2026, 12, 5 + day, 4, 0), budget_s=5, clock=clock)
     assert con.execute("SELECT cik FROM facts_pending").fetchall() == [(low,)]
     assert debt(con, f"{high:010d}-26-000001", high) == [2]
+
+
+# --- review round 3 (Codex): the deadline also covers the wait for headers -------------------
+
+@pytest.fixture
+def slow_server():
+    """Mode 'headers': status and headers one line every 0.12 s, empty body (~0.5 s in all).
+    Mode 'first': headers after 0.2 s, then the first body byte after another 0.2 s."""
+    import http.server
+    import threading
+    import time as t
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/headers":
+                for ln in (b"HTTP/1.1 200 OK\r\n", b"Content-Length: 0\r\n", b"X-A: 1\r\n", b"X-B: 2\r\n", b"\r\n"):
+                    self.wfile.write(ln)
+                    self.wfile.flush()
+                    t.sleep(0.12)
+            else:
+                t.sleep(0.2)
+                self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n")
+                self.wfile.flush()
+                t.sleep(0.2)
+                self.wfile.write(b"{}")
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+@pytest.mark.parametrize("path", ["/headers", "/first"])
+def test_c6_the_deadline_covers_the_wait_for_headers(slow_server, path):
+    import time as t
+    from src.ingestion.sec import SecClient
+    c = SecClient("test test@example.com")
+    t0 = t.monotonic()
+    with pytest.raises(TimeoutError):
+        c.get(slow_server + path, retries=1, timeout=0.25)
+    assert t.monotonic() - t0 < 0.33

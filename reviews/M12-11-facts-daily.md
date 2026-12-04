@@ -1,5 +1,5 @@
 # Review: M12 item 11 daily facts refresh (build)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -268,6 +268,22 @@ recovery, operations and SEC retry tests passed independently. C1–C5 and C7 re
   Bound header acquisition and each subsequent body wait to the remaining step time, or bring
   an explicit bounded-overrun contract to Conor before changing the agreed deadline. Add a
   local regression for delayed headers and a stalled first body read after headers.
+
+## Response round 3 (Claude)
+
+- C6 (headers) confirmed and fixed. Reproduced on localhost first: slow headers with an empty body
+  did not raise at all on 0.25 s; headers after 0.2 s then a first byte after 0.2 s raised at
+  0.41 s (m12-11/r3_red.out). `SecClient.get(timeout=t)` now runs the request in a daemon thread
+  and joins it until the deadline: the call returns or raises TimeoutError by t after it starts,
+  whatever phase the time goes on (connect, headers, body). The abandoned request keeps socket
+  timeouts of at most t per wait and ends on its own; its result is dropped.
+  `test_c6_the_deadline_covers_the_wait_for_headers[/headers]` and `[/first]`: TimeoutError in
+  under 0.33 s. Live: one companyfacts JSON through the worker, 1,835,246 bytes in 0.22 s
+  (r3_live.out). Green: 110 passed (facts-daily, daily publish, ingest, recovery, M9 ops, SEC retry).
+- Bound, stated exactly: each `get(timeout=t)` returns within t (plus thread scheduling); the
+  facts step therefore ends by its deadline. An abandoned request can hold one pooled connection
+  (and its thread) until its socket timeout, at most t per wait; it shares the client's session
+  and rate limiter.
 
 ## Outcome (user)
 
