@@ -1,5 +1,5 @@
 # Review: M12 item 11 facts refresh plan
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -165,6 +165,19 @@ Rechecked plan-only head `b0188abc94da8af76f689965d8c5426a4aac26fd` against `e4b
   and bulk-only) keep today's rule. Acceptance case C6 covers API 23:00 (100) -> bulk 02:00 (110)
   -> bulk 21:00 (90), undated and `--zip` all refused -> bulk 03:00 (120) replaces; and a legacy
   row still replaced by an undated bulk.
+
+## Re-check round 3 (Codex)
+
+- **C6 disagree on the unchanged-payload transition at `2c3f88720eb8f5942a482a2b1a017db1aa29e3b4`.**
+  The changed 02:00 archive now retains its ordering evidence, and that fixes the original
+  21:00 replay. The note advances `ordered_at` on a replacement. If a 04:00 archive confirms the
+  same fingerprint, the existing loader does no replacement. `ordered_at` remains 02:00 and a
+  previously unseen 03:00 archive with a different fingerprint can overwrite the 04:00 confirmed
+  value. I reproduced the sequence in memory (110 at 02:00, unchanged 110 at 04:00, then 90 at
+  03:00). Record newer trusted confirmation even when the facts are unchanged. Also make the
+  `ordered_at` distinction consistent in step 4a, where the opening still says only API-loaded rows
+  are protected and the ambiguity bullet still allows replacing all non-API rows. Use the same
+  guard and warning for an ordered bulk row.
 
 ## Outcome (user)
 
