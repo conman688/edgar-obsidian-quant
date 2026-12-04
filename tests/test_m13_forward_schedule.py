@@ -227,3 +227,25 @@ def test_the_live_preflight_is_read_only_and_capped(live, tmp_path, monkeypatch)
     want = real(":memory:", config={"memory_limit": config.DB_MEMORY_LIMIT}).execute(
         "SELECT current_setting('memory_limit')").fetchone()[0]
     assert seen and all(s == (want, config.DB_THREADS, "read_only") for s in seen)
+
+
+def test_no_other_process_can_write_live_while_it_is_copied(live, tmp_path, monkeypatch):
+    """Codex follow-up: the run lock binds only scheduled commands. The read-only connection is held
+    across the readiness check, the .wal check and the copy, so DuckDB's file lock keeps any other
+    writer out until the copy is taken: the copy is the state that was checked."""
+    import shutil
+    import subprocess
+    import sys
+    ready(live)
+    real, writes = shutil.copyfile, []
+
+    def copy_after_a_write_attempt(src, dst):
+        writes.append(subprocess.run(
+            [sys.executable, "-c", "import duckdb, sys; c = duckdb.connect(sys.argv[1]); "
+             "c.execute(\"UPDATE run_log SET status = 'failed' WHERE job = 'daily'\"); c.close()", str(live)],
+            capture_output=True, text=True))
+        return real(src, dst)
+    monkeypatch.setattr(shutil, "copyfile", copy_after_a_write_attempt)
+    cli.main(["run", "forward"])
+    assert writes and writes[0].returncode != 0 and "lock" in writes[0].stderr.lower()
+    assert json.loads(record(tmp_path).read_text())["db_sha256"] == sha(live) == sha(copy_of(tmp_path))

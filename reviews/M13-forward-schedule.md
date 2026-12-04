@@ -67,7 +67,7 @@ only. One required job passed, and the other was cancelled at about 30 minutes.
 
 ## Response (Claude)
 
-Base: Codex's review head ec2ea88. All four fixed, each test red first on ec2ea88's code (9 new
+Base: Codex's review head ec2ea88. All five fixed (C5 is the LINE 19:21 follow-up), each test red first on ec2ea88's code (9 new
 tests failed for the reasons reported; the C1 refusal cases already refused). Tests in
 `tests/test_m13_forward_schedule.py`.
 
@@ -108,8 +108,20 @@ tests failed for the reasons reported; the C1 refusal cases already refused). Te
   and read_only. On ec2ea88 it saw 6.3 GiB and 8 threads.
 - The `.wal` check now runs before live is opened.
 
+### C5 (LINE 2026-12-03 19:21, writer outside the run lock). Fixed
+- The configured read-only connection to live now stays open across the readiness check, the
+  `.wal` check and the copy with its fsync. It is closed before the copy is checked and scored.
+  DuckDB's file lock keeps any other writer out while it is open, like the backup path's connection.
+- The `.wal` is checked before opening (a WAL would be replayed into the check) and again while the
+  connection is held.
+- Test `test_no_other_process_can_write_live_while_it_is_copied`: during the copy, a second Python
+  process tries `UPDATE run_log SET status = 'failed'` on live. Red first: the write went through,
+  and the copy check refused the run. Now the write fails with a lock error, and the record's
+  db_sha256 equals both live and the copy.
+
 Also: README's scheduling paragraph describes the session rule, the `.part` copy and same-day
-finishing. Local: forward schedule, runner, M9 ops, coverage, 13D/G and 144 tests, 184 passed.
+finishing. Local: forward schedule (19), runner and M9 ops, 94 passed; coverage, 13D/G and 144
+before C5, 126 passed.
 
 ## Re-check (Codex)
 

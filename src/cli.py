@@ -592,7 +592,8 @@ def _forward_copy(today: date) -> Path:
     """Today's read-only copy of the live file, taken under the run lock so no run is mid-write.
     It is copied to a .part file, checked, and only then renamed into place: a copy at the final
     path is always complete, so a record that failed after it can be finished from it the same day
-    (Codex C2). The live file is opened read-only with the project's caps (C4)."""
+    (Codex C2). The live file is opened read-only with the project's caps (C4) and held open until
+    the copy is taken."""
     import os
     import duckdb
     copy = config.DATA_DIR / "m13-forward" / f"edgar-{today}.duckdb"
@@ -603,17 +604,23 @@ def _forward_copy(today: date) -> Path:
             if copy.exists():
                 return copy
             part.unlink(missing_ok=True)                          # a copy cut short earlier
-            if Path(str(config.DB_PATH) + ".wal").exists():
-                sys.exit(f"not recorded: {config.DB_PATH}.wal exists; the file alone is not the database")
-            with duckdb.connect(str(config.DB_PATH), read_only=True, config=caps) as con:   # never writes live
-                problem = _forward_not_ready(con, today)
-            if problem:
-                sys.exit(f"not recorded: {problem}")
-            copy.parent.mkdir(parents=True, exist_ok=True)
+            wal = Path(str(config.DB_PATH) + ".wal")
+            if wal.exists():
+                sys.exit(f"not recorded: {wal} exists; the file alone is not the database")
             try:
-                shutil.copyfile(config.DB_PATH, part)
-                with open(part, "rb+") as f:
-                    os.fsync(f.fileno())
+                # Held across the check and the copy: the run lock binds only scheduled commands, and
+                # DuckDB's file lock keeps every other writer out while this read-only connection is
+                # open (Codex follow-up), so the copy is the state that was checked.
+                with duckdb.connect(str(config.DB_PATH), read_only=True, config=caps) as con:   # never writes live
+                    problem = _forward_not_ready(con, today)
+                    if problem:
+                        sys.exit(f"not recorded: {problem}")
+                    if wal.exists():                      # written before the connection took its lock
+                        sys.exit(f"not recorded: {wal} exists; the file alone is not the database")
+                    copy.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(config.DB_PATH, part)
+                    with open(part, "rb+") as f:
+                        os.fsync(f.fileno())
                 with duckdb.connect(str(part), read_only=True, config=caps) as con:
                     problem = _forward_not_ready(con, today)
                 if problem:
