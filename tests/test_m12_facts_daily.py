@@ -417,12 +417,125 @@ def test_c6_the_real_client_passes_the_shorter_timeout():
     from src.ingestion.sec import SecClient
     c, seen = SecClient("test test@example.com"), []
 
+    class Raw:
+        def __init__(self):
+            self.left = [b"{}"]
+
+        def read1(self, n, decode_content=None):
+            return self.left.pop() if self.left else b""
+
     class R:
         status_code, content = 200, b"{}"
 
+        def __init__(self):
+            self.raw = Raw()
+
         def raise_for_status(self):
             pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
     c._session.get = lambda url, headers=None, stream=False, timeout=None: seen.append(timeout) or R()
     c.get("https://www.sec.gov/x", retries=1, timeout=7.5)
     c.get("https://www.sec.gov/x", retries=1, timeout=900)
     assert seen == [7.5, 60]
+
+
+# --- review round 2 (Codex) ----------------------------------------------------------------
+
+@pytest.fixture
+def drip():
+    """A localhost server sending an 8-byte body one byte every 130 ms (each read within any
+    inactivity timeout above 0.13 s, the whole body ~1 s)."""
+    import http.server
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            import time as t
+            self.send_response(200)
+            self.send_header("Content-Length", "8")
+            self.end_headers()
+            for b in b"{}      ":
+                self.wfile.write(bytes([b]))
+                self.wfile.flush()
+                t.sleep(0.13)
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}/x"
+    srv.shutdown()
+
+
+def test_c6_the_deadline_covers_the_whole_body(drip):
+    import time as t
+    from src.ingestion.sec import SecClient
+    c = SecClient("test test@example.com")
+    t0 = t.monotonic()
+    with pytest.raises(TimeoutError):
+        c.get(drip, retries=1, timeout=0.25)
+    assert t.monotonic() - t0 < 0.6
+    assert c.get(drip, retries=1, timeout=5) == b"{}      "
+
+
+def test_c6_no_backoff_after_the_last_attempt(monkeypatch):
+    from src.ingestion import sec as s
+    c, slept = s.SecClient("test test@example.com"), []
+
+    class R:
+        status_code = 429
+
+        def close(self):
+            pass
+    c._session.get = lambda *a, **k: R()
+    monkeypatch.setattr(s.time, "sleep", lambda x: slept.append(x))
+    with pytest.raises(Throttled):
+        c.get("https://www.sec.gov/x", retries=1, timeout=0.2)
+    assert [x for x in slept if x >= 1] == []
+
+
+def test_c6_a_short_time_left_is_not_rounded_up(con):
+    seen = []
+
+    class Timed(Sec):
+        def get(self, url, retries=5, timeout=None):
+            seen.append(timeout)
+            return super().get(url, retries)
+    clock = Clock()
+    clock.t = 599.8
+    con.execute("INSERT INTO facts_pending VALUES (?, ?, '10-Q', DATE '2026-12-04', DATE '2026-12-04', 0, NULL)", [CIK, ACCN])
+    fd.fetch(con, Timed({api(CIK): json.dumps(debt_doc(q10(1))).encode()}), now=datetime(2026, 12, 5, 4, 0),
+             deadline=600.0, clock=clock)
+    assert seen and seen[-1] <= 0.2 + 1e-9
+
+
+def test_c6_throttled_discovery_stops_the_facts_phase(con):
+    def refused():
+        raise Throttled("SEC throttled after 1 attempts")
+    con.execute("INSERT INTO facts_index_days VALUES (DATE '2026-11-27', 'closed', TIMESTAMP '2026-11-28 04:00', 0, NULL)")
+    con.execute("INSERT INTO facts_pending VALUES (?, ?, '10-Q', DATE '2026-11-27', DATE '2026-11-27', 0, NULL)", [CIK, ACCN])
+    days = fd._business_days(date(2026, 11, 30), date(2026, 12, 4))
+    sec = Sec({**{index_of(d): refused for d in days}, api(CIK): json.dumps(debt_doc(q10(1))).encode()})
+    r = fd.run(con, sec, date(2026, 12, 4), now=datetime(2026, 12, 5, 4, 0))
+    assert r["discover"]["stopped"] == "throttled" and api(CIK) not in sec.calls
+    assert r["fetch"]["stopped"] == "throttled" and r["fetch"]["pending"] == 1
+
+
+def test_c8_an_unresolved_company_does_not_keep_the_first_turn(con):
+    low, high = 1000, 2000
+    for c in (low, high):
+        con.execute("INSERT INTO facts_pending VALUES (?, ?, '10-Q', DATE '2026-12-04', DATE '2026-12-04', 0, NULL)",
+                    [c, f"{c:010d}-26-000001"])
+    docs = {api(low): json.dumps(debt_doc(q10(1, accn="other"), cik=low)).encode(),
+            api(high): json.dumps(debt_doc(q10(2, accn=f"{high:010d}-26-000001"), cik=high)).encode()}
+    for day in range(3):
+        clock = Clock()
+        sec = Sec(docs, clock=clock, latency=10.0)
+        fd.fetch(con, sec, now=datetime(2026, 12, 5 + day, 4, 0), budget_s=5, clock=clock)
+    assert con.execute("SELECT cik FROM facts_pending").fetchall() == [(low,)]
+    assert debt(con, f"{high:010d}-26-000001", high) == [2]

@@ -1,5 +1,5 @@
 # Review: M12 item 11 daily facts refresh (build)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -230,6 +230,26 @@ All 88 focused facts, daily publish, ingest recovery and operations tests passed
 - Test: Give the step time for one request each day, with an unresolved lower CIK and an available
   higher CIK. The higher CIK must receive a turn on a subsequent run, while the lower one stays
   eligible for retry. Keep the order deterministic for equal retry priority.
+
+## Response round 2 (Claude)
+
+Red: 5 new tests failed, 3 passed (m12-11/r2_red.out). Green: facts-daily 33 passed; with daily
+publish, ingest, recovery, M9 ops and the SEC download-retry tests: 108 passed (r2_green.out).
+
+- C6 fixed, all four parts.
+  - Whole body: `SecClient.get(url, timeout=t)` streams and reads with `raw.read1` (whatever has
+    arrived, at most 64 KiB), checking a total deadline of t after each piece; TimeoutError once
+    passed. `test_c6_the_deadline_covers_the_whole_body`: your drip (8 bytes, 130 ms apart) on a
+    real localhost server now fails under 0.6 s on 0.25 s, and returns the body on 5 s. Live check,
+    one companyfacts JSON, plain vs streamed: same 1,835,246 bytes and sha256 (r2_live_stream.out).
+  - No backoff after the last attempt (`_send`): `test_c6_no_backoff_after_the_last_attempt`.
+  - No floor: `_get` passes exactly the time left. `test_c6_a_short_time_left_is_not_rounded_up`.
+  - `run` skips the facts phase when discovery stopped on 3 throttled answers.
+    `test_c6_throttled_discovery_stops_the_facts_phase`: no API request, pending kept.
+- C8 fixed. Companies go least-tried first (min attempts), then CIK, deterministic for equal
+  priority. `test_c8_an_unresolved_company_does_not_keep_the_first_turn`: one request per run,
+  unresolved lower CIK, available higher CIK: the higher one loads on the second run, the lower
+  stays pending.
 
 ## Outcome (user)
 

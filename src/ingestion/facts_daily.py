@@ -125,7 +125,7 @@ def _get(sec, url: str, left: float | None) -> bytes:
     """One attempt; the request may not outlast the deadline (Codex C6)."""
     if left is None:
         return sec.get(url, retries=1)
-    return sec.get(url, retries=1, timeout=max(1.0, left))
+    return sec.get(url, retries=1, timeout=left)
 
 
 def fetch(con: duckdb.DuckDBPyConnection, sec, now: datetime | None = None, budget_s: float = BUDGET_S,
@@ -139,7 +139,9 @@ def fetch(con: duckdb.DuckDBPyConnection, sec, now: datetime | None = None, budg
     stamp = wall or ((lambda: now) if now else datetime.utcnow)
     got, throttled = Counter(), 0
     con.execute("DELETE FROM facts_pending p USING loaded_filings l WHERE l.cik = p.cik AND l.accn = p.accn")
-    ciks = [c for (c,) in con.execute("SELECT DISTINCT cik FROM facts_pending ORDER BY cik").fetchall()]
+    # Least-tried company first, then CIK (Codex C8): an unresolved company cannot keep the first
+    # turn on every run while another one's payload waits.
+    ciks = [c for (c,) in con.execute("SELECT cik FROM facts_pending GROUP BY cik ORDER BY min(attempts), cik").fetchall()]
     for cik in ciks:
         left = deadline - clock()
         if left <= 0:
@@ -200,5 +202,8 @@ def run(con: duckdb.DuckDBPyConnection, sec, today: date, now: datetime | None =
     """Discovery then fetch, under one deadline (Codex C6)."""
     deadline = clock() + budget_s
     d = discover(con, sec, today, now or wall(), deadline, clock)
-    f = fetch(con, sec, now=None, clock=clock, wall=(lambda: now) if now else wall, deadline=deadline)
+    if d.get("stopped") == "throttled":                          # SEC is refusing: no API phase (C6)
+        f = Counter(stopped="throttled", pending=con.execute("SELECT count(*) FROM facts_pending").fetchall()[0][0])
+    else:
+        f = fetch(con, sec, now=None, clock=clock, wall=(lambda: now) if now else wall, deadline=deadline)
     return {"discover": dict(d), "fetch": dict(f)}
