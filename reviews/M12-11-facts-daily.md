@@ -48,6 +48,13 @@ Status: awaiting-review
   API path loaded 13,617 rows, the 12-02 backup's bulk has 13,617; identical on every column but
   `frame`; no accession missing from the API.
 
+### Full suite (before review)
+- First full run on 729422f: 10 failed, 1094 passed. Causes: the daily step-list tests pin the old
+  list (updated: facts-daily sits before sync-vault); the no-vault daily, meant to stay "Form 4
+  alone", kept facts-daily (fixed in `cmd_run`: dropped like prices and sync-vault); the crash-resume
+  test's `_insert_batch` stub did not pass api=/bulk= through (stub updated). Daily publish, ingest,
+  M9 ops and facts-daily: 72 passed. Full rerun on the fix head: m12-11/full2.out.
+
 ### Known gaps
 - Not run against live yet; it starts with the first daily after deploy (empty ledger: today only).
 - A JSON that cannot be parsed is an error for that company and stays pending (not separately
