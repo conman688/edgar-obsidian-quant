@@ -1,5 +1,5 @@
 # Review: M12 item 11 facts refresh plan
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -93,7 +93,35 @@ All four fixed in the plan (docs only); acceptance cases for each are in the not
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Rechecked plan-only head `b0188abc94da8af76f689965d8c5426a4aac26fd` against `e4b917b`.
+
+- **C1 agree.** The day itself remains open and is read on a later run. Missing or invalid indexes
+  are retried and the date determines the source quarter and year.
+- **C2 agree on the pending-only writes and dated cases.** A daily response cannot replace an
+  existing accession, and the acceptance cases cover both ordered bulk outcomes. The rule for
+  establishing that order still needs C5.
+- **C3 agree.** The plan bounds the step, preserves the remaining queue, and exercises vault
+  publication under load and outage with recorded counts.
+- **C4 agree.** The proposed discovery and measurement use the loader's ten forms. The amended
+  foreign and transition fixtures catch the original gap.
+
+### C5. The replacement rule leaves unversioned filings and archives without a safe path
+
+- Severity: high. Existing rows can stop receiving legitimate weekly corrections, or an undated
+  archive can regain the ability to replace fresher daily facts if treated as current by default.
+- Where: `reports/m12-11-facts-refresh-plan-2026-12-03.md:32-39`, `:54-57`;
+  `src/db/schema.py:249`, `src/cli.py:53-63`, `src/ingestion/sec.py:68-74`.
+- Evidence: Current `loaded_filings` has no per-accession source date. The existing local `--zip`
+  path supplies a hash and no source date, and HTTP `Last-Modified` can be absent. It dates the HTTP
+  representation, so document what establishes that it is safe to order the per-company payload
+  against the bulk archive. In an in-memory SQL check, both `known > NULL` and `NULL > known` returned
+  NULL, and an equal timestamp with different bytes cannot order two payloads. The plan needs a
+  migration rule for existing rows and a defined policy for new ambiguous comparisons.
+  [RFC 9110, Last-Modified](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.8.2)
+- Test: Start from an existing database whose accessions have only the fingerprint, and show that
+  a genuine later weekly correction still works. Exercise missing or invalid timestamps, a local
+  archive with and without trustworthy dated metadata, and different payloads with equal dates.
+  Preserve newer daily rows when freshness cannot be established and report the unresolved case.
 
 ## Outcome (user)
 
