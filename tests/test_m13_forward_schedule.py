@@ -249,3 +249,59 @@ def test_no_other_process_can_write_live_while_it_is_copied(live, tmp_path, monk
     cli.main(["run", "forward"])
     assert writes and writes[0].returncode != 0 and "lock" in writes[0].stderr.lower()
     assert json.loads(record(tmp_path).read_text())["db_sha256"] == sha(live) == sha(copy_of(tmp_path))
+
+
+# --- Codex C6: the record is published whole or not at all ---------------------------------
+
+def test_an_interrupted_record_write_leaves_no_record_and_the_retry_uses_the_copy(live, tmp_path, monkeypatch):
+    """The JSON writer fails after 12 bytes (`{\\n  "as_of":`). Nothing appears at the record's
+    path and no staging file is left; the same-day retry records from the retained copy."""
+    import builtins
+    ready(live)
+    real_open = builtins.open
+
+    class Cut:
+        def __init__(self, f):
+            self.f = f
+
+        def write(self, s):
+            self.f.write(s[:12])
+            self.f.flush()
+            raise OSError("disk went away")
+
+        def __getattr__(self, k):
+            return getattr(self.f, k)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return self.f.__exit__(*a)
+
+    def cut_open(path, mode="r", *a, **k):
+        f = real_open(path, mode, *a, **k)
+        return Cut(f) if "w" in mode or "x" in mode else f             # every file m13 writes
+    monkeypatch.setattr(m13, "open", cut_open, raising=False)
+    with pytest.raises(OSError, match="disk went away"):
+        cli.main(["run", "forward"])
+    assert not record(tmp_path).exists()
+    assert not list((tmp_path / "rep" / "forward").iterdir())          # no staging file left
+    kept = sha(copy_of(tmp_path))
+    monkeypatch.delattr(m13, "open")
+    cli.main(["run", "forward"])
+    rec = json.loads(record(tmp_path).read_text())
+    assert rec["db_sha256"] == kept == sha(live)
+    assert [p.name for p in (tmp_path / "rep" / "forward").iterdir()] == ["2026-12-31.json"]
+
+
+def test_publishing_never_replaces_a_record_another_writer_completed(tmp_path):
+    """write_forward stages the record and links it into place: a record that appears first is
+    kept byte for byte, and the staging file is removed."""
+    rec = {"as_of": "2026-12-31", "x": 1}
+    d = tmp_path / "forward"
+    d.mkdir()
+    (d / "2026-12-31.json").write_text('{"other": true}')
+    with pytest.raises(FileExistsError):
+        m13.write_forward(rec, tmp_path)
+    assert (d / "2026-12-31.json").read_text() == '{"other": true}'
+    assert [p.name for p in d.iterdir()] == ["2026-12-31.json"]

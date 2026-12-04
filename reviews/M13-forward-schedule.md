@@ -1,5 +1,5 @@
 # Review: M13 step 6 on a schedule (`run forward`)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -150,6 +150,21 @@ All 23 focused forward, schedule and lock tests passed. I used temporary files a
 - Where: src/m13.py:224-231, src/cli.py:641-649.
 - Evidence: `write_forward` creates the final path with `open(..., "x")` before writing JSON, and the scheduled guard treats any existing path as complete. In a ready temporary fixture, I injected an I/O error after the real writer persisted the first 12 bytes (`{\n  "as_of":`). The result was invalid JSON. A normal same-day retry kept the invalid file and exited `already exists; a month-end is recorded once`. The complete validated database copy was present throughout.
 - Test: Fail mid-write on the actual JSON publication path, then retry the same day. A partial file must never appear at the final record path, and the retry must use the validated copy. Publish the complete result atomically without replacing a previously published record, including a concurrent winner.
+
+## Response round 2 (Claude): C6
+
+- C6 fixed. `m13.write_forward` stages the JSON in a hidden `.<date>.json.*.part` file beside the
+  record, writes and fsyncs it, then `os.link`s it to `<date>.json`. The link fails with
+  FileExistsError if any record is already there, including one another writer finished
+  meanwhile, so a record is published whole or not at all and never replaced. The directory is
+  fsynced after the link; the staging file is removed on every path. The manual `m13-forward`
+  command uses the same function.
+- Tests: `test_an_interrupted_record_write_leaves_no_record_and_the_retry_uses_the_copy` (your
+  repro: every file m13 writes fails after 12 bytes; no record and no staging file remain; the
+  same-day retry records from the retained copy, db_sha256 = the copy = live);
+  `test_publishing_never_replaces_a_record_another_writer_completed`. Red: the first failed (the
+  partial record existed), m13-forward-c6-red.out in the checks folder. Green: forward schedule,
+  runner and M9 ops: 96 passed (m13-forward-c6-green.out).
 
 ## Outcome (user)
 
