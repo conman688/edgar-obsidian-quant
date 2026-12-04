@@ -89,6 +89,21 @@ _FLOWS = ("ebit", "cfo", "capex", "capsw", "capex_generic", "acquisitions_paid")
 _CAPEX_INCL_SOFTWARE = "PaymentsToAcquireProductiveAssets"
 
 
+def latest_periodic_sql(ciks: str) -> str:
+    """Phase 1's `per` (src/issue_checks.py): per company in `ciks` (a query giving cik), the latest
+    10-K or 10-Q accession known by $as_of, under pit.py's guards, with its form and filing date. A
+    filing-bound M11 read (cover shares, debt zero) applies only to this accession (Codex C2/C3)."""
+    return f"""
+        SELECT cik, accn, form, filed FROM (
+            SELECT f.cik, f.accn, min(f.form) AS form, min(f.filed) AS filed
+            FROM xbrl_facts f
+            SEMI JOIN ({ciks}) q ON q.cik = f.cik
+            WHERE f.filed <= $as_of AND f.period_end <= $as_of AND f.period_end <= f.filed + INTERVAL 7 DAY
+            GROUP BY f.cik, f.accn)
+        WHERE regexp_matches(form, '{PERIODIC_FORMS}')
+        QUALIFY row_number() OVER (PARTITION BY cik ORDER BY filed DESC, accn DESC) = 1"""
+
+
 def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS) -> str:
     """SQL behind valuation(); binds only $as_of, so other screens can embed it."""
     def one(concept: str) -> str:
@@ -160,16 +175,7 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS) -> str:
     -- as_of (Codex C3): an older read, or an error on the latest filing, proves nothing about it.
     -- A not_found read of the latest filing means no class counts. See src/ingestion/cover_shares.py.
     cper AS (
-        -- Phase 1's `per`: the latest periodic accession known by as_of, under pit.py's guards, for
-        -- the issuers that have a cover read at all.
-        SELECT cik, accn FROM (
-            SELECT f.cik, f.accn, min(f.form) AS form, min(f.filed) AS filed
-            FROM xbrl_facts f
-            SEMI JOIN (SELECT DISTINCT cik FROM quarantine_checks WHERE family = 'm11_cover') q ON q.cik = f.cik
-            WHERE f.filed <= $as_of AND f.period_end <= $as_of AND f.period_end <= f.filed + INTERVAL 7 DAY
-            GROUP BY f.cik, f.accn)
-        WHERE regexp_matches(form, '{PERIODIC_FORMS}')
-        QUALIFY row_number() OVER (PARTITION BY cik ORDER BY filed DESC, accn DESC) = 1
+        SELECT cik, accn FROM ({latest_periodic_sql("SELECT DISTINCT cik FROM quarantine_checks WHERE family = 'm11_cover'")})
     ),
     cread AS (
         SELECT q.cik, q.accn, q.filed FROM quarantine_checks q JOIN cper USING (cik, accn)
@@ -304,7 +310,7 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS) -> str:
                          + CASE WHEN has_s AND NOT (has_c AND c_incl_s) THEN s_val ELSE 0 END END AS by_split
         FROM debt_lines
     ),
-    debt AS (
+    debt_facts AS (
         SELECT cik, d_end AS debt_period_end,
                -- The larger source is a lower bound on what is owed. Under unproved scope only the
                -- reported lines themselves are: a separate short-term line may be inside the total or
@@ -339,6 +345,34 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS) -> str:
                                           CASE WHEN has_n THEN n_accn END, CASE WHEN has_s THEN s_accn END],
                                          lambda a: a IS NOT NULL)) AS debt_accns
         FROM debt_sums
+    ),
+    -- M11 2c (P2-2): debt confirmed zero by the filing's own balance sheet. A proof is bound to its
+    -- filing and column (Codex C2): only for the latest 10-K or 10-Q filed by as_of, and only for the
+    -- column dated the screen's bs_date. A newer eligible filing ends it, even for the same period.
+    -- It never replaces a debt reported at bs_date; it replaces a missing or stale one.
+    dzp AS (
+        SELECT z.cik, z.accn, z.bs_date FROM debt_zero z
+        JOIN quarantine_checks q ON q.cik = z.cik AND q.accn = z.accn AND q.family = 'm11_balance_sheet'
+             AND q.status = 'ok'
+        JOIN ({latest_periodic_sql('SELECT cik FROM debt_zero')}) p ON p.cik = z.cik AND p.accn = z.accn
+        JOIN bs ON bs.cik = z.cik AND bs.bs_date = z.bs_date
+        WHERE z.filed <= $as_of
+    ),
+    debt AS (
+        SELECT coalesce(cik, z_cik) AS cik,
+               CASE WHEN zp THEN 0 ELSE debt END AS debt,
+               CASE WHEN zp THEN z_bs_date ELSE debt_period_end END AS debt_period_end,
+               CASE WHEN zp THEN FALSE ELSE debt_scope_unproved END AS debt_scope_unproved,
+               CASE WHEN zp THEN FALSE ELSE debt_sources_disagree END AS debt_sources_disagree,
+               CASE WHEN zp THEN 0 ELSE dropped_recent END AS dropped_recent,
+               CASE WHEN zp THEN 'debt_zero:balance_sheet_no_debt' ELSE debt_tag END AS debt_tag,
+               CASE WHEN zp THEN [z_accn] ELSE debt_accns END AS debt_accns
+        FROM (SELECT f.*, z.cik AS z_cik, z.accn AS z_accn, z.bs_date AS z_bs_date,
+                     -- A positive debt reported at bs_date contradicts the proof (Codex C3): it
+                     -- is kept, with its dropped-line issue, even when another line is stale.
+                     z.cik IS NOT NULL AND (f.debt IS NULL OR f.debt_period_end < z.bs_date
+                         OR coalesce(f.dropped_recent > 0 AND f.debt <= 0, FALSE)) AS zp
+              FROM debt_facts f FULL JOIN dzp z ON z.cik = f.cik)
     ),
     base AS (
         SELECT px.cik, px.price_date, px.close_raw,

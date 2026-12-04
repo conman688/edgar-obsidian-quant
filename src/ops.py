@@ -44,7 +44,10 @@ PART_NAME = re.compile(r"^\.edgar-\d{4}-\d{2}-\d{2}\.duckdb\.part$")
 TABLES = ("xbrl_facts", "loaded_filings", "companies", "tickers", "prices", "splits", "dividends",
           "price_status", "form4_transactions", "form4_filings", "form4_index", "filing_sections", "person")
 SCHEDULE = {"weekly": {"Weekday": 6, "Hour": 7, "Minute": 0},                  # Saturday 07:00
-            "daily": [{"Weekday": d, "Hour": 21, "Minute": 0} for d in range(1, 6)]}   # Mon-Fri 21:00
+            "daily": [{"Weekday": d, "Hour": 21, "Minute": 0} for d in range(1, 6)],   # Mon-Fri 21:00
+            # M13 step 6: after the daily; does nothing except on a forward month-end. Every day,
+            # since a calendar month-end can fall on a weekend (Codex C1).
+            "forward": {"Hour": 22, "Minute": 30}}                                     # daily 22:30
 
 
 def _gb(n: float) -> str:
@@ -202,6 +205,13 @@ def _warnings(con, today: date, counts: dict, before: dict, steps: list[dict], t
         if bad:
             w.append(f"{len(bad):,} M11 cover-share instances could not be read (retried next run): "
                      + ", ".join(bad[:5]) + (", ..." if len(bad) > 5 else ""))
+        # M11 2c: balance-sheet filings this run tried and could not read.
+        bad = [a for (a,) in con.execute(
+            "SELECT accn FROM quarantine_checks WHERE family = 'm11_balance_sheet' AND status = 'error' "
+            "AND checked_at >= ? ORDER BY accn", [started]).fetchall()]
+        if bad:
+            w.append(f"{len(bad):,} M11 balance-sheet filings could not be read (retried next run): "
+                     + ", ".join(bad[:5]) + (", ..." if len(bad) > 5 else ""))
     failed_px = con.execute("SELECT count(*) FROM price_status WHERE status = 'error'").fetchall()[0][0]
     if failed_px:
         w.append(f"{failed_px:,} companies failed their price refresh")
@@ -275,11 +285,12 @@ def render_health(r: dict) -> str:
 
 
 def write_schedule(out_dir: Path, repo: Path, uv: str) -> list[Path]:
-    """launchd agents for `run weekly` and `run daily` (written here; installing is up to you).
+    """launchd agents for `run weekly`, `run daily` and `run forward` (written here; installing is up
+    to you).
     caffeinate keeps the Mac awake while a run lasts; a run missed while asleep starts on wake."""
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
-    for job in ("weekly", "daily"):
+    for job in SCHEDULE:
         label = f"com.edgar-obsidian-quant.{job}"
         log = str(repo / "data" / "logs" / f"{job}.log")
         plist = {"Label": label, "WorkingDirectory": str(repo),
