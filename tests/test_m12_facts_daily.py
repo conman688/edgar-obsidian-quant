@@ -1,0 +1,277 @@
+"""M12 item 11: the daily facts refresh (plan reports/m12-11-facts-refresh-plan-2026-12-03.md, resolved
+by Codex at e275c66). Each test is one of the plan's acceptance cases.
+
+Discovery reads the EDGAR daily form index for every open business day; the daily path loads only
+pending accessions that are not loaded, never replacing one; the weekly bulk replaces a row with
+ordering history only when it is trusted (Last-Modified strictly after `ordered_at`), and a trusted
+bulk always advances `ordered_at`; the step keeps to a time budget and never stops the daily.
+"""
+import json
+from collections import Counter
+from datetime import date, datetime
+
+import pytest
+
+from src.db.schema import connect
+from src.ingestion import companyfacts as cf
+from src.ingestion import facts_daily as fd
+from src.ingestion.sec import Throttled
+from tests.test_m4_screen import doc_for
+
+CIK, ACCN = 1234, "0000001234-26-000001"
+DEBT = ("us-gaap", "LongTermDebt", "USD")
+
+
+@pytest.fixture
+def con():
+    return connect(":memory:")
+
+
+def q10(v, accn=ACCN, filed="2026-12-04", end="2026-09-30"):
+    return {"end": end, "val": v, "filed": filed, "accn": accn, "form": "10-Q", "fy": 2027, "fp": "Q2"}
+
+
+def debt_doc(*facts, cik=CIK):
+    return doc_for(cik, {DEBT: list(facts)})
+
+
+def debt(con, accn=ACCN, cik=CIK):
+    return sorted(v for (v,) in con.execute("SELECT value FROM xbrl_facts WHERE cik = ? AND accn = ? AND tag = 'LongTermDebt'",
+                                            [cik, accn]).fetchall())
+
+
+def order(con, accn=ACCN, cik=CIK):
+    return con.execute("SELECT source, ordered_at FROM loaded_filings WHERE cik = ? AND accn = ?", [cik, accn]).fetchone()
+
+
+def idx(*rows):
+    """An EDGAR daily form index: (form, company, cik, date, accn) rows."""
+    head = ("Description: Daily Index of EDGAR Dissemination Feed by Form Type\n\n"
+            "Form Type   Company Name                                                  CIK         Date Filed  File Name\n"
+            + "-" * 140 + "\n")
+    body = "".join(f"{form:<12}{name:<62}{cik:<12}{d:<12}edgar/data/{cik}/{accn}.txt\n" for form, name, cik, d, accn in rows)
+    return (head + body).encode("latin-1")
+
+
+class Sec:
+    """Index and companyfacts responses by URL; a callable value raises or returns per call."""
+    def __init__(self, docs=None, clock=None, latency=0.0):
+        self.docs, self.calls, self.clock, self.latency = dict(docs or {}), [], clock, latency
+
+    def get(self, url, retries=5):
+        self.calls.append(url)
+        if self.clock is not None:
+            self.clock.t += self.latency
+        v = self.docs.get(url)
+        if v is None:
+            raise OSError(f"404 {url}")
+        return v() if callable(v) else v
+
+
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def api(cik):
+    return fd.FACTS_URL.format(cik=cik)
+
+
+def index_of(day):
+    return fd.index_url(day)
+
+
+# --- C4: discovery reads the loader's forms --------------------------------------------------
+
+def test_discovery_keeps_exactly_the_loaders_forms(con):
+    day = date(2026, 12, 4)
+    sec = Sec({index_of(day): idx(("20-F/A", "A PLC", 11, "20261204", "0000000011-26-000001"),
+                                  ("10-KT", "B INC", 12, "20261204", "0000000012-26-000001"),
+                                  ("8-K", "C INC", 13, "20261204", "0000000013-26-000001"),
+                                  ("4", "D INC", 14, "20261204", "0000000014-26-000001"))})
+    fd.discover(con, sec, today=day, now=datetime(2026, 12, 5, 4, 0))
+    assert fd.FORMS is cf.KEEP_FORMS
+    assert sorted(con.execute("SELECT cik, form FROM facts_pending").fetchall()) == [(11, "20-F/A"), (12, "10-KT")]
+
+
+# --- C1: a day stays open until read on a later run ----------------------------------------
+
+def test_a_friday_index_missing_on_friday_is_read_on_monday_once(con):
+    fri, mon = date(2026, 12, 4), date(2026, 12, 7)
+    sec = Sec()
+    fd.discover(con, sec, today=fri, now=datetime(2026, 12, 5, 4, 0))
+    assert con.execute("SELECT count(*) FROM facts_pending").fetchone() == (0,)
+    sec.docs[index_of(fri)] = idx(("10-Q", "A INC", CIK, "20261204", ACCN))
+    sec.docs[index_of(mon)] = idx()
+    fd.discover(con, sec, today=mon, now=datetime(2026, 12, 8, 4, 0))
+    assert con.execute("SELECT cik, accn, filed FROM facts_pending").fetchall() == [(CIK, ACCN, fri)]
+    assert dict(con.execute("SELECT day, status FROM facts_index_days").fetchall())[fri] == "closed"
+    fd.discover(con, sec, today=date(2026, 12, 8), now=datetime(2026, 12, 9, 4, 0))
+    assert sec.calls.count(index_of(fri)) == 2                       # not read again once closed
+
+
+def test_the_quarter_and_year_come_from_the_day(con):
+    thu, mon = date(2026, 12, 31), date(2027, 1, 4)
+    assert index_of(thu).endswith("/2026/QTR4/form.20261231.idx")
+    assert index_of(mon).endswith("/2027/QTR1/form.20270104.idx")
+    sec = Sec({index_of(mon): idx()})
+    fd.discover(con, sec, today=thu, now=datetime(2027, 1, 1, 4, 0))              # 12-31 not out yet
+    sec.docs[index_of(thu)] = idx(("10-Q", "A INC", CIK, "20261231", ACCN))
+    sec.docs[index_of(date(2027, 1, 1))] = idx()
+    fd.discover(con, sec, today=mon, now=datetime(2027, 1, 5, 4, 0))
+    assert con.execute("SELECT accn, filed FROM facts_pending").fetchall() == [(ACCN, thu)]
+
+
+def test_a_malformed_index_leaves_the_day_open(con):
+    day = date(2026, 12, 4)
+    sec = Sec({index_of(day): b"<html>Service unavailable</html>"})
+    fd.discover(con, sec, today=day, now=datetime(2026, 12, 5, 4, 0))
+    assert con.execute("SELECT status FROM facts_index_days WHERE day = ?", [day]).fetchone() == ("error",)
+    assert day in fd.days_to_read(con, date(2026, 12, 7))
+
+
+def test_a_skipped_run_s_days_are_read_by_the_next_run(con):
+    sec = Sec({index_of(date(2026, 12, 1)): idx()})
+    fd.discover(con, sec, today=date(2026, 12, 1), now=datetime(2026, 12, 2, 4, 0))
+    assert fd.days_to_read(con, date(2026, 12, 4)) == [date(2026, 12, 1), date(2026, 12, 2), date(2026, 12, 3),
+                                                       date(2026, 12, 4)]
+
+
+# --- C2: the daily path never replaces ------------------------------------------------------
+
+def test_the_daily_loads_only_pending_accessions_and_never_replaces(con):
+    old = "0000001234-26-000000"
+    cf.load_docs(con, [debt_doc(q10(100, accn=old, filed="2026-11-01", end="2026-06-30"))])
+    con.execute("INSERT INTO facts_pending VALUES (?, ?, '10-Q', DATE '2026-12-04', DATE '2026-12-04', 0, NULL)", [CIK, ACCN])
+    payload = json.dumps(debt_doc(q10(90, accn=old, filed="2026-11-01", end="2026-06-30"), q10(200))).encode()
+    got = fd.fetch(con, Sec({api(CIK): payload}), now=datetime(2026, 12, 5, 4, 0))
+    assert debt(con, old) == [100] and debt(con) == [200]
+    assert order(con)[0] == "api" and order(con, old) == (None, None)
+    assert got["loaded"] == 1 and con.execute("SELECT count(*) FROM facts_pending").fetchone() == (0,)
+
+
+def test_an_accession_not_in_the_json_yet_stays_pending(con):
+    con.execute("INSERT INTO facts_pending VALUES (?, ?, '10-Q', DATE '2026-12-04', DATE '2026-12-04', 0, NULL)", [CIK, ACCN])
+    got = fd.fetch(con, Sec({api(CIK): json.dumps(debt_doc(q10(1, accn="other"))).encode()}),
+                   now=datetime(2026, 12, 5, 4, 0))
+    assert got["pending"] == 1
+    assert con.execute("SELECT attempts, last_error FROM facts_pending").fetchone()[0] == 1
+
+
+# --- C2, C5, C6: bulk replacement and ordering history ---------------------------------------
+
+def api_load(con, v, at):
+    con.execute("INSERT INTO facts_pending VALUES (?, ?, '10-Q', DATE '2026-12-04', DATE '2026-12-04', 0, NULL)", [CIK, ACCN])
+    fd.fetch(con, Sec({api(CIK): json.dumps(debt_doc(q10(v))).encode()}), now=at)
+
+
+def bulk(con, v, instant, sha="s"):
+    return cf.load_docs(con, [debt_doc(q10(v))], bulk=(sha, instant))
+
+
+def test_a_legacy_row_is_replaced_by_an_undated_bulk_as_today(con):
+    cf.load_docs(con, [debt_doc(q10(100))])
+    assert order(con) == (None, None)
+    bulk(con, 110, None)
+    assert debt(con) == [110] and order(con) == (None, None)
+
+
+def test_an_api_row_is_replaced_only_by_a_later_dated_bulk(con):
+    api_load(con, 100, datetime(2026, 12, 5, 4, 0))                    # 23:00 ET
+    for instant in (None, datetime(2026, 12, 5, 4, 0), datetime(2026, 12, 5, 3, 0)):
+        s = bulk(con, 90, instant)
+        assert debt(con) == [100] and s.refused == 1
+    assert con.execute("SELECT count(*) FROM facts_refused").fetchone() == (3,)
+    bulk(con, 110, datetime(2026, 12, 5, 7, 0))                         # 02:00 ET
+    assert debt(con) == [110] and order(con) == ("bulk", datetime(2026, 12, 5, 7, 0))
+
+
+def test_ordering_history_survives_an_unseen_older_or_undated_archive(con):
+    """API 23:00 (100) -> bulk 02:00 (110) -> unseen 21:00 (90), undated: refused -> 03:00 (120)."""
+    api_load(con, 100, datetime(2026, 12, 5, 4, 0))
+    bulk(con, 110, datetime(2026, 12, 5, 7, 0))
+    bulk(con, 90, datetime(2026, 12, 5, 2, 0))
+    bulk(con, 90, None)
+    assert debt(con) == [110] and order(con) == ("bulk", datetime(2026, 12, 5, 7, 0))
+    bulk(con, 120, datetime(2026, 12, 5, 8, 0))
+    assert debt(con) == [120]
+
+
+def test_a_trusted_unchanged_bulk_advances_ordering_history(con):
+    """02:00 installs 110; 04:00 confirms it (ordered_at 04:00); unseen 03:00 (90) changes nothing
+    and is refused; 05:00 (120) replaces."""
+    api_load(con, 100, datetime(2026, 12, 5, 4, 0))
+    bulk(con, 110, datetime(2026, 12, 5, 7, 0))
+    bulk(con, 110, datetime(2026, 12, 5, 9, 0))
+    assert order(con) == ("bulk", datetime(2026, 12, 5, 9, 0))
+    assert bulk(con, 90, datetime(2026, 12, 5, 8, 0)).refused == 1 and debt(con) == [110]
+    bulk(con, 120, datetime(2026, 12, 5, 10, 0))
+    assert debt(con) == [120]
+
+
+# --- C3: a bounded step that never stops the daily -------------------------------------------
+
+def test_a_large_day_with_an_outage_ends_within_the_budget_and_retries_next_run(con):
+    clock = Clock()
+    ciks = list(range(10_000, 10_650))
+    for c in ciks:
+        con.execute("INSERT INTO facts_pending VALUES (?, ?, '10-Q', DATE '2026-12-04', DATE '2026-12-04', 0, NULL)",
+                    [c, f"{c:010d}-26-000001"])
+    docs = {api(c): json.dumps(debt_doc(q10(1, accn=f"{c:010d}-26-000001"), cik=c)).encode() for c in ciks}
+
+    def outage():
+        raise Throttled("SEC throttled after 1 attempts")
+    for c in ciks[19:]:
+        docs[api(c)] = outage
+    sec = Sec(docs, clock=clock, latency=2.0)
+    got = fd.fetch(con, sec, now=datetime(2026, 12, 5, 4, 0), budget_s=600, clock=clock)
+    assert clock.t <= 600 + 2.0
+    assert got["loaded"] == 19 and got["stopped"] == "throttled" and got["attempted"] == 22
+    assert got["pending"] == 650 - 19
+    for c in ciks[19:]:
+        docs[api(c)] = json.dumps(debt_doc(q10(1, accn=f"{c:010d}-26-000001"), cik=c)).encode()
+    got = fd.fetch(con, Sec(docs), now=datetime(2026, 12, 8, 4, 0), budget_s=600)
+    assert got["loaded"] == 631 and got["pending"] == 0
+
+
+def test_the_budget_stops_a_slow_day_and_counts_what_is_deferred(con):
+    clock = Clock()
+    for c in range(100):
+        con.execute("INSERT INTO facts_pending VALUES (?, ?, '10-Q', DATE '2026-12-04', DATE '2026-12-04', 0, NULL)",
+                    [c + 1, f"{c + 1:010d}-26-000001"])
+    docs = {api(c + 1): json.dumps(debt_doc(q10(1, accn=f"{c + 1:010d}-26-000001"), cik=c + 1)).encode() for c in range(100)}
+    got = fd.fetch(con, Sec(docs, clock=clock, latency=10.0), now=datetime(2026, 12, 5, 4, 0), budget_s=600, clock=clock)
+    assert got["stopped"] == "budget" and got["loaded"] == 60 and got["pending"] == 40
+
+
+def test_the_daily_step_never_fails_the_run(con, monkeypatch, capsys):
+    from src import cli
+    monkeypatch.setattr(cli, "_client", lambda: object())
+    monkeypatch.setattr(fd, "run", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("index parser broke")))
+    cli.ingest_facts_daily(con, None)                                  # no exception
+    assert "index parser broke" in capsys.readouterr().out
+    assert ["ingest", "facts-daily"] in cli.RUN_STEPS["daily"]
+    steps = cli.RUN_STEPS["daily"]
+    assert steps.index(["ingest", "facts-daily"]) < steps.index(["sync-vault"])
+
+
+def test_unfinished_work_is_a_health_warning(con):
+    from src import ops
+    con.execute("INSERT INTO facts_pending VALUES (?, ?, '10-Q', DATE '2026-12-01', DATE '2026-12-01', 2, 'throttled')",
+                [CIK, ACCN])
+    con.execute("INSERT INTO facts_index_days VALUES (DATE '2026-12-02', 'error', TIMESTAMP '2026-12-03 04:00', NULL, 'x')")
+    w = " ".join(ops.facts_daily_warnings(con, date(2026, 12, 4), datetime(2026, 12, 4, 21, 0)))
+    assert "1 accession" in w and "2026-12-02" in w
+
+
+# --- point in time --------------------------------------------------------------------------
+
+def test_a_daily_loaded_fact_is_invisible_before_its_filing_date(con):
+    from src.db.pit import concept
+    api_load(con, 100, datetime(2026, 12, 5, 4, 0))
+    con.execute("INSERT INTO concept_map VALUES ('ltd_test', 'us-gaap', 'LongTermDebt', 'USD', 1)")
+    assert concept(con, "ltd_test", date(2026, 12, 3)).fetchall() == []
+    assert [r[7] for r in concept(con, "ltd_test", date(2026, 12, 4)).fetchall()] == [100]

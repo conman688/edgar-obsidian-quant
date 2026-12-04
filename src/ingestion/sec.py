@@ -22,6 +22,10 @@ class TruncatedDownload(IOError):
     """The body ended before its Content-Length."""
 
 
+class Throttled(RuntimeError):
+    """SEC answered 403/429/503 on every attempt (its fair-access refusal)."""
+
+
 class SecClient:
     """Process-wide token bucket. SEC fair access caps at 10 req/s; we stay at 8."""
 
@@ -63,10 +67,10 @@ class SecClient:
             if r.status_code != 304:
                 r.raise_for_status()
             return r
-        raise RuntimeError(f"SEC throttled after {retries} attempts: {url}")
+        raise Throttled(f"SEC throttled after {retries} attempts: {url}")
 
-    def get(self, url: str) -> bytes:
-        return self._send(url).content
+    def get(self, url: str, retries: int = 5) -> bytes:
+        return self._send(url, retries=retries).content
 
     def download(self, url: str, dest: Path, force: bool = False) -> dict:
         """Stream `url` to `dest` with a conditional GET. Returns the file's metadata.

@@ -91,7 +91,10 @@ def ingest_facts(con, args) -> None:
     def progress(s: companyfacts.LoadStats) -> None:
         print(f"  {s.files:,} companies, {s.facts_inserted:,} facts inserted", flush=True)
 
-    stats = companyfacts.load_zip(con, path, sha, ciks, progress=progress)
+    stats = companyfacts.load_zip(con, path, sha, ciks, progress=progress, instant=_zip_instant(args.zip, sha))
+    if stats.refused:
+        print(f"companyfacts: {stats.refused:,} replacements refused: this archive is not later than the "
+              "daily load they would replace (facts_refused)")
     if stats.skipped:
         print("companyfacts: this version is already loaded")
     else:
@@ -100,6 +103,37 @@ def ingest_facts(con, args) -> None:
               f"{f'; {stats.filings_changed:,} known filings changed and were replaced' if stats.filings_changed else ''}")
     # A --cik load is partial: keep the zip so the full load needs no second download.
     _finish(path, delete and not ciks, args.keep_raw)
+
+
+def _zip_instant(local: str | None, sha: str):
+    """The downloaded companyfacts.zip's Last-Modified as naive UTC, from its metadata sidecar and only
+    for this exact version (M12 item 11); None for a local --zip or a version without one."""
+    if local:
+        return None
+    from datetime import timezone
+    from src.ingestion.sec import _cached_meta
+    meta = _cached_meta(config.RAW_DIR / "companyfacts.zip.meta.json")
+    if meta.get("sha256") != sha or not meta.get("last_modified"):
+        return None
+    try:
+        return email.utils.parsedate_to_datetime(meta["last_modified"]).astimezone(timezone.utc).replace(tzinfo=None)
+    except (TypeError, ValueError):
+        return None
+
+
+def ingest_facts_daily(con, args) -> None:
+    """M12 item 11: the day's periodic filers from the companyfacts API (src/ingestion/facts_daily.py).
+    Never fails the run: what it cannot do now stays pending and is a health warning."""
+    from src.ingestion import facts_daily
+    try:
+        r = facts_daily.run(con, _client(), date.today())
+    except (Exception, SystemExit) as e:                         # noqa: BLE001 - see docstring
+        print(f"facts-daily: not completed ({type(e).__name__}: {e}); pending work stays for the next run")
+        return
+    d, f = r["discover"], r["fetch"]
+    print(f"facts-daily: {d.get('read', 0)} index days read, {d.get('error', 0)} not available; "
+          f"{f.get('attempted', 0)} companies requested, {f.get('loaded', 0)} filings loaded, "
+          f"{f.get('pending', 0)} still pending" + (f", stopped: {f['stopped']}" if f.get("stopped") else ""))
 
 
 def ingest_companies(con, args) -> None:
@@ -270,6 +304,7 @@ def ingest_fsn(con, args) -> None:
 
 
 INGEST_JOBS = {"tickers": [ingest_tickers], "companies": [ingest_companies], "facts": [ingest_facts],
+               "facts-daily": [ingest_facts_daily],
                "prices": [ingest_prices], "form4": [ingest_form4], "short-interest": [ingest_short_interest],
                "macro": [ingest_macro], "13f": [ingest_13f], "13dg": [ingest_13dg], "144": [ingest_144], "securities": [ingest_securities], "fsn": [ingest_fsn],
                "all": [ingest_tickers, ingest_companies, ingest_facts, ingest_prices, ingest_form4,
@@ -562,7 +597,8 @@ def cmd_journal(args, con=None) -> None:
 # the rest not run, and --strict fails an import if any filing or company failed, so the daily
 # publishes only after both imports are complete.
 RUN_STEPS = {"weekly": [["ingest", "all"], ["screen"], ["fetch-text"], ["sync-vault"]],
-             "daily": [["ingest", "form4", "--strict"], ["ingest", "prices", "--strict"], ["sync-vault"]]}
+             "daily": [["ingest", "form4", "--strict"], ["ingest", "prices", "--strict"], ["ingest", "facts-daily"],
+                       ["sync-vault"]]}
 
 
 def cmd_run(args) -> None:
@@ -640,7 +676,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     ing = sub.add_parser("ingest", help="download and load SEC data")
-    ing.add_argument("what", choices=["tickers", "companies", "facts", "prices", "form4", "short-interest", "macro", "13f", "13dg", "144", "fsn", "securities", "all"])
+    ing.add_argument("what", choices=["tickers", "companies", "facts", "facts-daily", "prices", "form4", "short-interest", "macro", "13f", "13dg", "144", "fsn", "securities", "all"])
     ing.add_argument("--zip", help="use an already-downloaded zip instead of fetching")
     ing.add_argument("--cik", type=int, action="append", help="load only these CIKs (repeatable)")
     ing.add_argument("--keep-raw", action="store_true", help="keep downloaded zips after loading")

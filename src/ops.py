@@ -177,9 +177,28 @@ def _refreshed_prices(steps: list[dict]) -> bool:
     return any(s["status"] == "ok" and s["name"].split()[:2] in PRICE_STEPS for s in steps)
 
 
+def facts_daily_warnings(con, today: date, started: datetime | None) -> list[str]:
+    """M12 item 11: what the daily facts step left undone, and replacements a bulk was refused."""
+    w = []
+    n = con.execute("SELECT count(*) FROM facts_pending WHERE attempts > 0").fetchall()[0][0]
+    if n:
+        w.append(f"facts-daily: {n:,} accession(s) still pending after a fetch (retried next run)")
+    days = [str(d) for (d,) in con.execute("SELECT day FROM facts_index_days WHERE status = 'error' AND day < ? "
+                                           "ORDER BY day", [today]).fetchall()]
+    if days:
+        w.append(f"facts-daily: daily index not available for {', '.join(days)} (read again next run)")
+    if started is not None:
+        r = con.execute("SELECT count(*) FROM facts_refused WHERE seen_at >= ?", [started]).fetchall()[0][0]
+        if r:
+            w.append(f"companyfacts: {r:,} replacement(s) refused: the archive is not later than the daily "
+                     "load (facts_refused)")
+    return w
+
+
 def _warnings(con, today: date, counts: dict, before: dict, steps: list[dict], throttled: int,
               dropped: int, backup: dict | None, job: str = "weekly", started: datetime | None = None) -> list[str]:
     w = [f"{s['name']} failed: {s['message']}" for s in steps if s["status"] == "failed"]
+    w += facts_daily_warnings(con, today, started)
     w += [f"{t} fell from {before[t]:,} to {n:,}" for t, n in counts.items()
           if t in before and _shrank(t, before[t], n)]
     failed_f4 = con.execute("SELECT count(*) FROM form4_filings WHERE status = 'failed'").fetchall()[0][0]
