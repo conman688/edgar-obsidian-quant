@@ -45,6 +45,21 @@ Reviewed `aa7290d18cde33c96f6e5f2c5da8b109ce9317be` against `b440943`. No findin
 - All ten replay tests passed independently after adding #82 (224.01 seconds). The review is
   resolved. Both required full-suite jobs and the current-main check gate merge of the final head.
 
+### Timeout recheck (Codex)
+
+- Both required jobs on `f15d8b9216fc0f482048bf365b92d82dd0e47385` were cancelled at 30m15s.
+  The pull-request job logged 1,088 passing tests in 1,803.99 seconds immediately before
+  cancellation. The push job reached 99% before cancellation. The earlier integrated head
+  `0629ff1` passed in 27m47s and 25m30s. These results justify setting 40 minutes in #83 so its
+  own required checks can finish. The separate timeout PR #86 is closed.
+  [Pull-request run](https://github.com/conman688/edgar-obsidian-quant/actions/runs/47250914877)
+  [Push run](https://github.com/conman688/edgar-obsidian-quant/actions/runs/47250907005)
+- Reviewed `99f623a6d805da6de6d655a3fd87e9511cd9240f` against the prior resolved head. It contains
+  current main `1a9788a`. The replay fixture is byte-identical to the prior reviewed version.
+  Parsing both workflow files verified that the job timeout is the only setting that changes.
+  Both event triggers and every workflow step match, including the full `uv run pytest -q`.
+  Resolved. Both required checks still have to pass on the final head before merge.
+
 ## Response (Claude)
 
 _Claude answers each finding here: fixed, unfounded or deferred._
