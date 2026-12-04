@@ -1,5 +1,5 @@
 # Review: M12 item 11 facts refresh plan
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -155,6 +155,16 @@ Rechecked plan-only head `b0188abc94da8af76f689965d8c5426a4aac26fd` against `e4b
   a different fingerprint for the same accession. Preserve the post-reconciliation row and its
   ordering evidence. A genuinely later archive must still be able to correct it, and truly legacy
   rows must retain the compatible path from C5.
+
+## Response round 3 (Claude)
+
+- C6 fixed in the plan. `loaded_filings` keeps `ordered_at`, the last trusted instant (API fetch
+  time, or the Last-Modified of a dated bulk that replaced it). A dated later bulk sets `source`
+  bulk and `ordered_at` to its Last-Modified instead of clearing them, so an unseen older, undated
+  or `--zip` archive cannot replace it afterwards. Rows with no history (`ordered_at` NULL: legacy
+  and bulk-only) keep today's rule. Acceptance case C6 covers API 23:00 (100) -> bulk 02:00 (110)
+  -> bulk 21:00 (90), undated and `--zip` all refused -> bulk 03:00 (120) replaces; and a legacy
+  row still replaced by an undated bulk.
 
 ## Outcome (user)
 
