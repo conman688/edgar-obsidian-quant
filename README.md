@@ -220,6 +220,22 @@ own (a symbol in a class context keeps that class, whatever other dimensions it 
 `multi_class_unverified`. A resolution counts from the next screen (one week of lag in the weekly
 job). A document read once in a run is not fetched again by another reader in that run.
 
+`fetch-text` also tries to confirm debt is zero (M11 Phase 2c) for each quarantined name whose
+`missing_debt` or `stale_debt` has the Phase 1 reason `none_found` or `tag_candidates`. It reads the
+latest 10-K or 10-Q filed by the date: `index.json`, `FilingSummary.xml` (the one consolidated
+balance-sheet report), that R page and the instance. The ledger is `quarantine_checks`, family
+`m11_balance_sheet`; proofs go in `debt_zero`. Debt is 0 only when the page has a column dated the
+screen's `bs_date`. Every liability row of that column, from `Assets` to the `Liabilities` total,
+must be a us-gaap element on a fixed non-debt list (payables, accruals, compensation, taxes,
+deferred revenue, operating leases, dividends payable). The rows must reconcile to `Liabilities`,
+and each subtotal's rows to it, within 0.5 x 10^(-decimals) per fact. Any other row keeps the
+quarantine and is named in the ledger as a candidate: "other liabilities", "accrued and other" (by
+element, or by a label with "other" on a listed element), an extension element or a debt-like
+element. So does a row the page shows in that column with no fact there, and a fact not in the
+page's currency. So do a fact only in a dimensioned context and a fact
+with no `decimals`. The screen uses a proof only for that filing and column; a newer 10-K or 10-Q
+ends it. It never replaces debt reported at `bs_date`.
+
 `fetch-text` also reads each of those 10-Ks' related-party note
 (`us-gaap:RelatedPartyTransactionsDisclosureTextBlock`) from its XBRL instance: `index.json`
 to find the one `*_htm.xml`, then the instance (section `fn_related_party`, its own ledger). Only
@@ -350,6 +366,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/obsidian/writer.py` | Atomic note writer, AUTO-block merge (comments kept), CIK-keyed person registry |
 | `src/ingestion/filing_text.py` | `fetch-text`: 10-K primary document to text, Item 1A cut, `filing_sections` ledger |
 | `src/ingestion/related_party.py` | `fetch-text` (M10): 10-K XBRL instance, current related-party block, `fn_related_party` rows |
+| `src/ingestion/debt_zero.py` | `fetch-text` (M11 2c): debt confirmed zero from the balance-sheet R page and instance, `m11_balance_sheet` ledger, `debt_zero` proofs |
 | `src/ingestion/cover_shares.py` | `fetch-text` (M11 2b): cover shares per class for quarantined `no_cover_count` names, `quarantine_checks` ledger, `cover_shares` rows |
 | `src/redline.py` | Risk Factors and related-party redline: sentences, number/date masking, new and removed sentences |
 | `src/tone.py` | Loughran-McDonald word lists (current words only) and word-share tone |

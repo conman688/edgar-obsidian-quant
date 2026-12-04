@@ -1,0 +1,504 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xbrl
+  xml:lang="en-US"
+  xmlns="http://www.xbrl.org/2003/instance"
+  xmlns:cava="http://cava.com/20261004"
+  xmlns:dei="http://xbrl.sec.gov/dei/2026"
+  xmlns:ecd="http://xbrl.sec.gov/ecd/2026"
+  xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+  xmlns:link="http://www.xbrl.org/2003/linkbase"
+  xmlns:srt="http://fasb.org/srt/2026"
+  xmlns:us-gaap="http://fasb.org/us-gaap/2026"
+  xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+  xmlns:xlink="http://www.w3.org/1999/xlink"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<context id="c-3">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+        </entity>
+        <period>
+            <instant>2026-10-04</instant>
+        </period>
+    </context>
+<context id="c-4">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+        </entity>
+        <period>
+            <instant>2025-12-28</instant>
+        </period>
+    </context>
+<context id="c-8">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:CommonStockMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2025-07-13</instant>
+        </period>
+    </context>
+<context id="c-9">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:TreasuryStockCommonMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2025-07-13</instant>
+        </period>
+    </context>
+<context id="c-10">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:AdditionalPaidInCapitalMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2025-07-13</instant>
+        </period>
+    </context>
+<context id="c-11">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:RetainedEarningsMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2025-07-13</instant>
+        </period>
+    </context>
+<context id="c-12">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:AccumulatedOtherComprehensiveIncomeMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2025-07-13</instant>
+        </period>
+    </context>
+<context id="c-13">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+        </entity>
+        <period>
+            <instant>2025-07-13</instant>
+        </period>
+    </context>
+<context id="c-18">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:CommonStockMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2025-10-05</instant>
+        </period>
+    </context>
+<context id="c-19">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:TreasuryStockCommonMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2025-10-05</instant>
+        </period>
+    </context>
+<context id="c-20">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:AdditionalPaidInCapitalMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2025-10-05</instant>
+        </period>
+    </context>
+<context id="c-21">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:RetainedEarningsMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2025-10-05</instant>
+        </period>
+    </context>
+<context id="c-22">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:AccumulatedOtherComprehensiveIncomeMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2025-10-05</instant>
+        </period>
+    </context>
+<context id="c-23">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+        </entity>
+        <period>
+            <instant>2025-10-05</instant>
+        </period>
+    </context>
+<context id="c-24">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:CommonStockMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2026-07-12</instant>
+        </period>
+    </context>
+<context id="c-25">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:TreasuryStockCommonMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2026-07-12</instant>
+        </period>
+    </context>
+<context id="c-26">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:AdditionalPaidInCapitalMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2026-07-12</instant>
+        </period>
+    </context>
+<context id="c-27">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:RetainedEarningsMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2026-07-12</instant>
+        </period>
+    </context>
+<context id="c-28">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:AccumulatedOtherComprehensiveIncomeMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2026-07-12</instant>
+        </period>
+    </context>
+<context id="c-29">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+        </entity>
+        <period>
+            <instant>2026-07-12</instant>
+        </period>
+    </context>
+<context id="c-34">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:CommonStockMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2026-10-04</instant>
+        </period>
+    </context>
+<context id="c-35">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:TreasuryStockCommonMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2026-10-04</instant>
+        </period>
+    </context>
+<context id="c-36">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:AdditionalPaidInCapitalMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2026-10-04</instant>
+        </period>
+    </context>
+<context id="c-37">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:RetainedEarningsMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2026-10-04</instant>
+        </period>
+    </context>
+<context id="c-38">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:AccumulatedOtherComprehensiveIncomeMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2026-10-04</instant>
+        </period>
+    </context>
+<context id="c-39">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:CommonStockMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2024-12-29</instant>
+        </period>
+    </context>
+<context id="c-40">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:TreasuryStockCommonMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2024-12-29</instant>
+        </period>
+    </context>
+<context id="c-41">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:AdditionalPaidInCapitalMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2024-12-29</instant>
+        </period>
+    </context>
+<context id="c-42">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:RetainedEarningsMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2024-12-29</instant>
+        </period>
+    </context>
+<context id="c-43">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:AccumulatedOtherComprehensiveIncomeMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2024-12-29</instant>
+        </period>
+    </context>
+<context id="c-44">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+        </entity>
+        <period>
+            <instant>2024-12-29</instant>
+        </period>
+    </context>
+<context id="c-49">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:CommonStockMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2025-12-28</instant>
+        </period>
+    </context>
+<context id="c-50">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:TreasuryStockCommonMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2025-12-28</instant>
+        </period>
+    </context>
+<context id="c-51">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:AdditionalPaidInCapitalMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2025-12-28</instant>
+        </period>
+    </context>
+<context id="c-52">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:RetainedEarningsMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2025-12-28</instant>
+        </period>
+    </context>
+<context id="c-53">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001639438</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:StatementEquityComponentsAxis">us-gaap:AccumulatedOtherComprehensiveIncomeMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <instant>2025-12-28</instant>
+        </period>
+    </context>
+<unit id="usd">
+        <measure>iso4217:USD</measure>
+    </unit>
+<us-gaap:CashAndCashEquivalentsAtCarryingValue contextRef="c-3" decimals="-3" id="f-31" unitRef="usd">297896000</us-gaap:CashAndCashEquivalentsAtCarryingValue>
+<us-gaap:CashAndCashEquivalentsAtCarryingValue contextRef="c-4" decimals="-3" id="f-32" unitRef="usd">282917000</us-gaap:CashAndCashEquivalentsAtCarryingValue>
+<us-gaap:AccountsReceivableNetCurrent contextRef="c-3" decimals="-3" id="f-33" unitRef="usd">10163000</us-gaap:AccountsReceivableNetCurrent>
+<us-gaap:AccountsReceivableNetCurrent contextRef="c-4" decimals="-3" id="f-34" unitRef="usd">6324000</us-gaap:AccountsReceivableNetCurrent>
+<us-gaap:OtherReceivablesNetCurrent contextRef="c-3" decimals="-3" id="f-35" unitRef="usd">14343000</us-gaap:OtherReceivablesNetCurrent>
+<us-gaap:OtherReceivablesNetCurrent contextRef="c-4" decimals="-3" id="f-36" unitRef="usd">12664000</us-gaap:OtherReceivablesNetCurrent>
+<us-gaap:DebtSecuritiesAvailableForSaleExcludingAccruedInterestCurrent contextRef="c-3" decimals="-3" id="f-39" unitRef="usd">129977000</us-gaap:DebtSecuritiesAvailableForSaleExcludingAccruedInterestCurrent>
+<us-gaap:DebtSecuritiesAvailableForSaleExcludingAccruedInterestCurrent contextRef="c-4" decimals="-3" id="f-40" unitRef="usd">110112000</us-gaap:DebtSecuritiesAvailableForSaleExcludingAccruedInterestCurrent>
+<us-gaap:InventoryNet contextRef="c-3" decimals="-3" id="f-41" unitRef="usd">9778000</us-gaap:InventoryNet>
+<us-gaap:InventoryNet contextRef="c-4" decimals="-3" id="f-42" unitRef="usd">9017000</us-gaap:InventoryNet>
+<us-gaap:PrepaidExpenseAndOtherAssetsCurrent contextRef="c-3" decimals="-3" id="f-43" unitRef="usd">13232000</us-gaap:PrepaidExpenseAndOtherAssetsCurrent>
+<us-gaap:PrepaidExpenseAndOtherAssetsCurrent contextRef="c-4" decimals="-3" id="f-44" unitRef="usd">10039000</us-gaap:PrepaidExpenseAndOtherAssetsCurrent>
+<us-gaap:AssetsCurrent contextRef="c-3" decimals="-3" id="f-45" unitRef="usd">475389000</us-gaap:AssetsCurrent>
+<us-gaap:AssetsCurrent contextRef="c-4" decimals="-3" id="f-46" unitRef="usd">431073000</us-gaap:AssetsCurrent>
+<us-gaap:PropertyPlantAndEquipmentNet contextRef="c-3" decimals="-3" id="f-47" unitRef="usd">537673000</us-gaap:PropertyPlantAndEquipmentNet>
+<us-gaap:PropertyPlantAndEquipmentNet contextRef="c-4" decimals="-3" id="f-48" unitRef="usd">457501000</us-gaap:PropertyPlantAndEquipmentNet>
+<us-gaap:OperatingLeaseRightOfUseAsset contextRef="c-3" decimals="-3" id="f-49" unitRef="usd">450042000</us-gaap:OperatingLeaseRightOfUseAsset>
+<us-gaap:OperatingLeaseRightOfUseAsset contextRef="c-4" decimals="-3" id="f-50" unitRef="usd">389417000</us-gaap:OperatingLeaseRightOfUseAsset>
+<us-gaap:Goodwill contextRef="c-3" decimals="-3" id="f-51" unitRef="usd">1944000</us-gaap:Goodwill>
+<us-gaap:Goodwill contextRef="c-4" decimals="-3" id="f-52" unitRef="usd">1944000</us-gaap:Goodwill>
+<us-gaap:IntangibleAssetsNetExcludingGoodwill contextRef="c-3" decimals="-3" id="f-53" unitRef="usd">1740000</us-gaap:IntangibleAssetsNetExcludingGoodwill>
+<us-gaap:IntangibleAssetsNetExcludingGoodwill contextRef="c-4" decimals="-3" id="f-54" unitRef="usd">1779000</us-gaap:IntangibleAssetsNetExcludingGoodwill>
+<us-gaap:DeferredIncomeTaxAssetsNet contextRef="c-3" decimals="-3" id="f-55" unitRef="usd">46183000</us-gaap:DeferredIncomeTaxAssetsNet>
+<us-gaap:DeferredIncomeTaxAssetsNet contextRef="c-4" decimals="-3" id="f-56" unitRef="usd">65393000</us-gaap:DeferredIncomeTaxAssetsNet>
+<us-gaap:OtherAssetsNoncurrent contextRef="c-3" decimals="-3" id="f-57" unitRef="usd">19892000</us-gaap:OtherAssetsNoncurrent>
+<us-gaap:OtherAssetsNoncurrent contextRef="c-4" decimals="-3" id="f-58" unitRef="usd">12920000</us-gaap:OtherAssetsNoncurrent>
+<us-gaap:Assets contextRef="c-3" decimals="-3" id="f-59" unitRef="usd">1532863000</us-gaap:Assets>
+<us-gaap:Assets contextRef="c-4" decimals="-3" id="f-60" unitRef="usd">1360027000</us-gaap:Assets>
+<us-gaap:AccountsPayableCurrent contextRef="c-3" decimals="-3" id="f-61" unitRef="usd">29612000</us-gaap:AccountsPayableCurrent>
+<us-gaap:AccountsPayableCurrent contextRef="c-4" decimals="-3" id="f-62" unitRef="usd">37488000</us-gaap:AccountsPayableCurrent>
+<us-gaap:AccruedLiabilitiesCurrent contextRef="c-3" decimals="-3" id="f-63" unitRef="usd">107462000</us-gaap:AccruedLiabilitiesCurrent>
+<us-gaap:AccruedLiabilitiesCurrent contextRef="c-4" decimals="-3" id="f-64" unitRef="usd">76635000</us-gaap:AccruedLiabilitiesCurrent>
+<us-gaap:OperatingLeaseLiabilityCurrent contextRef="c-3" decimals="-3" id="f-65" unitRef="usd">57362000</us-gaap:OperatingLeaseLiabilityCurrent>
+<us-gaap:OperatingLeaseLiabilityCurrent contextRef="c-4" decimals="-3" id="f-66" unitRef="usd">48534000</us-gaap:OperatingLeaseLiabilityCurrent>
+<us-gaap:LiabilitiesCurrent contextRef="c-3" decimals="-3" id="f-67" unitRef="usd">194436000</us-gaap:LiabilitiesCurrent>
+<us-gaap:LiabilitiesCurrent contextRef="c-4" decimals="-3" id="f-68" unitRef="usd">162657000</us-gaap:LiabilitiesCurrent>
+<us-gaap:OperatingLeaseLiabilityNoncurrent contextRef="c-3" decimals="-3" id="f-69" unitRef="usd">479541000</us-gaap:OperatingLeaseLiabilityNoncurrent>
+<us-gaap:OperatingLeaseLiabilityNoncurrent contextRef="c-4" decimals="-3" id="f-70" unitRef="usd">417714000</us-gaap:OperatingLeaseLiabilityNoncurrent>
+<us-gaap:Liabilities contextRef="c-3" decimals="-3" id="f-71" unitRef="usd">673977000</us-gaap:Liabilities>
+<us-gaap:Liabilities contextRef="c-4" decimals="-3" id="f-72" unitRef="usd">580371000</us-gaap:Liabilities>
+<us-gaap:CommitmentsAndContingencies contextRef="c-3" id="f-73" unitRef="usd" xsi:nil="true"/>
+<us-gaap:CommitmentsAndContingencies contextRef="c-4" id="f-74" unitRef="usd" xsi:nil="true"/>
+<us-gaap:CommonStockValueOutstanding contextRef="c-3" decimals="-3" id="f-83" unitRef="usd">12000</us-gaap:CommonStockValueOutstanding>
+<us-gaap:CommonStockValueOutstanding contextRef="c-4" decimals="-3" id="f-84" unitRef="usd">12000</us-gaap:CommonStockValueOutstanding>
+<us-gaap:TreasuryStockCommonValue contextRef="c-3" decimals="-3" id="f-87" unitRef="usd">34377000</us-gaap:TreasuryStockCommonValue>
+<us-gaap:TreasuryStockCommonValue contextRef="c-4" decimals="-3" id="f-88" unitRef="usd">34377000</us-gaap:TreasuryStockCommonValue>
+<us-gaap:AdditionalPaidInCapital contextRef="c-3" decimals="-3" id="f-89" unitRef="usd">1087498000</us-gaap:AdditionalPaidInCapital>
+<us-gaap:AdditionalPaidInCapital contextRef="c-4" decimals="-3" id="f-90" unitRef="usd">1067504000</us-gaap:AdditionalPaidInCapital>
+<us-gaap:RetainedEarningsAccumulatedDeficit contextRef="c-3" decimals="-3" id="f-91" unitRef="usd">-193820000</us-gaap:RetainedEarningsAccumulatedDeficit>
+<us-gaap:RetainedEarningsAccumulatedDeficit contextRef="c-4" decimals="-3" id="f-92" unitRef="usd">-253601000</us-gaap:RetainedEarningsAccumulatedDeficit>
+<us-gaap:AccumulatedOtherComprehensiveIncomeLossNetOfTax contextRef="c-3" decimals="-3" id="f-93" unitRef="usd">-427000</us-gaap:AccumulatedOtherComprehensiveIncomeLossNetOfTax>
+<us-gaap:AccumulatedOtherComprehensiveIncomeLossNetOfTax contextRef="c-4" decimals="-3" id="f-94" unitRef="usd">118000</us-gaap:AccumulatedOtherComprehensiveIncomeLossNetOfTax>
+<us-gaap:StockholdersEquity contextRef="c-3" decimals="-3" id="f-95" unitRef="usd">858886000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-4" decimals="-3" id="f-96" unitRef="usd">779656000</us-gaap:StockholdersEquity>
+<us-gaap:LiabilitiesAndStockholdersEquity contextRef="c-3" decimals="-3" id="f-97" unitRef="usd">1532863000</us-gaap:LiabilitiesAndStockholdersEquity>
+<us-gaap:LiabilitiesAndStockholdersEquity contextRef="c-4" decimals="-3" id="f-98" unitRef="usd">1360027000</us-gaap:LiabilitiesAndStockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-8" decimals="-3" id="f-200" unitRef="usd">12000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-9" decimals="-3" id="f-202" unitRef="usd">-34377000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-10" decimals="-3" id="f-203" unitRef="usd">1058356000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-11" decimals="-3" id="f-204" unitRef="usd">-273269000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-12" decimals="-3" id="f-205" unitRef="usd">-13000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-13" decimals="-3" id="f-206" unitRef="usd">750709000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-18" decimals="-3" id="f-218" unitRef="usd">12000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-19" decimals="-3" id="f-220" unitRef="usd">-34377000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-20" decimals="-3" id="f-221" unitRef="usd">1061776000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-21" decimals="-3" id="f-222" unitRef="usd">-258522000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-22" decimals="-3" id="f-223" unitRef="usd">125000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-23" decimals="-3" id="f-224" unitRef="usd">769014000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-24" decimals="-3" id="f-226" unitRef="usd">12000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-25" decimals="-3" id="f-228" unitRef="usd">-34377000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-26" decimals="-3" id="f-229" unitRef="usd">1082860000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-27" decimals="-3" id="f-230" unitRef="usd">-207018000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-28" decimals="-3" id="f-231" unitRef="usd">-201000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-29" decimals="-3" id="f-232" unitRef="usd">841276000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-34" decimals="-3" id="f-244" unitRef="usd">12000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-35" decimals="-3" id="f-246" unitRef="usd">-34377000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-36" decimals="-3" id="f-247" unitRef="usd">1087498000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-37" decimals="-3" id="f-248" unitRef="usd">-193820000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-38" decimals="-3" id="f-249" unitRef="usd">-427000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-3" decimals="-3" id="f-250" unitRef="usd">858886000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-39" decimals="-3" id="f-252" unitRef="usd">12000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-40" decimals="-3" id="f-254" unitRef="usd">-34377000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-41" decimals="-3" id="f-255" unitRef="usd">1047275000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-42" decimals="-3" id="f-256" unitRef="usd">-317344000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-43" decimals="-3" id="f-257" unitRef="usd">0</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-44" decimals="-3" id="f-258" unitRef="usd">695566000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-18" decimals="-3" id="f-270" unitRef="usd">12000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-19" decimals="-3" id="f-272" unitRef="usd">-34377000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-20" decimals="-3" id="f-273" unitRef="usd">1061776000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-21" decimals="-3" id="f-274" unitRef="usd">-258522000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-22" decimals="-3" id="f-275" unitRef="usd">125000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-23" decimals="-3" id="f-276" unitRef="usd">769014000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-49" decimals="-3" id="f-278" unitRef="usd">12000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-50" decimals="-3" id="f-280" unitRef="usd">-34377000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-51" decimals="-3" id="f-281" unitRef="usd">1067504000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-52" decimals="-3" id="f-282" unitRef="usd">-253601000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-53" decimals="-3" id="f-283" unitRef="usd">118000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-4" decimals="-3" id="f-284" unitRef="usd">779656000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-34" decimals="-3" id="f-296" unitRef="usd">12000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-35" decimals="-3" id="f-298" unitRef="usd">-34377000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-36" decimals="-3" id="f-299" unitRef="usd">1087498000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-37" decimals="-3" id="f-300" unitRef="usd">-193820000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-38" decimals="-3" id="f-301" unitRef="usd">-427000</us-gaap:StockholdersEquity>
+<us-gaap:StockholdersEquity contextRef="c-3" decimals="-3" id="f-302" unitRef="usd">858886000</us-gaap:StockholdersEquity>
+<us-gaap:PropertyPlantAndEquipmentNet contextRef="c-3" decimals="-3" id="f-541" unitRef="usd">537673000</us-gaap:PropertyPlantAndEquipmentNet>
+<us-gaap:PropertyPlantAndEquipmentNet contextRef="c-4" decimals="-3" id="f-542" unitRef="usd">457501000</us-gaap:PropertyPlantAndEquipmentNet>
+<us-gaap:AccruedLiabilitiesCurrent contextRef="c-3" decimals="-3" id="f-554" unitRef="usd">107462000</us-gaap:AccruedLiabilitiesCurrent>
+<us-gaap:AccruedLiabilitiesCurrent contextRef="c-4" decimals="-3" id="f-555" unitRef="usd">76635000</us-gaap:AccruedLiabilitiesCurrent>
+</xbrl>
