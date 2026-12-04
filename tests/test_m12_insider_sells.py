@@ -253,15 +253,15 @@ def test_backtest_metrics_sql_is_unchanged_so_its_snapshot_cache_survives():
     # FCF less capitalized software, never from an older capex leg (shortlist fix 1), the share and
     # EV sanity issues (shortlist fix 2), the debt resolver (shortlist fix 4), Form 4 coverage
     # (shortlist fix 5), no-SIC investment companies (shortlist fix 6a), the priced security's
-    # identity (shortlist fix 6b), cover shares per class (M11 2b) and noncontrolling interest
-    # in EV (PR #26):
+    # identity (shortlist fix 6b), cover shares per class (M11 2b), reviewed company-specific
+    # capex (M11 2d) and noncontrolling interest in EV (PR #26):
     # every cached snapshot recomputes once.
     import hashlib
     from src.screen import metrics_sql
     assert hashlib.sha256(metrics_sql(90, "as_last_known").encode()).hexdigest() == \
-        "53f4dbde25cd7b171136ffe778c572dab46178d89f23f02b7260bbc160b3f11e"
+        "5931d561f022dd1bb1378b16867285fd407b07a2611ae278900a08edec5734bf"
     assert hashlib.sha256(metrics_sql(90, "as_first_reported").encode()).hexdigest() == \
-        "fdb4a0d08e4393bcaf805bb794ddd8e45c03d5ad4bee7c8ff56c8a1d5e00da67"
+        "87e2c7793de5440987b101959672f66a9685db9c5a70a9de8b6e95bb9b403035"
 
 
 def test_backtest_snapshot_cache_from_before_a1_is_reused(con, tmp_path):

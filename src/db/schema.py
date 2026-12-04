@@ -13,6 +13,7 @@ Invariants:
 """
 from __future__ import annotations
 
+from datetime import date
 from typing import Callable
 
 import duckdb
@@ -782,6 +783,30 @@ CREATE TABLE IF NOT EXISTS cover_shares (
 );
 """),
 
+    (26, """
+-- M11 Phase 2d (P2-3): company-specific capex totals, one row per reviewed (issuer, accession,
+-- expanded name, period). The columns of xbrl_facts plus the element's namespace URI; rows come
+-- only from EXTENSION_FACT_SEED (sync_extension_facts). 25 is P2-2's debt_zero.
+CREATE TABLE IF NOT EXISTS extension_facts (
+    cik           INTEGER NOT NULL,
+    taxonomy      VARCHAR NOT NULL,          -- the filer's prefix, e.g. 'lpg'
+    namespace     VARCHAR NOT NULL,          -- the element's namespace URI in that filing
+    tag           VARCHAR NOT NULL,
+    unit          VARCHAR NOT NULL,
+    period_start  DATE    NOT NULL,
+    period_end    DATE    NOT NULL,
+    period_days   INTEGER NOT NULL,
+    period_kind   VARCHAR NOT NULL,
+    fy            INTEGER,
+    fp            VARCHAR,
+    form          VARCHAR NOT NULL,
+    accn          VARCHAR NOT NULL,
+    filed         DATE    NOT NULL,
+    frame         VARCHAR,
+    value         DOUBLE  NOT NULL
+);
+"""),
+
 ]
 
 # Macros and views are code, not data: recreated on every connect so edits take effect.
@@ -861,6 +886,9 @@ CONCEPT_SEED: list[tuple[str, str, str, str, int]] = [
     ("capex", "us-gaap", "PaymentsForCapitalImprovements", "USD", 5),
     ("capex", "us-gaap", "PaymentsToExploreAndDevelopOilAndGasProperties", "USD", 6),
     ("capex", "us-gaap", "PaymentsToAcquireOilAndGasPropertyAndEquipment", "USD", 7),
+    # M11 2d (P2-3): a company-specific capex total. Its facts are only the reviewed rows of
+    # EXTENSION_FACT_SEED; companyfacts never carries a filer's own taxonomy.
+    ("capex", "lpg", "PaymentsForVesselsUnderConstruction", "USD", 8),
     # Capitalized software: a cash-flow line disjoint from PP&E purchases, deducted from FCF
     # (shortlist review S1: NTWK). Never added to a PaymentsToAcquireProductiveAssets total.
     ("capsw", "us-gaap", "PaymentsToDevelopSoftware", "USD", 1),
@@ -928,6 +956,45 @@ def migrate(con: duckdb.DuckDBPyConnection,
     return done
 
 
+# M11 2d (P2-3): each row a reviewed filing/period pair (LINE 2026-12-03; evidence in
+# tests/fixtures/m11/extension and tests/test_m11_extension_capex.py). In every one the filing's
+# consolidated cash-flow statement shows the line as the only capex outflow of a complete investing
+# section, and its calculation makes it a -1 child of the investing total. LPG's label: "Payments for
+# vessels under construction and other capital expenditures for vessels". The prior YTD is kept from
+# both filings, so each policy's pick has its value. A new filing is added only after the same review.
+# (cik, taxonomy, namespace, tag, unit, period_start, period_end, fy, fp, form, accn, filed, value)
+_D = date.fromisoformat
+EXTENSION_FACT_SEED: list[tuple] = [
+    (1596993, "lpg", "http://dorianlpg.com/20260331", "PaymentsForVesselsUnderConstruction", "USD",
+     _D("2025-04-01"), _D("2026-03-31"), 2026, "FY", "10-K", "0001596993-26-000025", _D("2026-05-27"), 93_843_962.0),
+    (1596993, "lpg", "http://dorianlpg.com/20250930", "PaymentsForVesselsUnderConstruction", "USD",
+     _D("2025-04-01"), _D("2025-09-30"), 2026, "Q2", "10-Q", "0001596993-25-000049", _D("2025-11-06"), 16_312_969.0),
+    (1596993, "lpg", "http://dorianlpg.com/20260930", "PaymentsForVesselsUnderConstruction", "USD",
+     _D("2025-04-01"), _D("2025-09-30"), 2027, "Q2", "10-Q", "0001596993-26-000052", _D("2026-11-05"), 16_312_969.0),
+    (1596993, "lpg", "http://dorianlpg.com/20260930", "PaymentsForVesselsUnderConstruction", "USD",
+     _D("2026-04-01"), _D("2026-09-30"), 2027, "Q2", "10-Q", "0001596993-26-000052", _D("2026-11-05"), 57_256_911.0),
+]
+
+
+def sync_extension_facts(con: duckdb.DuckDBPyConnection) -> None:
+    """Make extension_facts equal EXTENSION_FACT_SEED, with period_days and period_kind derived as
+    companyfacts derives them (inclusive durations)."""
+    from src.ingestion.companyfacts import period_kind
+    rows = [(cik, tax, ns, tag, unit, start, end, (end - start).days + 1, period_kind((end - start).days + 1),
+             fy, fp, form, accn, filed, None, value)
+            for cik, tax, ns, tag, unit, start, end, fy, fp, form, accn, filed, value in EXTENSION_FACT_SEED]
+    if {tuple(r) for r in con.execute("SELECT * FROM extension_facts").fetchall()} == set(rows):
+        return
+    con.begin()
+    try:
+        con.execute("DELETE FROM extension_facts")
+        con.executemany("INSERT INTO extension_facts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+
+
 def sync_concept_map(con: duckdb.DuckDBPyConnection) -> None:
     """Make concept_map equal CONCEPT_SEED. The seed in code is the source of truth,
     so changed priorities and removed tags reach existing databases too."""
@@ -975,6 +1042,7 @@ def connect(path: str = str(config.DB_PATH)) -> duckdb.DuckDBPyConnection:
     migrate(con)
     con.execute(MACROS)
     sync_concept_map(con)
+    sync_extension_facts(con)
     sync_market_holidays(con)
     from src.db.lineage import sync_lineage
     sync_lineage(con)

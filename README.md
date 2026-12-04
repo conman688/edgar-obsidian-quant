@@ -127,7 +127,10 @@ Safeguards and limits:
   return across it is left out.
 - Survivorship: free prices exist only for companies listed today. On an average date 57% of
   active non-financial filers have no price (mostly later delisted), so results are an upper bound.
-- SIC codes (the financial exclusion) and tickers are today's, not as of each date.
+- Tickers are today's. SIC codes (the financial exclusion) are today's by default. `--sic as_of`
+  reads the FSN `sub` SIC known each month, dated by its zip's publication (none before
+  2020-12-22, SEC's oldest Last-Modified); `--sic as_filed` dates the same readings by their
+  filing. In both, a company with no reading yet is excluded and counted each month.
 
 ## Obsidian vault
 
@@ -193,6 +196,15 @@ masked, below 0.8 similarity counts as new), and forensics from facts already lo
 acquisitions and impairments of the latest fiscal year, the debt maturity schedule, and flags
 `debt_wall` (due within 2 years above cash), `acquisitive` (10% of market cap),
 `impairment` (5% of market cap). Flags are for checking by hand; they do not change the screen.
+
+Company-specific capex (M11 Phase 2d): companyfacts carries no filer taxonomy, so a capex total a
+filer tags only with its own element is missing. `extension_facts` holds reviewed rows only
+(`EXTENSION_FACT_SEED` in `src/db/schema.py`, loaded on connect), and the capex concept reads them
+beside `xbrl_facts`, from each row's filing date. Today: LPG's
+`lpg:PaymentsForVesselsUnderConstruction` for the FY to 2026-03-31 and the YTDs to 2025-09-30 and
+2026-09-30, the four filing/period pairs whose cash-flow statements show it as the only capex
+outflow of a complete investing section (evidence in `tests/fixtures/m11/extension`). A later
+filing adds nothing until it is reviewed the same way.
 
 `fetch-text` also reads cover shares per class (M11 Phase 2b) for each quarantined name whose
 share issue has the Phase 1 reason `no_cover_count`: `index.json`, then the filing's one
