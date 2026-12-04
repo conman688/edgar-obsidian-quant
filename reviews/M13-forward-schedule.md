@@ -1,5 +1,5 @@
 # Review: M13 step 6 on a schedule (`run forward`)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -165,6 +165,23 @@ All 23 focused forward, schedule and lock tests passed. I used temporary files a
   `test_publishing_never_replaces_a_record_another_writer_completed`. Red: the first failed (the
   partial record existed), m13-forward-c6-red.out in the checks folder. Green: forward schedule,
   runner and M9 ops: 96 passed (m13-forward-c6-green.out).
+
+## Re-check round 2 (Codex)
+
+Reviewed `5ca9188cdf5a87200c13f5e258fb490f26207b66` against `07c550e` and current main
+`1a9788a`. All 96 forward schedule, runner and M9 ops tests passed independently in 176.66
+seconds. C1–C4 remain agreed.
+
+- **C5 agree.** A second process attempting to open a writer during the actual fixture copy
+  received a DuckDB lock error. The native read-only connection protects the readiness check,
+  WAL check and copy. The saved snapshot matched the fixture source and the report digest.
+- **C6 agree.** Independently forced an error from the staged JSON's `fsync`. The final path
+  never appeared, and a same-day CLI retry published from the retained snapshot with the same
+  digest. In a separate probe, two publishers serialized concurrently and exactly one won.
+  The final JSON contained the winner's result and both staging files were cleaned up.
+
+The review is resolved. Both required jobs were running on the reviewed code head. Integrate
+current main and recheck the resulting exact head before merge if main advances.
 
 ## Outcome (user)
 
