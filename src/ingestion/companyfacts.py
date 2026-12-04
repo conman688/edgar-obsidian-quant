@@ -123,7 +123,7 @@ def _insert_batch(con: duckdb.DuckDBPyConnection, rows: list[tuple], api: tuple[
         """, [instant, api is None])
         refused = con.execute(f"""
             INSERT INTO facts_refused
-            SELECT b.cik, b.accn, l.ordered_at, ?, ?, now() FROM batch_filings b
+            SELECT b.cik, b.accn, l.ordered_at, l.source_sha256, ?, ?, now() FROM batch_filings b
             JOIN loaded_filings l ON l.cik = b.cik AND l.accn = b.accn
             WHERE {differs} AND NOT {trusted} AND ?
         """, [sha, instant, instant, api is None]).fetchall()[0][0]

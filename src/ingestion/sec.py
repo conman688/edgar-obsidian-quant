@@ -42,7 +42,7 @@ class SecClient:
         self.timeout = 60           # seconds, for the connect and for each read
 
     def _send(self, url: str, headers: dict | None = None, stream: bool = False,
-              retries: int = 5) -> requests.Response:
+              retries: int = 5, timeout: float | None = None) -> requests.Response:
         for attempt in range(retries):
             with self._lock:
                 wait = self._next - time.monotonic()
@@ -50,7 +50,8 @@ class SecClient:
                     time.sleep(wait)
                 self._next = max(self._next, time.monotonic()) + self._interval
             try:
-                r = self._session.get(url, headers=headers, stream=stream, timeout=self.timeout)
+                r = self._session.get(url, headers=headers, stream=stream,
+                                      timeout=self.timeout if timeout is None else min(timeout, self.timeout))
             except _BODY_ERRORS:
                 # One dropped connection killed the first live weekly run (RemoteDisconnected).
                 # Without stream=True the body is read here too, so a mid-body hangup lands here.
@@ -69,8 +70,9 @@ class SecClient:
             return r
         raise Throttled(f"SEC throttled after {retries} attempts: {url}")
 
-    def get(self, url: str, retries: int = 5) -> bytes:
-        return self._send(url, retries=retries).content
+    def get(self, url: str, retries: int = 5, timeout: float | None = None) -> bytes:
+        """`timeout` caps the connect and read timeouts below the client's own (M12-11, Codex C6)."""
+        return self._send(url, retries=retries, timeout=timeout).content
 
     def download(self, url: str, dest: Path, force: bool = False) -> dict:
         """Stream `url` to `dest` with a conditional GET. Returns the file's metadata.

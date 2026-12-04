@@ -58,7 +58,7 @@ class Sec:
     def __init__(self, docs=None, clock=None, latency=0.0):
         self.docs, self.calls, self.clock, self.latency = dict(docs or {}), [], clock, latency
 
-    def get(self, url, retries=5):
+    def get(self, url, retries=5, timeout=None):
         self.calls.append(url)
         if self.clock is not None:
             self.clock.t += self.latency
@@ -275,3 +275,154 @@ def test_a_daily_loaded_fact_is_invisible_before_its_filing_date(con):
     con.execute("INSERT INTO concept_map VALUES ('ltd_test', 'us-gaap', 'LongTermDebt', 'USD', 1)")
     assert concept(con, "ltd_test", date(2026, 12, 3)).fetchall() == []
     assert [r[7] for r in concept(con, "ltd_test", date(2026, 12, 4)).fetchall()] == [100]
+
+
+# --- review round 1 (Codex) ----------------------------------------------------------------
+
+class Wall:
+    """A wall clock that advances with each fake request."""
+    def __init__(self, start):
+        self.t = start
+
+    def __call__(self):
+        return self.t
+
+
+def test_c1_an_api_load_is_stamped_with_its_response_time(con):
+    from datetime import timedelta
+    wall = Wall(datetime(2026, 12, 5, 4, 0))
+    con.execute("INSERT INTO facts_pending VALUES (?, ?, '10-Q', DATE '2026-12-04', DATE '2026-12-04', 0, NULL)", [CIK, ACCN])
+
+    def slow():
+        wall.t += timedelta(minutes=5)                                 # the response lands at 04:05
+        return json.dumps(debt_doc(q10(110))).encode()
+    fd.fetch(con, Sec({api(CIK): slow}), now=datetime(2026, 12, 5, 4, 0), wall=wall)
+    assert order(con) == ("api", datetime(2026, 12, 5, 4, 5))
+    assert bulk(con, 90, datetime(2026, 12, 5, 4, 3)).refused == 1 and debt(con) == [110]
+    bulk(con, 120, datetime(2026, 12, 5, 4, 6))
+    assert debt(con) == [120]
+
+
+def test_c2_the_listed_cik_is_queued_not_the_path_folder(con):
+    day = date(2026, 12, 4)
+    body = idx(("10-Q", "A INC", CIK, "20261204", ACCN)).replace(f"edgar/data/{CIK}/".encode(), b"edgar/data/920/")
+    fd.discover(con, Sec({index_of(day): body}), today=day, now=datetime(2026, 12, 5, 4, 0))
+    assert con.execute("SELECT cik FROM facts_pending").fetchall() == [(CIK,)]
+
+
+def test_c2_a_payload_for_another_company_writes_nothing(con):
+    con.execute("INSERT INTO facts_pending VALUES (?, ?, '10-Q', DATE '2026-12-04', DATE '2026-12-04', 0, NULL)", [CIK, ACCN])
+    got = fd.fetch(con, Sec({api(CIK): json.dumps(debt_doc(q10(110), cik=2345)).encode()}), now=datetime(2026, 12, 5, 4, 0))
+    assert con.execute("SELECT count(*) FROM xbrl_facts").fetchone() == (0,)
+    assert got["failed"] == 1 and "2345" in con.execute("SELECT last_error FROM facts_pending").fetchone()[0]
+
+
+def test_c3_a_malformed_body_fails_only_its_company(con):
+    from src import ops
+    other = 5678
+    for c, a in ((CIK, ACCN), (other, "0000005678-26-000001")):
+        con.execute("INSERT INTO facts_pending VALUES (?, ?, '10-Q', DATE '2026-12-04', DATE '2026-12-04', 0, NULL)", [c, a])
+    got = fd.fetch(con, Sec({api(CIK): b"{not json", api(other): json.dumps(
+        debt_doc(q10(5, accn="0000005678-26-000001"), cik=other)).encode()}), now=datetime(2026, 12, 5, 4, 0))
+    assert got["loaded"] == 1 and got["failed"] == 1
+    assert con.execute("SELECT cik, attempts FROM facts_pending").fetchall() == [(CIK, 1)]
+    assert any("failed" in w for w in ops.facts_daily_warnings(con, date(2026, 12, 4), None))
+
+
+def test_c3_work_never_attempted_is_a_warning_too(con):
+    from src import ops
+    con.execute("INSERT INTO facts_pending VALUES (?, ?, '10-Q', DATE '2026-12-04', DATE '2026-12-04', 0, NULL)", [CIK, ACCN])
+    assert any("deferred" in w for w in ops.facts_daily_warnings(con, date(2026, 12, 4), None))
+
+
+def test_c4_a_damaged_eligible_row_rejects_the_index_and_a_clean_empty_one_closes(con):
+    day = date(2026, 12, 4)
+    good = idx(("10-Q", "A INC", CIK, "20261204", ACCN))
+    damaged = good[:good.rindex(b"edgar/")] + b"edgar/da\n"
+    sec = Sec({index_of(day): damaged})
+    fd.discover(con, sec, today=day, now=datetime(2026, 12, 5, 4, 0))
+    fd.discover(con, sec, today=date(2026, 12, 7), now=datetime(2026, 12, 8, 4, 0))
+    assert con.execute("SELECT status FROM facts_index_days WHERE day = ?", [day]).fetchone() == ("error",)
+    assert con.execute("SELECT count(*) FROM facts_pending").fetchone() == (0,)
+    sec.docs[index_of(day)] = good
+    fd.discover(con, sec, today=date(2026, 12, 7), now=datetime(2026, 12, 8, 4, 0))
+    assert con.execute("SELECT cik FROM facts_pending").fetchall() == [(CIK,)]
+    con2 = connect(":memory:")
+    clean = Sec({index_of(day): idx(("8-K", "B INC", 99, "20261204", "0000000099-26-000001")),
+                 index_of(date(2026, 12, 7)): idx()})
+    fd.discover(con2, clean, today=day, now=datetime(2026, 12, 5, 4, 0))
+    fd.discover(con2, clean, today=date(2026, 12, 7), now=datetime(2026, 12, 8, 4, 0))
+    assert con2.execute("SELECT status, n_filings FROM facts_index_days WHERE day = ?", [day]).fetchone() == ("closed", 0)
+
+
+def test_c5_old_days_and_old_accessions_stay_eligible_until_read(con):
+    day = date(2026, 11, 2)
+    sec = Sec()
+    fd.discover(con, sec, today=day, now=datetime(2026, 11, 3, 4, 0))
+    fd.discover(con, sec, today=date(2026, 11, 20), now=datetime(2026, 11, 21, 4, 0))   # 18 days of 503s
+    assert day in fd.days_to_read(con, date(2026, 11, 23))
+    sec.docs[index_of(day)] = idx(("10-Q", "A INC", CIK, "20261102", ACCN))
+    for d in fd.days_to_read(con, date(2026, 11, 23)):
+        sec.docs.setdefault(index_of(d), idx())
+    fd.discover(con, sec, today=date(2026, 11, 23), now=datetime(2026, 11, 24, 4, 0))
+    got = fd.fetch(con, Sec({api(CIK): json.dumps(debt_doc(q10(1, filed="2026-11-02"))).encode()}),
+                   now=datetime(2026, 12, 30, 4, 0))                      # 37 days after discovery
+    assert got["loaded"] == 1 and debt(con) == [1]
+
+
+def test_c5_edgar_holidays_are_not_requested(con):
+    sec = Sec({index_of(date(2026, 11, 25)): idx(), index_of(date(2026, 11, 27)): idx()})
+    fd.discover(con, sec, today=date(2026, 11, 25), now=datetime(2026, 11, 26, 4, 0))
+    fd.discover(con, sec, today=date(2026, 11, 27), now=datetime(2026, 11, 28, 4, 0))
+    assert index_of(date(2026, 11, 26)) not in sec.calls                  # Thanksgiving
+    assert fd.days_to_read(con, date(2026, 11, 30)) == [date(2026, 11, 27), date(2026, 11, 30)]
+
+
+def test_c6_one_deadline_covers_discovery_and_fetch(con):
+    clock = Clock()
+    days = fd._weekdays(date(2026, 11, 23), date(2026, 12, 4))
+    con.execute("INSERT INTO facts_index_days VALUES (DATE '2026-11-20', 'closed', TIMESTAMP '2026-11-21 04:00', 0, NULL)")
+    con.execute("INSERT INTO facts_pending VALUES (?, ?, '10-Q', DATE '2026-11-20', DATE '2026-11-20', 0, NULL)", [CIK, ACCN])
+    sec = Sec({index_of(d): idx() for d in days}, clock=clock, latency=90.0)
+    r = fd.run(con, sec, date(2026, 12, 4), now=datetime(2026, 12, 5, 4, 0), budget_s=600, clock=clock)
+    assert clock.t <= 600 + 90
+    assert r["discover"]["stopped"] == "budget" and api(CIK) not in sec.calls
+    assert con.execute("SELECT count(*) FROM facts_pending").fetchone() == (1,)
+
+
+def test_c6_a_request_never_waits_past_the_deadline(con):
+    clock = Clock()
+    seen = []
+
+    class Timed(Sec):
+        def get(self, url, retries=5, timeout=None):
+            seen.append(timeout)
+            return super().get(url, retries)
+    con.execute("INSERT INTO facts_pending VALUES (?, ?, '10-Q', DATE '2026-12-04', DATE '2026-12-04', 0, NULL)", [CIK, ACCN])
+    clock.t = 590.0
+    fd.fetch(con, Timed({api(CIK): json.dumps(debt_doc(q10(1))).encode()}), now=datetime(2026, 12, 5, 4, 0),
+             deadline=600.0, clock=clock)
+    assert seen and seen[-1] <= 10.0
+
+
+def test_c7_a_refusal_keeps_both_payload_hashes(con):
+    api_load(con, 100, datetime(2026, 12, 5, 4, 0))
+    prior = con.execute("SELECT source_sha256 FROM loaded_filings").fetchone()[0]
+    bulk(con, 90, None, sha="refused")
+    bulk(con, 120, datetime(2026, 12, 5, 8, 0), sha="later")
+    assert con.execute("SELECT prior_sha256, bulk_sha256 FROM facts_refused").fetchall() == [(prior, "refused")]
+
+
+def test_c6_the_real_client_passes_the_shorter_timeout():
+    from src.ingestion.sec import SecClient
+    c, seen = SecClient("test test@example.com"), []
+
+    class R:
+        status_code, content = 200, b"{}"
+
+        def raise_for_status(self):
+            pass
+    c._session.get = lambda url, headers=None, stream=False, timeout=None: seen.append(timeout) or R()
+    c.get("https://www.sec.gov/x", retries=1, timeout=7.5)
+    c.get("https://www.sec.gov/x", retries=1, timeout=900)
+    assert seen == [7.5, 60]

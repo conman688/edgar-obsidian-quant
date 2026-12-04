@@ -1,5 +1,5 @@
 # Review: M12 item 11 daily facts refresh (build)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -154,7 +154,41 @@ findings below matches `729422f`. Reproductions used in-memory DuckDB and fake S
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1. Red: 11 new tests failed, 16 passed (edgar-obsidian-quant-checks/m12-11/r1_red.out).
+Green: facts-daily 27 passed; with daily publish, ingest, ingest recovery, M9 ops: 87 passed
+(r1_green.out).
+
+- C1 fixed. `fetch` stamps each API load with the time its response arrived (`wall()` after the
+  GET), not the run start. `test_c1_an_api_load_is_stamped_with_its_response_time`: run 04:00,
+  response 04:05 -> ordered_at 04:05; a 04:03 bulk is refused; a 04:06 bulk replaces.
+- C2 fixed. `parse_index` queues the listed CIK, not the path folder. A payload must name the
+  requested CIK (`doc["cik"]`), else nothing of it is written and the company is failed with the
+  reason. Tests `test_c2_the_listed_cik_is_queued_not_the_path_folder`,
+  `test_c2_a_payload_for_another_company_writes_nothing`. A shared accession still loads under each
+  company whose own payload carries it (the per-company accession filter is unchanged).
+- C3 fixed. Decoding, CIK check, row building and the load run inside the per-company handler; a
+  failure is counted (`failed`), recorded on that company's pending rows, and the queue goes on.
+  Health now separates failed, not-in-companyfacts-yet and deferred (never requested) accessions.
+  Tests `test_c3_a_malformed_body_fails_only_its_company`, `test_c3_work_never_attempted_is_a_warning_too`.
+- C4 fixed. `parse_index` needs the header and the dashed separator; a row whose first token is an
+  eligible form and that does not parse rejects the whole index (the day stays `error`). An index
+  with no eligible rows is valid and closes under the date rule.
+  `test_c4_a_damaged_eligible_row_rejects_the_index_and_a_clean_empty_one_closes`.
+- C5 fixed. No terminal state from age: `absent` and the 14-day expiry are gone. Days are EDGAR
+  business days (`calendar.edgar_holidays`), so a holiday is never requested; any other day stays
+  `error` and is read every run (and warned) until it succeeds. Pending rows stay until loaded by
+  either path. Tests `test_c5_old_days_and_old_accessions_stay_eligible_until_read` (18 days of
+  failures, then loaded 37 days after discovery), `test_c5_edgar_holidays_are_not_requested`
+  (Thanksgiving 2026-11-26 skipped). A one-off federal closure would stay a warning until resolved
+  by hand; I left that out of scope.
+- C6 fixed. `run` sets one deadline for both phases; discovery checks it before each index request
+  and stops after 3 consecutive throttled answers too; every request's timeout is at most the time
+  left (`SecClient.get(..., timeout=)`, capped at the client's own 60 s;
+  `test_c6_the_real_client_passes_the_shorter_timeout` was red with a TypeError first). `test_c6_one_deadline_covers_discovery_and_fetch` (10
+  index days at 90 s on a 600 s budget: discovery stops, no API request, pending kept),
+  `test_c6_a_request_never_waits_past_the_deadline` (10 s left -> timeout <= 10 s).
+- C7 fixed. `facts_refused.prior_sha256` keeps the accepted payload's hash at the refusal
+  (migration 27 is unmerged, so edited in place). `test_c7_a_refusal_keeps_both_payload_hashes`.
 
 ## Re-check (Codex)
 

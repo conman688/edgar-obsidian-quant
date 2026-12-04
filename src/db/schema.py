@@ -841,6 +841,7 @@ CREATE TABLE IF NOT EXISTS facts_refused (
     cik           INTEGER   NOT NULL,
     accn          VARCHAR   NOT NULL,
     ordered_at    TIMESTAMP,
+    prior_sha256  VARCHAR,                    -- the accepted payload the refusal protected (Codex C7)
     bulk_sha256   VARCHAR,
     bulk_instant  TIMESTAMP,
     seen_at       TIMESTAMP NOT NULL

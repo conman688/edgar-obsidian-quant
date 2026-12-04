@@ -179,10 +179,19 @@ def _refreshed_prices(steps: list[dict]) -> bool:
 
 def facts_daily_warnings(con, today: date, started: datetime | None) -> list[str]:
     """M12 item 11: what the daily facts step left undone, and replacements a bulk was refused."""
+    from src.ingestion.facts_daily import NOT_YET
     w = []
-    n = con.execute("SELECT count(*) FROM facts_pending WHERE attempts > 0").fetchall()[0][0]
-    if n:
-        w.append(f"facts-daily: {n:,} accession(s) still pending after a fetch (retried next run)")
+    failed, waiting, deferred = con.execute(
+        f"SELECT count(*) FILTER (WHERE attempts > 0 AND last_error <> '{NOT_YET}'), "
+        f"count(*) FILTER (WHERE last_error = '{NOT_YET}'), count(*) FILTER (WHERE attempts = 0) "
+        "FROM facts_pending").fetchall()[0]
+    if failed:
+        w.append(f"facts-daily: {failed:,} accession(s) failed to load (request or payload; retried next run)")
+    if waiting:
+        w.append(f"facts-daily: {waiting:,} accession(s) not in companyfacts yet (retried next run)")
+    if deferred:
+        w.append(f"facts-daily: {deferred:,} accession(s) deferred, never requested (budget or SEC refusals; "
+                 "retried next run)")
     days = [str(d) for (d,) in con.execute("SELECT day FROM facts_index_days WHERE status = 'error' AND day < ? "
                                            "ORDER BY day", [today]).fetchall()]
     if days:
