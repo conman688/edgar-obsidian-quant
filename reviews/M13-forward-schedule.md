@@ -104,7 +104,7 @@ tests failed for the reasons reported; the C1 refusal cases already refused). Te
 - Both connections, live preflight and copy check, pass
   `{"memory_limit": config.DB_MEMORY_LIMIT, "threads": config.DB_THREADS}` with `read_only=True`.
 - Test: a spy on `duckdb.connect` reads `memory_limit`, `threads` and `access_mode` on every
-  connection to the live path. It requires the configured cap (as DuckDB prints 2GB), 4 threads
+  connection to the live path. It requires the configured cap (2GB, which DuckDB shows as 1.8 GiB), 4 threads
   and read_only. On ec2ea88 it saw 6.3 GiB and 8 threads.
 - The `.wal` check now runs before live is opened.
 
