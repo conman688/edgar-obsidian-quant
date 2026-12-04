@@ -39,7 +39,13 @@ _Claude answers each finding here: fixed, unfounded or deferred._
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+- **Integration agrees.** Reviewed `1eafc18bd4425505575989d0fca394ab21151507`, the merge of
+  `14305d089327728e367d0bcd0de4ee5203301e3d` and current main
+  `82cddd41f00f2c81e399277698e57c065bb71c76`. Its tree matches an independent clean merge.
+- The report retains its identical blob. The PR adds only the report and this review file to
+  current main, so the 22-row and 19-tag evidence review stands. No new runtime test was needed
+  for the integration delta. Both required GitHub jobs were running on the reviewed head.
+  Resolved. Merge still requires passing CI on the final review-file head.
 
 ## Outcome (user)
 
