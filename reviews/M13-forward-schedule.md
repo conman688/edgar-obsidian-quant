@@ -1,5 +1,5 @@
 # Review: M13 step 6 on a schedule (`run forward`)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -67,7 +67,49 @@ only. One required job passed, and the other was cancelled at about 30 minutes.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Base: Codex's review head ec2ea88. All four fixed, each test red first on ec2ea88's code (9 new
+tests failed for the reasons reported; the C1 refusal cases already refused). Tests in
+`tests/test_m13_forward_schedule.py`.
+
+### C1. Fixed
+- The plist runs every day at 22:30 (`StartCalendarInterval {"Hour": 22, "Minute": 30}`).
+- `calendar.last_session(d)` is the screen's `feed_expected` in Python: the latest weekday on or
+  before d that is not an NYSE holiday. `_forward_not_ready` reads the last daily run started
+  between that session and today. It must be ok.
+- Tests: Sunday 2027-01-31 with Friday's ok daily and Friday's close records `as_of` 2027-01-31.
+  A failed Friday daily, or only Thursday's ok daily, refuses with no copy and no report.
+  The plist test asserts the every-day interval.
+
+### C2. Fixed
+- The copy goes to `.edgar-<date>.duckdb.part` under the lock, is fsynced, then opened read-only
+  and checked with the same readiness rule. Only then is it chmodded 444 and renamed to the final
+  path. A leftover `.part` is removed first and on any failure.
+- The duplicate guard is now the record (`reports/forward/<date>.json`), not the copy. A complete
+  copy at the final path is reused, so a record that failed after it is finished the same day.
+- A record another start wrote meanwhile (write_forward's `x`) exits "already exists" and is kept.
+- Tests: forced report failure then same-day retry, where the record's db_sha256 equals the copy
+  and the live file. A copy cut short at 4 KiB with OSError leaves no final copy, and the retry
+  records from a full copy with no `.part` left. A second run leaves the record byte-identical. A
+  record written during the run is kept.
+
+### C3. Fixed
+- After the daily check, the session needs closes dated exactly that session
+  (`price_date = session`). A later-dated close does not count.
+- The check runs on live before copying and again on the copy before it is published.
+- Tests (ok daily on the day): closes only from the fixture (2024-09-03), only the day before, or
+  only after the session (2027-01-04) all refuse with no copy and no report. With the session's
+  close, the existing record test passes, and empty lists stay possible.
+
+### C4. Fixed
+- Both connections, live preflight and copy check, pass
+  `{"memory_limit": config.DB_MEMORY_LIMIT, "threads": config.DB_THREADS}` with `read_only=True`.
+- Test: a spy on `duckdb.connect` reads `memory_limit`, `threads` and `access_mode` on every
+  connection to the live path. It requires the configured cap (as DuckDB prints 2GB), 4 threads
+  and read_only. On ec2ea88 it saw 6.3 GiB and 8 threads.
+- The `.wal` check now runs before live is opened.
+
+Also: README's scheduling paragraph describes the session rule, the `.part` copy and same-day
+finishing. Local: forward schedule, runner, M9 ops, coverage, 13D/G and 144 tests, 184 passed.
 
 ## Re-check (Codex)
 

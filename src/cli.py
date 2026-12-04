@@ -565,45 +565,88 @@ RUN_STEPS = {"weekly": [["ingest", "all"], ["screen"], ["fetch-text"], ["sync-va
              "daily": [["ingest", "form4", "--strict"], ["ingest", "prices", "--strict"], ["sync-vault"]]}
 
 
-# M13 step 6 on a schedule: `run forward` (weekdays 22:30, after the daily) records a forward
+# M13 step 6 on a schedule: `run forward` (every day at 22:30, after the daily) records a forward
 # month-end from a copy of that day. Records go where `m13-forward` writes them by hand.
 FORWARD_REPORTS = "reports"
 
 
-def _run_forward() -> None:
-    """On a forward month-end (m13.forward_date_problem: from 2026-12-31, on the day), once today's
-    daily run finished ok: copy the live file under the run lock, so no run is mid-write, then
-    record from the read-only copy exactly as `m13-forward` does. Any other day does nothing."""
-    import argparse
+def _forward_not_ready(con, today: date) -> str | None:
+    """Why the database cannot record `today`'s month-end, or None. The month-end's market session
+    (calendar.last_session: a weekend or holiday month-end reads the session before, Codex C1) needs
+    its daily run, the last one since then, finished ok, and closes dated that session (C3): an ok
+    daily is no proof of the closes, and a later-dated close is no proof of that session's."""
+    from src.db.calendar import last_session
+    session = last_session(today)
+    st = con.execute("SELECT status FROM run_log WHERE job = 'daily' AND CAST(started AS DATE) BETWEEN ? AND ? "
+                     "ORDER BY started DESC LIMIT 1", [session, today]).fetchall()
+    if not st or st[0][0] != "ok":
+        return (f"the daily run for the {session} session {'is ' + st[0][0] if st else 'has not run'}; "
+                "the record needs that session's closes")
+    if not con.execute("SELECT count(*) FROM prices WHERE price_date = ?", [session]).fetchone()[0]:
+        newest = con.execute("SELECT max(price_date) FROM prices").fetchone()[0]
+        return f"no close dated the {session} session (newest close {newest})"
+    return None
+
+
+def _forward_copy(today: date) -> Path:
+    """Today's read-only copy of the live file, taken under the run lock so no run is mid-write.
+    It is copied to a .part file, checked, and only then renamed into place: a copy at the final
+    path is always complete, so a record that failed after it can be finished from it the same day
+    (Codex C2). The live file is opened read-only with the project's caps (C4)."""
     import os
+    import duckdb
+    copy = config.DATA_DIR / "m13-forward" / f"edgar-{today}.duckdb"
+    part = copy.with_name(f".{copy.name}.part")
+    caps = {"memory_limit": config.DB_MEMORY_LIMIT, "threads": config.DB_THREADS}
+    try:
+        with ops.run_lock(config.DATA_DIR / ".run.lock"):
+            if copy.exists():
+                return copy
+            part.unlink(missing_ok=True)                          # a copy cut short earlier
+            if Path(str(config.DB_PATH) + ".wal").exists():
+                sys.exit(f"not recorded: {config.DB_PATH}.wal exists; the file alone is not the database")
+            with duckdb.connect(str(config.DB_PATH), read_only=True, config=caps) as con:   # never writes live
+                problem = _forward_not_ready(con, today)
+            if problem:
+                sys.exit(f"not recorded: {problem}")
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                shutil.copyfile(config.DB_PATH, part)
+                with open(part, "rb+") as f:
+                    os.fsync(f.fileno())
+                with duckdb.connect(str(part), read_only=True, config=caps) as con:
+                    problem = _forward_not_ready(con, today)
+                if problem:
+                    raise RuntimeError(f"the copy differs from the live file: {problem}")
+                os.chmod(part, 0o444)
+                os.replace(part, copy)
+            finally:
+                part.unlink(missing_ok=True)
+    except ops.RunLocked as e:
+        sys.exit(f"not started: {e}")
+    return copy
+
+
+def _run_forward() -> None:
+    """On a forward month-end (m13.forward_date_problem: from 2026-12-31, on the day) whose session
+    is ready (_forward_not_ready): record from today's copy exactly as `m13-forward` does. Any other
+    day does nothing. The record is written once: an existing one is kept as it is."""
+    import argparse
     from src import m13
     today = m13.today()
     problem = m13.forward_date_problem(today, today)
     if problem:
         print(f"no forward record today: {problem}")
         return
-    copy = config.DATA_DIR / "m13-forward" / f"edgar-{today}.duckdb"
-    if copy.exists():
-        sys.exit(f"not recorded: {copy} already exists; a month-end is recorded once")
+    done = Path(FORWARD_REPORTS) / "forward" / f"{today}.json"
+    if done.exists():
+        sys.exit(f"not recorded: {done} already exists; a month-end is recorded once")
+    copy = _forward_copy(today)
     try:
-        with ops.run_lock(config.DATA_DIR / ".run.lock"):
-            import duckdb
-            con = duckdb.connect(str(config.DB_PATH), read_only=True)       # the job never writes live
-            st = con.execute("SELECT status FROM run_log WHERE job = 'daily' AND CAST(started AS DATE) = ? "
-                             "ORDER BY started DESC LIMIT 1", [today]).fetchall()
-            con.close()
-            if not st or st[0][0] != "ok":
-                sys.exit(f"not recorded: today's daily run {'is ' + st[0][0] if st else 'has not run'}; "
-                         "the record needs the day's closes")
-            if Path(str(config.DB_PATH) + ".wal").exists():
-                sys.exit(f"not recorded: {config.DB_PATH}.wal exists; the file alone is not the database")
-            copy.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(config.DB_PATH, copy)
-            os.chmod(copy, 0o444)
-    except ops.RunLocked as e:
-        sys.exit(f"not started: {e}")
-    cmd_m13_forward(argparse.Namespace(db=str(copy), live=str(config.DB_PATH), as_of=today, helped="",
-                                       reports=FORWARD_REPORTS))
+        cmd_m13_forward(argparse.Namespace(db=str(copy), live=str(config.DB_PATH), as_of=today, helped="",
+                                           reports=FORWARD_REPORTS))
+    except FileExistsError:                                    # another start wrote it meanwhile
+        sys.exit(f"not recorded: {done} already exists; a month-end is recorded once")
 
 
 def cmd_run(args) -> None:

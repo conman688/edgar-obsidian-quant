@@ -64,6 +64,14 @@ def nyse_holidays(year: int) -> list[date]:
     return sorted({d for d in days if d} | {d for d in ONE_OFF if d.year == year})
 
 
+def last_session(d: date) -> date:
+    """The market session a date's closes come from: the latest weekday on or before d that is not
+    an NYSE holiday (the screen's feed_expected, in Python)."""
+    while d.weekday() > 4 or d in nyse_holidays(d.year):
+        d -= timedelta(days=1)
+    return d
+
+
 def holidays(first: int = 1990, last: int = 2045) -> list[date]:
     return [d for y in range(first, last + 1) for d in nyse_holidays(y)]
 

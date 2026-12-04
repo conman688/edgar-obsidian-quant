@@ -45,8 +45,9 @@ TABLES = ("xbrl_facts", "loaded_filings", "companies", "tickers", "prices", "spl
           "price_status", "form4_transactions", "form4_filings", "form4_index", "filing_sections", "person")
 SCHEDULE = {"weekly": {"Weekday": 6, "Hour": 7, "Minute": 0},                  # Saturday 07:00
             "daily": [{"Weekday": d, "Hour": 21, "Minute": 0} for d in range(1, 6)],   # Mon-Fri 21:00
-            # M13 step 6: after the daily; does nothing except on a forward month-end.
-            "forward": [{"Weekday": d, "Hour": 22, "Minute": 30} for d in range(1, 6)]}  # Mon-Fri 22:30
+            # M13 step 6: after the daily; does nothing except on a forward month-end. Every day,
+            # since a calendar month-end can fall on a weekend (Codex C1).
+            "forward": {"Hour": 22, "Minute": 30}}                                     # daily 22:30
 
 
 def _gb(n: float) -> str:
