@@ -87,6 +87,9 @@ _DATED_INPUTS = {
     "security": ("(SELECT r.cik, r.accn, r.filed, r.status, c.symbol, c.kind FROM security_reads r "
                  "LEFT JOIN security_covers c USING (cik, accn))", "filed",
                  "cik, accn, filed, status, symbol, kind"),
+    # M11 2d reviewed company-specific totals, dated by their filing like any fact.
+    "extension_facts": ("extension_facts", "{key}", "cik, taxonomy, namespace, tag, unit, period_start, period_end, "
+                        "period_days, period_kind, fy, fp, form, accn, filed, value"),
     # M11 2b cover reads with their class facts, dated by the filing: a read (or a re-read under a
     # new parser) moves every snapshot from that filing date on.
     "cover_shares": ("(SELECT q.cik, q.accn, q.filed, q.parser, q.status, s.fact, s.member, s.shares, s.symbol, "

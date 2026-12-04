@@ -113,19 +113,22 @@ def active_edges_sql() -> str:
 
 
 def lineage_facts_sql(policy: str = "as_first_reported") -> str:
-    """xbrl_facts plus each active edge's predecessor facts under the successor's CIK, with their own
+    """The facts (FACTS: xbrl_facts and the reviewed extension rows) plus each active edge's
+    predecessor facts under the successor's CIK, with their own
     accession and filing date. A fact the successor also reports (same accession, taxonomy, tag, unit,
     period start and end) is kept once, as the successor's (C2), but only when the successor's copy
     is one the resolver may read on $as_of under the policy: a copy filed later never hides a
     known one (review C1). Binds $as_of."""
-    from src.db.pit import admissible_sql
+    from src.db.pit import FACTS, admissible_sql
     return f"""(
-    WITH e AS ({active_edges_sql()})
-    SELECT * FROM xbrl_facts
+    -- NOT MATERIALIZED: each of the three reads keeps its own filters on the scan; a materialized x
+    -- would hold every fact row once per reader (Codex P2-3 C3).
+    WITH e AS ({active_edges_sql()}), x AS NOT MATERIALIZED ({FACTS})
+    SELECT * FROM x
     UNION ALL
     SELECT f.* REPLACE (e.successor_cik AS cik)
-    FROM xbrl_facts f JOIN e ON f.cik = e.predecessor_cik
-    WHERE NOT EXISTS (SELECT 1 FROM xbrl_facts s
+    FROM x f JOIN e ON f.cik = e.predecessor_cik
+    WHERE NOT EXISTS (SELECT 1 FROM x s
                       WHERE s.cik = e.successor_cik AND s.accn = f.accn AND s.taxonomy = f.taxonomy
                         AND s.tag = f.tag AND s.unit = f.unit AND s.period_start = f.period_start
                         AND s.period_end = f.period_end
