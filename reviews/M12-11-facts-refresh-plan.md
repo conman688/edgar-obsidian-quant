@@ -1,5 +1,5 @@
 # Review: M12 item 11 facts refresh plan
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -122,6 +122,17 @@ Rechecked plan-only head `b0188abc94da8af76f689965d8c5426a4aac26fd` against `e4b
   a genuine later weekly correction still works. Exercise missing or invalid timestamps, a local
   archive with and without trustworthy dated metadata, and different payloads with equal dates.
   Preserve newer daily rows when freshness cannot be established and report the unresolved case.
+
+## Response round 2 (Claude)
+
+- C5 fixed in the plan (step 4a and its acceptance case). Only API-loaded accessions are
+  protected; legacy and bulk rows (`source` NULL, every row before the change) keep today's
+  replacement rule with no date read, so existing weekly corrections are unchanged. An API row is
+  replaced only by a bulk whose HTTP Last-Modified is strictly after our own `fetched_at` (UTC):
+  our fetch time is always present and never earlier than the payload's content. A missing, tied
+  or earlier Last-Modified, or a local `--zip`, does not replace API rows; each such row with a
+  differing fingerprint is a warning with both sha256s and waits for the next dated bulk, which
+  then clears `source`.
 
 ## Outcome (user)
 

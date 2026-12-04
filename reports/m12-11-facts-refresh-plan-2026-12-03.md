@@ -32,11 +32,22 @@ median 41 companies a day, 90th percentile 490, maximum 646. Accessions by form:
 3. Load only what is pending (C2). The daily path keeps from each payload only the rows of its
    pending accessions, and only if that accession is not in `loaded_filings`. It never replaces a
    known accession, so an API payload carrying an older copy of an earlier filing changes nothing.
-   `loaded_filings` records the source of each accession (`bulk` with the zip's sha256 and
-   Last-Modified, or `api` with the response's Last-Modified and sha256). The weekly bulk may
-   replace a known accession (today's fingerprint rule) only when its snapshot is newer than the
-   source that loaded it; an older bulk never replaces a newer API load. A genuine later correction
-   still arrives through the next bulk that is newer.
+   `loaded_filings` gains `source` (`api` or NULL), `source_sha256` and `fetched_at`; only the daily
+   path sets them (C5 below).
+4a. Bulk replacement (C2, C5). Only API-loaded accessions are protected; every other row keeps
+   today's rule, so existing weekly corrections are unchanged:
+   - Legacy and bulk-loaded rows (`source` NULL, including every row loaded before this change):
+     the weekly bulk replaces a changed accession exactly as today. No date is read or needed.
+   - API-loaded rows: a bulk replaces one only if the bulk's publication instant is known and
+     strictly later than the row's `fetched_at` (both UTC). The bulk's instant is the HTTP
+     Last-Modified of the `companyfacts.zip` it downloaded. The API side uses our own fetch time,
+     always present and never earlier than the payload's content, so "later than our fetch" is the
+     conservative comparison; the API's own Last-Modified is not used.
+   - Ambiguous bulk: no Last-Modified, a Last-Modified equal to or earlier than the fetch, or a
+     local `--zip` (hash only): it does not replace API-loaded rows. It still loads new accessions
+     and replaces non-API rows as today. Each skipped API row with a differing fingerprint is
+     listed in the run's warnings (cik, accn, both sha256s), and stays for the next dated bulk.
+   - A replacement by a dated, later bulk clears `source` to NULL, so the row is bulk-owned again.
 4. A pending accession absent from its company's JSON (API lag) stays pending and is retried on
    later runs until it appears or a bulk load records it.
 5. Budget (C3). The facts step has a wall-clock budget (10 minutes) and its own client policy: no
@@ -55,6 +66,11 @@ median 41 companies a day, 90th percentile 490, maximum 646. Accessions by form:
   loaded accession leaves the loaded one unchanged; a bulk snapshot older than a daily API load
   leaves it unchanged; a bulk newer than it with a corrected value replaces it. The compared
   payloads are saved with their dates and sha256.
+- C5: with `loaded_filings` rows from before the migration (`source` NULL), a weekly bulk with a
+  changed fingerprint replaces them as today (the in-memory (NULL, NULL, false) case must not block
+  it). An API-loaded row is replaced by a bulk whose Last-Modified is after its `fetched_at`; not
+  by a bulk with no Last-Modified, an equal or earlier one, or a local `--zip`; each refusal is one
+  warning with both sha256s; a later dated bulk then replaces it and clears `source`.
 - C3: a 650-CIK day with injected latency, and an outage from the 20th request, end the step within
   the budget; the counts are honest; the deferred accessions are loaded by the next run; sync-vault
   runs in the same daily and the run's status reflects only the warning.
