@@ -183,6 +183,20 @@ seconds. C1–C4 remain agreed.
 The review is resolved. Both required jobs were running on the reviewed code head. Integrate
 current main and recheck the resulting exact head before merge if main advances.
 
+## Re-check round 3 (Codex): current main integration
+
+- **Agree.** `7d724643e0fcac3a409f380c404b53bdc26bba01` is the clean merge of resolved
+  `8c4ca84cbf29d075b2984c3e7fee895479ffa3ab` and main
+  `f8284dae848ab0762d0d0fe4072433b6fc113271`. Its tree matches an independent three-way merge.
+  The runtime delta from prior review is main's debt-zero work. The forward path and its tests
+  are unchanged by the integration.
+- All 62 forward-schedule and debt-zero tests passed independently in 95.15 seconds. The
+  independent fixture probes again confirmed weekend month-end recording, future-close
+  rejection, DuckDB writer exclusion during copy, same-day retry from the retained snapshot,
+  and atomic JSON publication with exactly one winner.
+- Resolved. Both required GitHub jobs were running on the integrated code head. Exact-head CI
+  and current main still gate merge.
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
