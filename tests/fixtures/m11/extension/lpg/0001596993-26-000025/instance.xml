@@ -1,0 +1,256 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xbrl
+  xmlns="http://www.xbrl.org/2003/instance"
+  xmlns:country="http://xbrl.sec.gov/country/2025"
+  xmlns:cyd="http://xbrl.sec.gov/cyd/2025"
+  xmlns:dei="http://xbrl.sec.gov/dei/2025"
+  xmlns:ecd="http://xbrl.sec.gov/ecd/2025"
+  xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+  xmlns:link="http://www.xbrl.org/2003/linkbase"
+  xmlns:lpg="http://dorianlpg.com/20260331"
+  xmlns:srt="http://fasb.org/srt/2025"
+  xmlns:us-gaap="http://fasb.org/us-gaap/2025"
+  xmlns:utr="http://www.xbrl.org/2009/utr"
+  xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+  xmlns:xlink="http://www.w3.org/1999/xlink"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<context id="Duration_3_31_2022_To_3_31_2022_us-gaap_DebtInstrumentAxis_lpg_CaravelleJapaneseFinancingAgreementMember_9K70P77gmUmpqM-Fq5L9pA">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001596993</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:DebtInstrumentAxis">lpg:CaravelleJapaneseFinancingAgreementMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2022-03-31</startDate>
+            <endDate>2022-03-31</endDate>
+        </period>
+    </context>
+<context id="Duration_3_29_2022_To_3_29_2022_us-gaap_DebtInstrumentAxis_lpg_ChaparralJapaneseFinancingAgreementMember_Gv8b1_UjMESHS9ql_Ea1zA">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001596993</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:DebtInstrumentAxis">lpg:ChaparralJapaneseFinancingAgreementMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2022-03-29</startDate>
+            <endDate>2022-03-29</endDate>
+        </period>
+    </context>
+<context id="Duration_3_18_2022_To_3_18_2022_us-gaap_DebtInstrumentAxis_lpg_CratisJapaneseFinancingAgreementMember_BCwnWRicl0SxpSKfs0huqw">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001596993</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:DebtInstrumentAxis">lpg:CratisJapaneseFinancingAgreementMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2022-03-18</startDate>
+            <endDate>2022-03-18</endDate>
+        </period>
+    </context>
+<context id="Duration_3_18_2022_To_3_18_2022_us-gaap_DebtInstrumentAxis_lpg_CopernicusJapaneseFinancingAgreementMember_xk7uA0G9lUeUDgId95oZJQ">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001596993</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:DebtInstrumentAxis">lpg:CopernicusJapaneseFinancingAgreementMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2022-03-18</startDate>
+            <endDate>2022-03-18</endDate>
+        </period>
+    </context>
+<context id="Duration_11_7_2017_To_11_7_2017_us-gaap_DebtInstrumentAxis_lpg_CorsairJapaneseFinancingAgreementMember_3pTQ_6KzNkeyl_4uAVbywg">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001596993</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:DebtInstrumentAxis">lpg:CorsairJapaneseFinancingAgreementMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2017-11-07</startDate>
+            <endDate>2017-11-07</endDate>
+        </period>
+    </context>
+<context id="Duration_4_23_2020_To_4_23_2020_us-gaap_DebtInstrumentAxis_lpg_CresquesJapaneseFinancingAgreementMember_PiRI1tWbJ0GYkOkny3uChg">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001596993</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:DebtInstrumentAxis">lpg:CresquesJapaneseFinancingAgreementMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2020-04-23</startDate>
+            <endDate>2020-04-23</endDate>
+        </period>
+    </context>
+<context id="Duration_4_1_2024_To_3_31_2025_olU6XCNsikiR4awGkOr6YA">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001596993</identifier>
+        </entity>
+        <period>
+            <startDate>2024-04-01</startDate>
+            <endDate>2025-03-31</endDate>
+        </period>
+    </context>
+<context id="Duration_4_1_2023_To_3_31_2024_9pmQ6d7RnEy5plSPUPL3qA">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001596993</identifier>
+        </entity>
+        <period>
+            <startDate>2023-04-01</startDate>
+            <endDate>2024-03-31</endDate>
+        </period>
+    </context>
+<context id="Duration_5_19_2022_To_5_19_2022_us-gaap_DebtInstrumentAxis_lpg_CougarJapaneseFinancingAgreementMember_X0dTLqfqG0OliUJkQOjICg">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001596993</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:DebtInstrumentAxis">lpg:CougarJapaneseFinancingAgreementMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2022-05-19</startDate>
+            <endDate>2022-05-19</endDate>
+        </period>
+    </context>
+<context id="Duration_4_1_2025_To_3_31_2026_l0kIK0vAWUW4g-EWYELI2g">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001596993</identifier>
+        </entity>
+        <period>
+            <startDate>2025-04-01</startDate>
+            <endDate>2026-03-31</endDate>
+        </period>
+    </context>
+<unit id="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">
+        <measure>iso4217:USD</measure>
+    </unit>
+<us-gaap:NetCashProvidedByUsedInOperatingActivities
+      contextRef="Duration_4_1_2025_To_3_31_2026_l0kIK0vAWUW4g-EWYELI2g"
+      decimals="0"
+      id="Tc_4Z04FtM9PkC9a1w-bSUxOg_22_4"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">210143612</us-gaap:NetCashProvidedByUsedInOperatingActivities>
+<us-gaap:NetCashProvidedByUsedInOperatingActivities
+      contextRef="Duration_4_1_2024_To_3_31_2025_olU6XCNsikiR4awGkOr6YA"
+      decimals="0"
+      id="Tc_n2qCxnjm6kmU_DidRHFd8g_22_7"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">173013491</us-gaap:NetCashProvidedByUsedInOperatingActivities>
+<us-gaap:NetCashProvidedByUsedInOperatingActivities
+      contextRef="Duration_4_1_2023_To_3_31_2024_9pmQ6d7RnEy5plSPUPL3qA"
+      decimals="0"
+      id="Tc_VYwE6RpIAEygeiqDOYLStQ_22_10"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">388446808</us-gaap:NetCashProvidedByUsedInOperatingActivities>
+<lpg:PaymentsForVesselsUnderConstruction
+      contextRef="Duration_4_1_2025_To_3_31_2026_l0kIK0vAWUW4g-EWYELI2g"
+      decimals="0"
+      id="Tc_UH_97dOQZUuQnu3dkJUfEw_24_4"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">93843962</lpg:PaymentsForVesselsUnderConstruction>
+<lpg:PaymentsForVesselsUnderConstruction
+      contextRef="Duration_4_1_2024_To_3_31_2025_olU6XCNsikiR4awGkOr6YA"
+      decimals="0"
+      id="Tc_8j95LOJam0Cn_2zHki7Luw_24_7"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">18948804</lpg:PaymentsForVesselsUnderConstruction>
+<lpg:PaymentsForVesselsUnderConstruction
+      contextRef="Duration_4_1_2023_To_3_31_2024_9pmQ6d7RnEy5plSPUPL3qA"
+      decimals="0"
+      id="Tc_YLWYhlX9Skq0v4FykbcKcw_24_10"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">32853093</lpg:PaymentsForVesselsUnderConstruction>
+<us-gaap:PaymentsToAcquireAvailableForSaleSecuritiesDebt
+      contextRef="Duration_4_1_2024_To_3_31_2025_olU6XCNsikiR4awGkOr6YA"
+      decimals="0"
+      id="Tc_Riw5CztN6U6bCk36uj5Ecg_25_7"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">213592</us-gaap:PaymentsToAcquireAvailableForSaleSecuritiesDebt>
+<us-gaap:PaymentsToAcquireAvailableForSaleSecuritiesDebt
+      contextRef="Duration_4_1_2023_To_3_31_2024_9pmQ6d7RnEy5plSPUPL3qA"
+      decimals="0"
+      id="Tc_kZvV4zdHBU6life63khZgg_25_10"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">5978390</us-gaap:PaymentsToAcquireAvailableForSaleSecuritiesDebt>
+<us-gaap:ProceedsFromSaleOfEquitySecuritiesFvNi
+      contextRef="Duration_4_1_2023_To_3_31_2024_9pmQ6d7RnEy5plSPUPL3qA"
+      decimals="0"
+      id="Tc_AwChhJLXWEW8DeV7xRXrkA_26_10"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">4029944</us-gaap:ProceedsFromSaleOfEquitySecuritiesFvNi>
+<us-gaap:ProceedsFromMaturitiesPrepaymentsAndCallsOfAvailableForSaleSecurities
+      contextRef="Duration_4_1_2024_To_3_31_2025_olU6XCNsikiR4awGkOr6YA"
+      decimals="0"
+      id="Tc_-FtJ9zPPV0OlF3IjA8hV_g_27_7"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">11800000</us-gaap:ProceedsFromMaturitiesPrepaymentsAndCallsOfAvailableForSaleSecurities>
+<us-gaap:NetCashProvidedByUsedInInvestingActivities
+      contextRef="Duration_4_1_2025_To_3_31_2026_l0kIK0vAWUW4g-EWYELI2g"
+      decimals="0"
+      id="Tc_7iIrpzWJW0GCXxgueGbVeg_28_4"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">-93843962</us-gaap:NetCashProvidedByUsedInInvestingActivities>
+<us-gaap:NetCashProvidedByUsedInInvestingActivities
+      contextRef="Duration_4_1_2024_To_3_31_2025_olU6XCNsikiR4awGkOr6YA"
+      decimals="0"
+      id="Tc_x8zXiXOwWEGSLUoxY3dxIQ_28_7"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">-7362396</us-gaap:NetCashProvidedByUsedInInvestingActivities>
+<us-gaap:NetCashProvidedByUsedInInvestingActivities
+      contextRef="Duration_4_1_2023_To_3_31_2024_9pmQ6d7RnEy5plSPUPL3qA"
+      decimals="0"
+      id="Tc_ZOGhWnta7UiCbsDpaANzTQ_28_10"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">-34801539</us-gaap:NetCashProvidedByUsedInInvestingActivities>
+<us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment
+      contextRef="Duration_11_7_2017_To_11_7_2017_us-gaap_DebtInstrumentAxis_lpg_CorsairJapaneseFinancingAgreementMember_3pTQ_6KzNkeyl_4uAVbywg"
+      decimals="-5"
+      id="Narr_kbe3RRLDWU-t72V8PrsbMw"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">52000000</us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment>
+<us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment
+      contextRef="Duration_11_7_2017_To_11_7_2017_us-gaap_DebtInstrumentAxis_lpg_CorsairJapaneseFinancingAgreementMember_3pTQ_6KzNkeyl_4uAVbywg"
+      decimals="-5"
+      id="Narr_nGx2ZP24s0SYea-TFaUsqQ"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">52000000</us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment>
+<us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment
+      contextRef="Duration_4_23_2020_To_4_23_2020_us-gaap_DebtInstrumentAxis_lpg_CresquesJapaneseFinancingAgreementMember_PiRI1tWbJ0GYkOkny3uChg"
+      decimals="-5"
+      id="Narr_SP6XPb0QjUi1EDxF8VTfFg"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">52500000</us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment>
+<us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment
+      contextRef="Duration_3_18_2022_To_3_18_2022_us-gaap_DebtInstrumentAxis_lpg_CratisJapaneseFinancingAgreementMember_BCwnWRicl0SxpSKfs0huqw"
+      decimals="-5"
+      id="Narr_0XqVJLh7akKzrfp51R8soQ"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">50000000</us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment>
+<us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment
+      contextRef="Duration_3_18_2022_To_3_18_2022_us-gaap_DebtInstrumentAxis_lpg_CratisJapaneseFinancingAgreementMember_BCwnWRicl0SxpSKfs0huqw"
+      decimals="-5"
+      id="Narr_oCM0B2JiFkWShSmai7oD4g"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">50000000</us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment>
+<us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment
+      contextRef="Duration_3_18_2022_To_3_18_2022_us-gaap_DebtInstrumentAxis_lpg_CopernicusJapaneseFinancingAgreementMember_xk7uA0G9lUeUDgId95oZJQ"
+      decimals="-5"
+      id="Narr_U0We3522FEGF5niZWCiY3g"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">50000000</us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment>
+<us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment
+      contextRef="Duration_3_18_2022_To_3_18_2022_us-gaap_DebtInstrumentAxis_lpg_CopernicusJapaneseFinancingAgreementMember_xk7uA0G9lUeUDgId95oZJQ"
+      decimals="-5"
+      id="Narr_Jxy2BgGAlEq98a1hK_B_Kg"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">50000000</us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment>
+<us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment
+      contextRef="Duration_3_29_2022_To_3_29_2022_us-gaap_DebtInstrumentAxis_lpg_ChaparralJapaneseFinancingAgreementMember_Gv8b1_UjMESHS9ql_Ea1zA"
+      decimals="-5"
+      id="Narr_-N0V4TTd6UaVmDU8tnt2Rw"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">64900000</us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment>
+<us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment
+      contextRef="Duration_3_31_2022_To_3_31_2022_us-gaap_DebtInstrumentAxis_lpg_CaravelleJapaneseFinancingAgreementMember_9K70P77gmUmpqM-Fq5L9pA"
+      decimals="-5"
+      id="Narr_IGN5KWekxU25F5vwzZ0Mvw"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">50000000</us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment>
+<us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment
+      contextRef="Duration_3_31_2022_To_3_31_2022_us-gaap_DebtInstrumentAxis_lpg_CaravelleJapaneseFinancingAgreementMember_9K70P77gmUmpqM-Fq5L9pA"
+      decimals="-5"
+      id="Narr_hRTzZ00H7kqBXCUJfHzlfQ"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">50000000</us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment>
+<us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment
+      contextRef="Duration_5_19_2022_To_5_19_2022_us-gaap_DebtInstrumentAxis_lpg_CougarJapaneseFinancingAgreementMember_X0dTLqfqG0OliUJkQOjICg"
+      decimals="-5"
+      id="Narr_-kIZ-jUKsUO07ZLSYG3weQ"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">50000000</us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment>
+<us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment
+      contextRef="Duration_5_19_2022_To_5_19_2022_us-gaap_DebtInstrumentAxis_lpg_CougarJapaneseFinancingAgreementMember_X0dTLqfqG0OliUJkQOjICg"
+      decimals="-5"
+      id="Narr_xmC61-hy_kmNUz7AuYu8tA"
+      unitRef="Unit_Standard_USD_vpUGvhEYc0KUuvwBkEu20g">50000000</us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment>
+</xbrl>

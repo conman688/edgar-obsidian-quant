@@ -67,10 +67,20 @@ locks the database.
   from the latest of its effective date, succession filing and cover filing, only 1:1 with full
   evidence and the priced class, one edge per CIK pair. Facts keep their own accession and filing
   date; only a fact both CIKs report in the same accession, tag, unit and period is kept once.
+- Company-specific totals (M11 2d) enter only as reviewed rows of `EXTENSION_FACT_SEED`, each bound
+  to its issuer, accession, expanded name (namespace URI and local name) and period, with saved
+  evidence that the filing's statement shows it as the only such line of a complete section. Each
+  row is visible from its filing date like any fact; nothing is read from a filing at run time.
 - Going-concern readings (M12) are read only from the Financial Statement and Notes zip's
   publication (Last-Modified), never the 10-K's filing date, and only with every month of the
   450-day window loaded. A changed reading in republished bytes counts only from those bytes'
   date.
+- Debt confirmed zero (M11 2c) only from the latest 10-K or 10-Q filed by as_of, its balance-sheet
+  column dated the screen's `bs_date`, every liability row on the fixed non-debt list (each counted
+  once; a subtotal only with its own rows; no label with "other") and reconciling to `Liabilities`
+  within the `decimals` budget, in the page's one currency. A row the page shows in that column
+  with no fact there keeps the quarantine. A newer 10-K or 10-Q ends the proof; it never replaces
+  debt reported at `bs_date`, even when another line has dropped out.
 - M12 signals (`signals`, insider-sell columns) are informational: they never change a filter,
   status, rank or the shortlist until a backtest variant positive in both halves is approved.
 - Factor files (M12-A5) are dated snapshots checked against their sha256 manifest. They explain
