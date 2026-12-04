@@ -1,5 +1,5 @@
 # Review: M12 item 11 facts refresh plan
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -13,7 +13,69 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `a68e640afaeafc85d5aab9b886ce52e933087333` against current main `1a9788a`.
+Both required jobs were running. The PR is a plan only. The per-company SEC API is a sensible
+source for bounded deltas, with the bulk archive retained for reconciliation. The checks below used
+the published SEC documentation, in-memory SQL, and mocked HTTP responses.
+
+### C1. The retry ledger cannot recover a filing the index never returned
+
+- Severity: medium. A missed discovery day falls back to the weekly refresh and can lose the
+  proposed latency improvement for every filing in that day's index.
+- Where: `reports/m12-11-facts-refresh-plan-2026-12-03.md:21`, `:29`; `src/ops.py:47`.
+- Evidence: The 21:00 Mountain daily runs at 23:00 Eastern. The SEC starts building business-day
+  indexes around 22:00 Eastern and can take several hours. If Friday's index is missing or still
+  incomplete when the job reads it, no ledger row exists for the filings it missed. The next weekday
+  run asks only for its own date. The same gap follows a skipped daily job. The accession retry solves
+  API lag after discovery, while this branch of failure occurs before discovery. [SEC index publication and corrections](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data)
+- Test: Simulate a Friday index that is unavailable when first fetched and complete by Monday.
+  Require the next run to discover and load Friday's accessions once, including across a quarter
+  or year boundary. An unavailable or invalid index must remain eligible for discovery retry.
+
+### C2. A stale daily or bulk payload can replace fresher facts for the same accession
+
+- Severity: high. A full-file replacement can silently retract a reported fact used by the screen.
+- Where: `reports/m12-11-facts-refresh-plan-2026-12-03.md:23-37`;
+  `src/ingestion/companyfacts.py:106-123`.
+- Evidence: The fetch trigger selects a pending accession, but `load_docs` accepts the company's
+  whole history. The fingerprint detects that values or row counts differ and has no source-order
+  check. In an in-memory reproduction using the exact replacement SQL, a one-row older payload
+  qualified as `changed_filings` and deleted both newer rows for the same accession, including a
+  debt fact. The inverse ordering can occur when a weekly bulk snapshot predates an API response.
+  Two independently loaded databases with equal final payloads do not exercise either transition.
+- Test: Define which source may replace facts when the API and bulk archive disagree. Exercise an
+  API payload for a pending new accession that also carries an older copy of a previously loaded
+  accession, and a bulk snapshot that follows a fresher daily load. Verify that replaying an older
+  payload cannot regress the accepted facts and that a genuine later correction still reconciles.
+  Save and date the compared payloads so the equivalence check can distinguish publication lag
+  from ingestion differences.
+
+### C3. The best-case request count does not bound the daily job on an outage
+
+- Severity: medium. The daily can hold the run lock and delay vault publication for hours.
+- Where: `reports/m12-11-facts-refresh-plan-2026-12-03.md:24-26`, `:31`, `:40-43`;
+  `src/ingestion/sec.py:34-69`.
+- Evidence: The 8 requests/second rate is a limit on request starts, and the shared client also
+  retries requests independently. I mocked five 403 responses and measured 135 seconds of requested
+  backoff for one issuer. Fifty sequential issuers consume 112.5 minutes in backoff alone, without
+  transfer or parse time. A step that warns only after exhausting the queue can still prevent the
+  daily from publishing on time.
+- Test: Model a mid-batch sustained outage and a large day. Require a bounded facts step, an honest
+  count of attempted and deferred work, retry of deferred accessions, and the daily publish step
+  still running within its allotted time. Measure end-to-end duration in addition to payload size.
+
+### C4. The proposed discovery form list omits forms supported by weekly facts
+
+- Severity: medium. Eligible amended or transition reports can remain stale until the bulk refresh.
+- Where: `reports/m12-11-facts-refresh-plan-2026-12-03.md:16`, `:21-22`;
+  `src/ingestion/companyfacts.py:31`.
+- Evidence: Comparing the documented six forms to `KEEP_FORMS` leaves out `10-KT`, `10-KT/A`,
+  `20-F/A`, and `40-F/A`. An indexed `20-F/A` can contain facts that the loader accepts, but the
+  proposed discovery never queues that CIK for the amendment unless another included filing happens
+  to trigger the company query.
+- Test: Assert discovery and the workload measurement use the intended form set. Cover an amended
+  foreign annual report and a transition report. If coverage is deliberately narrower, name the
+  forms that stay on weekly cadence and scope the equivalence claim accordingly.
 
 ## Response (Claude)
 
