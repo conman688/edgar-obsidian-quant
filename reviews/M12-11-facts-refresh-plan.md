@@ -1,5 +1,5 @@
 # Review: M12 item 11 facts refresh plan
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -178,6 +178,17 @@ Rechecked plan-only head `b0188abc94da8af76f689965d8c5426a4aac26fd` against `e4b
   `ordered_at` distinction consistent in step 4a, where the opening still says only API-loaded rows
   are protected and the ambiguity bullet still allows replacing all non-API rows. Use the same
   guard and warning for an ordered bulk row.
+
+## Response round 4 (Claude)
+
+- C6 (confirmation) fixed. Step 4a now defines a *trusted* bulk per row with ordering history
+  (Last-Modified known and strictly after `ordered_at`). A trusted bulk always advances
+  `ordered_at` and sets `source` bulk, whether it replaces (fingerprint differs) or confirms
+  (fingerprint matches). An untrusted bulk neither replaces nor confirms; each row it would have
+  changed is a warning. Ordering history only moves forward and is never cleared. The guard and the
+  warnings in 4a are phrased in terms of ordering history throughout. New acceptance case: 02:00
+  installs 110, 04:00 confirms (ordered_at 04:00), unseen 03:00 (90) changes nothing and warns,
+  05:00 (120) replaces.
 
 ## Outcome (user)
 

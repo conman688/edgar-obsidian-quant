@@ -35,24 +35,28 @@ median 41 companies a day, 90th percentile 490, maximum 646. Accessions by form:
    `loaded_filings` gains `source` (`api`, `bulk` or NULL), `source_sha256` and `ordered_at`, the
    last trusted instant of the accession's facts (UTC). The daily path sets `api` and its own fetch
    time; a NULL `ordered_at` means no ordering history (C5, C6 below).
-4a. Bulk replacement (C2, C5). Only API-loaded accessions are protected; every other row keeps
-   today's rule, so existing weekly corrections are unchanged:
+4a. Bulk replacement (C2, C5, C6). Only rows with ordering history are guarded; every other row
+   keeps today's rule, so existing weekly corrections are unchanged:
    - Rows without ordering history (`ordered_at` NULL: every row loaded before this change, and
-     rows only ever loaded by a bulk): the weekly bulk replaces a changed accession exactly as
-     today. No date is read or needed.
-   - Rows with ordering history (`ordered_at` set: loaded by the API, or since replaced by a dated
-     bulk): a bulk replaces one only if the bulk's publication instant is known and strictly later
-     than the row's `ordered_at` (both UTC). The bulk's instant is the HTTP
-     Last-Modified of the `companyfacts.zip` it downloaded. The API side uses our own fetch time,
-     always present and never earlier than the payload's content, so "later than our fetch" is the
-     conservative comparison; the API's own Last-Modified is not used.
-   - Ambiguous bulk: no Last-Modified, a Last-Modified equal to or earlier than `ordered_at`, or a
-     local `--zip` (hash only): it does not replace rows with ordering history. It still loads new accessions
-     and replaces non-API rows as today. Each skipped API row with a differing fingerprint is
-     listed in the run's warnings (cik, accn, both sha256s), and stays for the next dated bulk.
-   - A replacement by a dated, later bulk sets `source` to `bulk` and `ordered_at` to that bulk's
-     Last-Modified (Codex C6). The history is kept, never cleared, so a previously unseen older or
-     undated archive cannot undo it. Only an even later dated bulk replaces it again.
+     rows only ever loaded by an undated bulk): the weekly bulk replaces a changed accession
+     exactly as today. No date is read or needed.
+   - Rows with ordering history (`ordered_at` set: loaded by the API, or since confirmed or
+     replaced by a dated bulk). A bulk is *trusted* for such a row only if its publication instant
+     is known and strictly later than the row's `ordered_at` (both UTC). The bulk's instant is the
+     HTTP Last-Modified of the `companyfacts.zip` it downloaded. The API side uses our own fetch
+     time, always present and never earlier than the payload's content, so "later than our fetch"
+     is the conservative comparison; the API's own Last-Modified is not used.
+   - A trusted bulk always advances the row's `ordered_at` to its Last-Modified and sets `source`
+     to `bulk`, whether its fingerprint differs (it replaces the facts) or matches (it confirms
+     them, facts unchanged). So a 02:00 bulk (110), then a 04:00 bulk that confirms 110, leaves
+     `ordered_at` at 04:00, and a previously unseen 03:00 bulk (90) is not trusted.
+   - A bulk that is not trusted for a row (no Last-Modified, a Last-Modified equal to or earlier
+     than `ordered_at`, or a local `--zip` with a hash only) neither replaces nor confirms it:
+     `ordered_at` and the facts stay. It still loads new accessions and replaces rows without
+     ordering history as today. Each row with ordering history that it would have changed (a
+     differing fingerprint) is a warning in the run (cik, accn, both sha256s) and waits for the
+     next trusted bulk.
+   - Ordering history is never cleared; only a later trusted bulk moves it, and only forward.
 4. A pending accession absent from its company's JSON (API lag) stays pending and is retried on
    later runs until it appears or a bulk load records it.
 5. Budget (C3). The facts step has a wall-clock budget (10 minutes) and its own client policy: no
@@ -78,8 +82,11 @@ median 41 companies a day, 90th percentile 490, maximum 646. Accessions by form:
   warning with both sha256s; a later dated bulk then replaces it.
 - C6: API load at 23:00 (debt 100), replaced by a bulk dated 02:00 (110): `source` bulk,
   `ordered_at` 02:00. A previously unseen bulk dated 21:00 (90), an undated bulk and a local
-  `--zip` then leave 110; a bulk dated 03:00 with 120 replaces it. A legacy row (no history) is
-  still replaced by an undated bulk, as today.
+  `--zip` then leave 110 and `ordered_at` 02:00; a bulk dated 03:00 with 120 replaces it. A legacy
+  row (no history) is still replaced by an undated bulk, as today.
+- C6 confirmation: a 02:00 bulk installs 110; a 04:00 bulk with the same fingerprint replaces
+  nothing and moves `ordered_at` to 04:00; a previously unseen 03:00 bulk (90) then changes
+  nothing and is one warning; a 05:00 bulk with 120 replaces it.
 - C3: a 650-CIK day with injected latency, and an outage from the 20th request, end the step within
   the budget; the counts are honest; the deferred accessions are loaded by the next run; sync-vault
   runs in the same daily and the run's status reflects only the warning.
