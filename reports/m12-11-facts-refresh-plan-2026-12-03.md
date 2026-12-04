@@ -13,34 +13,58 @@ This note fixes what is built and how it is checked. Nothing here changes the sc
 
 ## Size of the daily delta (measured, 2026-12-02 backup, read-only)
 
-10-K, 10-Q, 10-K/A, 10-Q/A, 20-F, 40-F filings by filing date, 2026-10-01 to 2026-11-30 (39 days
-with filings): median 41 companies a day, 90th percentile 490, maximum 646 (2026-11 earnings).
+Every form the loader keeps (`companyfacts.KEEP_FORMS`: 10-K, 10-K/A, 10-Q, 10-Q/A, 20-F, 20-F/A,
+40-F, 40-F/A, 10-KT, 10-KT/A), by filing date, 2026-10-01 to 2026-11-30 (39 days with filings):
+median 41 companies a day, 90th percentile 490, maximum 646. Accessions by form: 10-Q 4,996,
+10-K 204, 20-F 64, 10-Q/A 53, 10-K/A 38, 20-F/A 9, 40-F/A 2, 10-KT 1.
 
-## Proposal
+## Proposal (revised after Codex round 1)
 
-1. Discover: the day's EDGAR daily form index (one GET, `daily-index/.../form.YYYYMMDD.idx`)
-   lists the periodic filings above, by CIK and accession.
-2. Fetch: for each such CIK not yet loaded for that accession, one GET of
-   `data.sec.gov/api/xbrl/companyfacts/CIK##########.json` (project User-Agent, SEC host, the
-   existing 8 req/s client). 41 GETs on a median day, ~650 on the worst day seen (about 80 s of
-   requests at 8/s; transfer size to be measured, see below).
-3. Load: the existing `load_docs` path, unchanged: `loaded_filings` anti-join, fingerprint
-   replacement, one transaction per batch. Same rows the weekly bulk would load.
-4. Ledger: a filing seen in the index whose accession is not in the company's JSON yet (the API
-   can lag the filing) is retried on later runs until it appears or the weekly bulk loads it.
-5. Schedule: a new step in `run daily`, after prices and before sync-vault, so the published
-   screen uses it. The weekly bulk load stays as the full reconciliation.
+1. Discover (C1, C4). A ledger `facts_index_days(day, status, fetched_at, n_filings)`. Each run
+   reads the EDGAR daily form index (`daily-index/<year>/QTR<n>/form.YYYYMMDD.idx`, the quarter
+   and year taken from the day itself) for every business day from the oldest open day through
+   today. A day is open until a read succeeds on a run dated after it, so a Friday index that is
+   missing, invalid or still being built at 21:00 MT (23:00 ET) is read again on Monday. A 404, a
+   bad response or a parse failure leaves the day open. Discovery keeps exactly `KEEP_FORMS` (one
+   shared constant). Each discovered (cik, accession) is a row of a pending ledger until loaded.
+2. Fetch. For each CIK with a pending accession, one GET of
+   `data.sec.gov/api/xbrl/companyfacts/CIK##########.json`, project User-Agent, SEC host.
+3. Load only what is pending (C2). The daily path keeps from each payload only the rows of its
+   pending accessions, and only if that accession is not in `loaded_filings`. It never replaces a
+   known accession, so an API payload carrying an older copy of an earlier filing changes nothing.
+   `loaded_filings` records the source of each accession (`bulk` with the zip's sha256 and
+   Last-Modified, or `api` with the response's Last-Modified and sha256). The weekly bulk may
+   replace a known accession (today's fingerprint rule) only when its snapshot is newer than the
+   source that loaded it; an older bulk never replaces a newer API load. A genuine later correction
+   still arrives through the next bulk that is newer.
+4. A pending accession absent from its company's JSON (API lag) stays pending and is retried on
+   later runs until it appears or a bulk load records it.
+5. Budget (C3). The facts step has a wall-clock budget (10 minutes) and its own client policy: no
+   long backoff; after 3 consecutive 403/429/503 it stops. Whatever is not fetched stays pending.
+   The step never fails the daily: it reports attempted, loaded, still-pending and deferred counts
+   as a health warning, and sync-vault runs after it as today.
+6. Schedule: a step in `run daily` after prices and before sync-vault. The weekly bulk load stays.
 
-## Checks before it counts as done
+## Acceptance cases for the implementation
 
-- Equivalence: for one past week, load the daily path into a scratch copy and the bulk zip into
-  another; `xbrl_facts` and `loaded_filings` for those CIKs must be identical.
-- Point-in-time: a fact loaded by the daily path is invisible before its `filed` date (existing
-  resolver; one test).
-- Health: request failures and still-missing accessions are warnings in the daily report; a
-  failure never stops the publish (the screen then uses what it has, as today).
-- Measured before building: the size of a companyfacts JSON for a sample of the day's CIKs
-  (median and largest), and the API's lag behind the filing for one week of filings.
+- C1: a Friday index that 404s at the Friday run and is complete on Monday is discovered on Monday
+  and its accessions are loaded once; the same across a quarter and a year boundary
+  (2026-12-31 to 2027-01-04); a malformed index leaves the day open; a skipped daily run's days are
+  read on the next run.
+- C2: an API payload for a pending new accession that also carries an older, different copy of a
+  loaded accession leaves the loaded one unchanged; a bulk snapshot older than a daily API load
+  leaves it unchanged; a bulk newer than it with a corrected value replaces it. The compared
+  payloads are saved with their dates and sha256.
+- C3: a 650-CIK day with injected latency, and an outage from the 20th request, end the step within
+  the budget; the counts are honest; the deferred accessions are loaded by the next run; sync-vault
+  runs in the same daily and the run's status reflects only the warning.
+- C4: discovery reads a 20-F/A and a 10-KT from a fixture index, from the same constant the loader
+  uses.
+- Equivalence: for one past week, daily path on one scratch copy and the bulk zip on another give
+  identical `xbrl_facts` for those accessions, with publication lag reported apart (payload dates).
+- Point-in-time: a daily-loaded fact is invisible before its `filed` date.
+- Measured before building: companyfacts JSON size for a sample of the day's CIKs (median and
+  largest) and the end-to-end step duration on a large day.
 
 ## Not in scope
 

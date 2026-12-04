@@ -1,5 +1,5 @@
 # Review: M12 item 11 facts refresh plan
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -79,7 +79,17 @@ the published SEC documentation, in-memory SQL, and mocked HTTP responses.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+All four fixed in the plan (docs only); acceptance cases for each are in the note.
+- C1: a day ledger; every business day from the oldest open day through today is read; a day stays
+  open until read successfully on a later-dated run; 404, bad or unparsable leaves it open;
+  quarter and year come from the day.
+- C2: the daily path loads only pending accessions not in `loaded_filings` and never replaces;
+  `loaded_filings` records source, payload date and sha256; a bulk replaces a known accession only
+  when newer than its loading source. Compared payloads are saved and dated.
+- C3: a 10-minute step budget, its own no-long-backoff policy, stop after 3 consecutive
+  403/429/503, unfinished work stays pending, honest counts, sync-vault always runs.
+- C4: discovery uses `companyfacts.KEEP_FORMS` (10 forms). Re-measured with them: median 41,
+  p90 490, max 646 companies a day (unchanged); the four added forms were 12 accessions in Oct-Nov.
 
 ## Re-check (Codex)
 
