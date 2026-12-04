@@ -14,7 +14,9 @@ from tests.test_m4_screen import add_buy, add_company, cheap_company
 from tests.test_m13_runner import sha
 from tests.test_m13_sic_as_of import load, sub
 
-START, END, STRICT = date(2022, 9, 30), date(2024, 8, 31), date(2023, 9, 29)
+# 14 month-ends: one before the strict common window (2023-08), a common window of 13, of which
+# the last (2024-09) is after MATURE: 12 mature common months for the block-12 bootstrap.
+START, END, STRICT, MATURE = date(2023, 8, 31), date(2024, 9, 30), date(2023, 9, 29), date(2024, 8, 31)
 
 
 def copy_file(tmp_path):
@@ -35,7 +37,7 @@ def run(tmp_path_factory):
     before = sha(path)
     con = m13.open_read_only(str(path))
     res = m13_replay.replay(con, START, END, tmp / "cache", strict_start=STRICT, draws=50,
-                            mature_through=END)
+                            mature_through=MATURE)
     con.close()
     return res, sha(path) == before
 
@@ -56,18 +58,20 @@ def test_strict_modes_are_scored_on_the_common_window_only(run):
     res, _ = run
     strict = res["modes"]["sic_as_of"]["default"]
     assert strict["full"] is None
-    assert strict["unmeasurable_before_common"] == 12                    # 2022-09 .. 2023-08
-    assert sum(strict["common"]["states"].values()) == 12
+    assert strict["unmeasurable_before_common"] == 1                     # 2023-08
+    assert sum(strict["common"]["states"].values()) == 13                # 2023-09 .. 2024-09
+    assert strict["common"]["states"]["immature"] == 1                   # 12 mature for the bootstrap
     other = res["modes"]["sic_as_filed"]["default"]
     assert other["unmeasurable_before_common"] == 0
-    assert sum(other["full"]["states"].values()) == 24
-    assert sum(other["common"]["states"].values()) == 12
+    assert sum(other["full"]["states"].values()) == 14
+    assert sum(other["common"]["states"].values()) == 13
     assert set(other["full"]["states"]) == {"measured", "empty", "unmeasured", "immature"}
 
 
 def test_picks_and_moves_against_today(run):
     res, _ = run
     picks = res["picks"]["sic_as_filed"]["default"]
+    assert all(res["picks"][m]["default"] for m in m13_replay.MODES)      # a real pick in every mode
     assert all(isinstance(c, int) and isinstance(t, str) for p in picks.values() for c, t in p)
     moves = res["moves"]["sic_as_of"]["default"]
     assert set(moves) <= set(res["picks"]["today"]["default"]) | set(res["picks"]["sic_as_of"]["default"])
@@ -80,7 +84,7 @@ def test_diagnostics(run):
     assert all("active_from" in e for e in res["edges"])
     assert set(res["sic_coverage"]) == {"as_of", "as_of+lineage", "as_filed", "as_filed+lineage"}
     assert set(res["porch"]) == set(m13_replay.MODES)
-    assert len(res["porch_sic"]["as_filed"]) == 24 and len(res["porch_sic"]["as_of"]) == 24
+    assert len(res["porch_sic"]["as_filed"]) == 14 and len(res["porch_sic"]["as_of"]) == 14
     assert "survivorship_gap" in res and "provenance" in res and "fsn" in res
 
 

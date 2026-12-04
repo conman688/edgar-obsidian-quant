@@ -205,6 +205,13 @@ def _warnings(con, today: date, counts: dict, before: dict, steps: list[dict], t
         if bad:
             w.append(f"{len(bad):,} M11 cover-share instances could not be read (retried next run): "
                      + ", ".join(bad[:5]) + (", ..." if len(bad) > 5 else ""))
+        # M11 2c: balance-sheet filings this run tried and could not read.
+        bad = [a for (a,) in con.execute(
+            "SELECT accn FROM quarantine_checks WHERE family = 'm11_balance_sheet' AND status = 'error' "
+            "AND checked_at >= ? ORDER BY accn", [started]).fetchall()]
+        if bad:
+            w.append(f"{len(bad):,} M11 balance-sheet filings could not be read (retried next run): "
+                     + ", ".join(bad[:5]) + (", ..." if len(bad) > 5 else ""))
     failed_px = con.execute("SELECT count(*) FROM price_status WHERE status = 'error'").fetchall()[0][0]
     if failed_px:
         w.append(f"{failed_px:,} companies failed their price refresh")

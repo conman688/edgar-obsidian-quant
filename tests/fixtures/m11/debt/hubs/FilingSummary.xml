@@ -1,0 +1,898 @@
+<?xml version='1.0' encoding='utf-8'?>
+<FilingSummary>
+  <Version>3.26.3</Version>
+  <ProcessingTime/>
+  <ReportFormat>html</ReportFormat>
+  <ContextCount>301</ContextCount>
+  <ElementCount>301</ElementCount>
+  <EntityCount>1</EntityCount>
+  <FootnotesReported>false</FootnotesReported>
+  <SegmentCount>72</SegmentCount>
+  <ScenarioCount>0</ScenarioCount>
+  <TuplesReported>false</TuplesReported>
+  <UnitCount>5</UnitCount>
+  <MyReports>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R1.htm</HtmlFileName>
+      <LongName>75000 - Document - Document and Entity Information</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DocumentDocumentAndEntityInformation</Role>
+      <ShortName>Document and Entity Information</ShortName>
+      <MenuCategory>Cover</MenuCategory>
+      <Position>1</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R2.htm</HtmlFileName>
+      <LongName>75010 - Statement - Unaudited Consolidated Balance Sheets</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/StatementUnauditedConsolidatedBalanceSheets</Role>
+      <ShortName>Unaudited Consolidated Balance Sheets</ShortName>
+      <MenuCategory>Statements</MenuCategory>
+      <Position>2</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R3.htm</HtmlFileName>
+      <LongName>75020 - Statement - Unaudited Consolidated Balance Sheets (Parenthetical)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/StatementUnauditedConsolidatedBalanceSheetsParenthetical</Role>
+      <ShortName>Unaudited Consolidated Balance Sheets (Parenthetical)</ShortName>
+      <MenuCategory>Statements</MenuCategory>
+      <Position>3</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R4.htm</HtmlFileName>
+      <LongName>75030 - Statement - Unaudited Consolidated Statements of Operations</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/StatementUnauditedConsolidatedStatementsOfOperations</Role>
+      <ShortName>Unaudited Consolidated Statements of Operations</ShortName>
+      <MenuCategory>Statements</MenuCategory>
+      <Position>4</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R5.htm</HtmlFileName>
+      <LongName>75040 - Statement - Unaudited Consolidated Statements of Comprehensive Income (Loss)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/StatementUnauditedConsolidatedStatementsOfComprehensiveIncomeLoss</Role>
+      <ShortName>Unaudited Consolidated Statements of Comprehensive Income (Loss)</ShortName>
+      <MenuCategory>Statements</MenuCategory>
+      <Position>5</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R6.htm</HtmlFileName>
+      <LongName>75050 - Statement - Unaudited Consolidated Statements of Comprehensive Income (Loss) (Parenthetical)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/StatementUnauditedConsolidatedStatementsOfComprehensiveIncomeLossParenthetical</Role>
+      <ShortName>Unaudited Consolidated Statements of Comprehensive Income (Loss) (Parenthetical)</ShortName>
+      <MenuCategory>Statements</MenuCategory>
+      <Position>6</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R7.htm</HtmlFileName>
+      <LongName>75060 - Statement - Unaudited Consolidated Statements of Stockholders' Equity</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/StatementUnauditedConsolidatedStatementsOfStockholdersEquity</Role>
+      <ShortName>Unaudited Consolidated Statements of Stockholders' Equity</ShortName>
+      <MenuCategory>Statements</MenuCategory>
+      <Position>7</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R8.htm</HtmlFileName>
+      <LongName>75070 - Statement - Unaudited Consolidated Statements of Cash Flows</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/StatementUnauditedConsolidatedStatementsOfCashFlows</Role>
+      <ShortName>Unaudited Consolidated Statements of Cash Flows</ShortName>
+      <MenuCategory>Statements</MenuCategory>
+      <Position>8</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R9.htm</HtmlFileName>
+      <LongName>995410 - Disclosure - Pay vs Performance Disclosure</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://xbrl.sec.gov/ecd/role/PvpDisclosure</Role>
+      <ShortName>Pay vs Performance Disclosure</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>9</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R10.htm</HtmlFileName>
+      <LongName>995445 - Disclosure - Insider Trading Arrangements</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://xbrl.sec.gov/ecd/role/InsiderTradingArrangements</Role>
+      <ShortName>Insider Trading Arrangements</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>10</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R11.htm</HtmlFileName>
+      <LongName>995457 - Disclosure - Organization and Operations</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureOrganizationAndOperations</Role>
+      <ShortName>Organization and Operations</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>11</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R12.htm</HtmlFileName>
+      <LongName>995467 - Disclosure - Revenues</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureRevenues</Role>
+      <ShortName>Revenues</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>12</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R13.htm</HtmlFileName>
+      <LongName>995477 - Disclosure - Net Income (Loss) per Share</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureNetIncomeLossPerShare</Role>
+      <ShortName>Net Income (Loss) per Share</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>13</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R14.htm</HtmlFileName>
+      <LongName>995487 - Disclosure - Fair Value of Financial Instruments</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureFairValueOfFinancialInstruments</Role>
+      <ShortName>Fair Value of Financial Instruments</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>14</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R15.htm</HtmlFileName>
+      <LongName>995497 - Disclosure - Investments</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureInvestments</Role>
+      <ShortName>Investments</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>15</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R16.htm</HtmlFileName>
+      <LongName>995507 - Disclosure - Derivatives</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureDerivatives</Role>
+      <ShortName>Derivatives</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>16</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R17.htm</HtmlFileName>
+      <LongName>995517 - Disclosure - Restricted Cash</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureRestrictedCash1</Role>
+      <ShortName>Restricted Cash</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>17</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R18.htm</HtmlFileName>
+      <LongName>995527 - Disclosure - Property and Equipment</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosurePropertyAndEquipment1</Role>
+      <ShortName>Property and Equipment</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>18</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R19.htm</HtmlFileName>
+      <LongName>995537 - Disclosure - Capitalized Software Development Costs</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureCapitalizedSoftwareDevelopmentCosts</Role>
+      <ShortName>Capitalized Software Development Costs</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>19</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R20.htm</HtmlFileName>
+      <LongName>995547 - Disclosure - Debt</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureDebt</Role>
+      <ShortName>Debt</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>20</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R21.htm</HtmlFileName>
+      <LongName>995557 - Disclosure - Leases</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureLeases</Role>
+      <ShortName>Leases</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>21</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R22.htm</HtmlFileName>
+      <LongName>995567 - Disclosure - Commitments and Contingencies</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureCommitmentsAndContingencies</Role>
+      <ShortName>Commitments and Contingencies</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>22</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R23.htm</HtmlFileName>
+      <LongName>995587 - Disclosure - Changes in Accumulated Other Comprehensive Income (Loss)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureChangesInAccumulatedOtherComprehensiveIncomeLoss</Role>
+      <ShortName>Changes in Accumulated Other Comprehensive Income (Loss)</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>23</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R24.htm</HtmlFileName>
+      <LongName>995597 - Disclosure - Stockholders' Equity and Stock-Based Compensation Expense</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureStockholdersEquityAndStockbasedCompensationExpense1</Role>
+      <ShortName>Stockholders' Equity and Stock-Based Compensation Expense</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>24</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R25.htm</HtmlFileName>
+      <LongName>995607 - Disclosure - Segment Information and Geographic Data</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureSegmentInformationAndGeographicData</Role>
+      <ShortName>Segment Information and Geographic Data</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>25</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R26.htm</HtmlFileName>
+      <LongName>995617 - Disclosure - Business Acquisitions</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureBusinessAcquisitions</Role>
+      <ShortName>Business Acquisitions</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>26</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R27.htm</HtmlFileName>
+      <LongName>995627 - Disclosure - Subsequent Event</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureSubsequentEvent1</Role>
+      <ShortName>Subsequent Event</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>27</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R28.htm</HtmlFileName>
+      <LongName>995637 - Disclosure - Organization and Operations (Policies)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureOrganizationAndOperationsPolicies</Role>
+      <ShortName>Organization and Operations (Policies)</ShortName>
+      <MenuCategory>Policies</MenuCategory>
+      <Position>28</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R29.htm</HtmlFileName>
+      <LongName>995647 - Disclosure - Net Income (Loss) per Share (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureNetIncomeLossPerShareTables</Role>
+      <ShortName>Net Income (Loss) per Share (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://www.hubspot.com/20260930/taxonomy/role/DisclosureNetIncomeLossPerShare</ParentRole>
+      <Position>29</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R30.htm</HtmlFileName>
+      <LongName>995657 - Disclosure - Fair Value of Financial Instruments (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureFairValueOfFinancialInstrumentsTables</Role>
+      <ShortName>Fair Value of Financial Instruments (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureFairValueOfFinancialInstruments</ParentRole>
+      <Position>30</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R31.htm</HtmlFileName>
+      <LongName>995667 - Disclosure - Investments (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureInvestmentsTables</Role>
+      <ShortName>Investments (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://www.hubspot.com/20260930/taxonomy/role/DisclosureInvestments</ParentRole>
+      <Position>31</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R32.htm</HtmlFileName>
+      <LongName>995677 - Disclosure - Derivatives (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureDerivativesTables</Role>
+      <ShortName>Derivatives (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://www.hubspot.com/20260930/taxonomy/role/DisclosureDerivatives</ParentRole>
+      <Position>32</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R33.htm</HtmlFileName>
+      <LongName>995687 - Disclosure - Restricted Cash (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureRestrictedCashTables</Role>
+      <ShortName>Restricted Cash (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://www.hubspot.com/20260930/taxonomy/role/DisclosureRestrictedCash1</ParentRole>
+      <Position>33</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R34.htm</HtmlFileName>
+      <LongName>995697 - Disclosure - Property and Equipment (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosurePropertyAndEquipmentTables</Role>
+      <ShortName>Property and Equipment (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://www.hubspot.com/20260930/taxonomy/role/DisclosurePropertyAndEquipment1</ParentRole>
+      <Position>34</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R35.htm</HtmlFileName>
+      <LongName>995707 - Disclosure - Capitalized Software Development Costs (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureCapitalizedSoftwareDevelopmentCostsTables</Role>
+      <ShortName>Capitalized Software Development Costs (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureCapitalizedSoftwareDevelopmentCosts</ParentRole>
+      <Position>35</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R36.htm</HtmlFileName>
+      <LongName>995727 - Disclosure - Leases (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureLeasesTables</Role>
+      <ShortName>Leases (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureLeases</ParentRole>
+      <Position>36</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R37.htm</HtmlFileName>
+      <LongName>995737 - Disclosure - Commitments and Contingencies (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureCommitmentsAndContingenciesTables</Role>
+      <ShortName>Commitments and Contingencies (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureCommitmentsAndContingencies</ParentRole>
+      <Position>37</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R38.htm</HtmlFileName>
+      <LongName>995757 - Disclosure - Changes in Accumulated Other Comprehensive Income (Loss) (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureChangesInAccumulatedOtherComprehensiveIncomeLossTables</Role>
+      <ShortName>Changes in Accumulated Other Comprehensive Income (Loss) (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://www.hubspot.com/20260930/taxonomy/role/DisclosureChangesInAccumulatedOtherComprehensiveIncomeLoss</ParentRole>
+      <Position>38</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R39.htm</HtmlFileName>
+      <LongName>995767 - Disclosure - Stockholders' Equity and Stock-Based Compensation Expense (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureStockholdersEquityAndStockbasedCompensationExpenseTables</Role>
+      <ShortName>Stockholders' Equity and Stock-Based Compensation Expense (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://www.hubspot.com/20260930/taxonomy/role/DisclosureStockholdersEquityAndStockbasedCompensationExpense1</ParentRole>
+      <Position>39</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R40.htm</HtmlFileName>
+      <LongName>995777 - Disclosure - Segment Information and Geographic Data (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureSegmentInformationAndGeographicDataTables</Role>
+      <ShortName>Segment Information and Geographic Data (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureSegmentInformationAndGeographicData</ParentRole>
+      <Position>40</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R41.htm</HtmlFileName>
+      <LongName>995797 - Disclosure - Organization and Operations - Additional Information (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureOrganizationAndOperationsAdditionalInformationDetail</Role>
+      <ShortName>Organization and Operations - Additional Information (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>41</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R42.htm</HtmlFileName>
+      <LongName>995807 - Disclosure - Revenues - Additional Information (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureRevenuesAdditionalInformationDetail</Role>
+      <ShortName>Revenues - Additional Information (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>42</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R43.htm</HtmlFileName>
+      <LongName>995817 - Disclosure - Revenues - Additional Information1 (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureRevenuesAdditionalInformation1Detail</Role>
+      <ShortName>Revenues - Additional Information1 (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>43</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R44.htm</HtmlFileName>
+      <LongName>995827 - Disclosure - Net Income (Loss) per Share - Summary of Reconciliation of Denominator Used in Calculation of Basic and Diluted Net (Income) Loss Per Share (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureNetIncomeLossPerShareSummaryOfReconciliationOfDenominatorUsedInCalculationOfBasicAndDilutedNetIncomeLossPerShareDetail</Role>
+      <ShortName>Net Income (Loss) per Share - Summary of Reconciliation of Denominator Used in Calculation of Basic and Diluted Net (Income) Loss Per Share (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <ParentRole>http://www.hubspot.com/20260930/taxonomy/role/DisclosureNetIncomeLossPerShareTables</ParentRole>
+      <Position>44</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R45.htm</HtmlFileName>
+      <LongName>995837 - Disclosure - Net Income (Loss) per Share - Schedule of Potentially Dilutive Common Stock Equivalents (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureNetIncomeLossPerShareScheduleOfPotentiallyDilutiveCommonStockEquivalentsDetail</Role>
+      <ShortName>Net Income (Loss) per Share - Schedule of Potentially Dilutive Common Stock Equivalents (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <ParentRole>http://www.hubspot.com/20260930/taxonomy/role/DisclosureNetIncomeLossPerShareTables</ParentRole>
+      <Position>45</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R46.htm</HtmlFileName>
+      <LongName>995847 - Disclosure - Fair Value of Financial Instruments - Schedule of Fair Value of Financial Assets and Liabilities (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureFairValueOfFinancialInstrumentsScheduleOfFairValueOfFinancialAssetsAndLiabilitiesDetail</Role>
+      <ShortName>Fair Value of Financial Instruments - Schedule of Fair Value of Financial Assets and Liabilities (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>46</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R47.htm</HtmlFileName>
+      <LongName>995867 - Disclosure - Investments - Summary of Composition of Short and Long-term Investments (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureInvestmentsSummaryOfCompositionOfShortAndLongtermInvestmentsDetail</Role>
+      <ShortName>Investments - Summary of Composition of Short and Long-term Investments (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>47</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R48.htm</HtmlFileName>
+      <LongName>995877 - Disclosure - Investments - Summary of Contractual Maturities of Short-Term and Long-Term Investments Held (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureInvestmentsSummaryOfContractualMaturitiesOfShorttermAndLongtermInvestmentsHeldDetail</Role>
+      <ShortName>Investments - Summary of Contractual Maturities of Short-Term and Long-Term Investments Held (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>48</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R49.htm</HtmlFileName>
+      <LongName>995887 - Disclosure - Investments - Additional Information (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureInvestmentsAdditionalInformationDetail</Role>
+      <ShortName>Investments - Additional Information (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>49</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R50.htm</HtmlFileName>
+      <LongName>995897 - Disclosure - Investments - Summary of Strategic Investments Broken Down by Categories (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureInvestmentsSummaryOfStrategicInvestmentsBrokenDownByCategoriesDetail</Role>
+      <ShortName>Investments - Summary of Strategic Investments Broken Down by Categories (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>50</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R51.htm</HtmlFileName>
+      <LongName>995907 - Disclosure - Investments - Summary of Activity Associated With Strategic Investments (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureInvestmentsSummaryOfActivityAssociatedWithStrategicInvestmentsDetail</Role>
+      <ShortName>Investments - Summary of Activity Associated With Strategic Investments (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>51</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R52.htm</HtmlFileName>
+      <LongName>995917 - Disclosure - Derivatives - Additional Information (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureDerivativesAdditionalInformationDetail</Role>
+      <ShortName>Derivatives - Additional Information (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>52</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R53.htm</HtmlFileName>
+      <LongName>995927 - Disclosure - Derivatives - Summary of Fair Value of Derivative Financial Instruments (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureDerivativesSummaryOfFairValueOfDerivativeFinancialInstrumentsDetail</Role>
+      <ShortName>Derivatives - Summary of Fair Value of Derivative Financial Instruments (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>53</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R54.htm</HtmlFileName>
+      <LongName>995937 - Disclosure - Derivatives - Schedule of Derivatives and Impact on AOCI (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureDerivativesScheduleOfDerivativesAndImpactOnAociDetail</Role>
+      <ShortName>Derivatives - Schedule of Derivatives and Impact on AOCI (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>54</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R55.htm</HtmlFileName>
+      <LongName>995947 - Disclosure - Derivatives - Schedule of Effect of Hedges on Consolidated Statements of Operations (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureDerivativesScheduleOfEffectOfHedgesOnConsolidatedStatementsOfOperationsDetails</Role>
+      <ShortName>Derivatives - Schedule of Effect of Hedges on Consolidated Statements of Operations (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>55</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R56.htm</HtmlFileName>
+      <LongName>995957 - Disclosure - Restricted Cash - Summary of Reconciliation of Cash, Cash Equivalents and Restricted Cash (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureRestrictedCashSummaryOfReconciliationOfCashCashEquivalentsAndRestrictedCashDetail</Role>
+      <ShortName>Restricted Cash - Summary of Reconciliation of Cash, Cash Equivalents and Restricted Cash (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>56</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R57.htm</HtmlFileName>
+      <LongName>995967 - Disclosure - Property and Equipment - Schedule of Property and Equipment (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosurePropertyAndEquipmentScheduleOfPropertyAndEquipmentDetail</Role>
+      <ShortName>Property and Equipment - Schedule of Property and Equipment (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>57</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R58.htm</HtmlFileName>
+      <LongName>995977 - Disclosure - Property and Equipment - Additional Information (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosurePropertyAndEquipmentAdditionalInformationDetail</Role>
+      <ShortName>Property and Equipment - Additional Information (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>58</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R59.htm</HtmlFileName>
+      <LongName>995987 - Disclosure - Capitalized Software Development Costs - Summary of Capitalized Software Development Costs, Exclusive of those Recorded within Property and Equipment (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureCapitalizedSoftwareDevelopmentCostsSummaryOfCapitalizedSoftwareDevelopmentCostsExclusiveOfThoseRecordedWithinPropertyAndEquipmentDetail</Role>
+      <ShortName>Capitalized Software Development Costs - Summary of Capitalized Software Development Costs, Exclusive of those Recorded within Property and Equipment (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>59</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R60.htm</HtmlFileName>
+      <LongName>995997 - Disclosure - Capitalized Software Development Costs - Additional Information (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureCapitalizedSoftwareDevelopmentCostsAdditionalInformationDetail</Role>
+      <ShortName>Capitalized Software Development Costs - Additional Information (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>60</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R61.htm</HtmlFileName>
+      <LongName>996007 - Disclosure - Debt - Additional Information (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureDebtAdditionalInformationDetail</Role>
+      <ShortName>Debt - Additional Information (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>61</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R62.htm</HtmlFileName>
+      <LongName>996017 - Disclosure - Leases - Schedule of Operating Lease Expense and Cash Payments Related to Operating Lease Liabilities (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureLeasesScheduleOfOperatingLeaseExpenseAndCashPaymentsRelatedToOperatingLeaseLiabilitiesDetails</Role>
+      <ShortName>Leases - Schedule of Operating Lease Expense and Cash Payments Related to Operating Lease Liabilities (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>62</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R63.htm</HtmlFileName>
+      <LongName>996027 - Disclosure - Leases - Schedule of Operating Sublease Income Generated under Operating Lease Agreements (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureLeasesScheduleOfOperatingSubleaseIncomeGeneratedUnderOperatingLeaseAgreementsDetail</Role>
+      <ShortName>Leases - Schedule of Operating Sublease Income Generated under Operating Lease Agreements (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>63</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R64.htm</HtmlFileName>
+      <LongName>996037 - Disclosure - Commitments and Contingencies - Additional Information (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureCommitmentsAndContingenciesAdditionalInformationDetail</Role>
+      <ShortName>Commitments and Contingencies - Additional Information (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>64</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R65.htm</HtmlFileName>
+      <LongName>996047 - Disclosure - Commitments and Contingencies - Schedule of Future Minimum Payments (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureCommitmentsAndContingenciesScheduleOfFutureMinimumPaymentsDetail</Role>
+      <ShortName>Commitments and Contingencies - Schedule of Future Minimum Payments (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>65</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R66.htm</HtmlFileName>
+      <LongName>996057 - Disclosure - Commitments and Contingencies - Schedule of Future Minimum Payments Under Non-Cancelable Vendor Commitments (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureCommitmentsAndContingenciesScheduleOfFutureMinimumPaymentsUnderNoncancelableVendorCommitmentsDetails</Role>
+      <ShortName>Commitments and Contingencies - Schedule of Future Minimum Payments Under Non-Cancelable Vendor Commitments (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>66</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R67.htm</HtmlFileName>
+      <LongName>996067 - Disclosure - Changes in Accumulated Other Comprehensive Income (Loss) - Changes in Accumulated Other Comprehensive Income (Loss) (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureChangesInAccumulatedOtherComprehensiveIncomeLossChangesInAccumulatedOtherComprehensiveIncomeLossDetail</Role>
+      <ShortName>Changes in Accumulated Other Comprehensive Income (Loss) - Changes in Accumulated Other Comprehensive Income (Loss) (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <ParentRole>http://www.hubspot.com/20260930/taxonomy/role/DisclosureChangesInAccumulatedOtherComprehensiveIncomeLossTables</ParentRole>
+      <Position>67</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R68.htm</HtmlFileName>
+      <LongName>996077 - Disclosure - Stockholders' Equity and Stock-Based Compensation Expense - Schedule of Stock-Based Compensation Expense by Award Type (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureStockholdersEquityAndStockbasedCompensationExpenseScheduleOfStockbasedCompensationExpenseByAwardTypeDetail</Role>
+      <ShortName>Stockholders' Equity and Stock-Based Compensation Expense - Schedule of Stock-Based Compensation Expense by Award Type (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>68</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R69.htm</HtmlFileName>
+      <LongName>996087 - Disclosure - Stockholders' Equity and Stock-Based Compensation Expense - Effect of Stock-Based Compensation on Income by Line Item (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureStockholdersEquityAndStockbasedCompensationExpenseEffectOfStockbasedCompensationOnIncomeByLineItemDetail</Role>
+      <ShortName>Stockholders' Equity and Stock-Based Compensation Expense - Effect of Stock-Based Compensation on Income by Line Item (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>69</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R70.htm</HtmlFileName>
+      <LongName>996097 - Disclosure - Stockholders' Equity and Stock-Based Compensation Expense - Additional Information (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureStockholdersEquityAndStockbasedCompensationExpenseAdditionalInformationDetail</Role>
+      <ShortName>Stockholders' Equity and Stock-Based Compensation Expense - Additional Information (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>70</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R71.htm</HtmlFileName>
+      <LongName>996107 - Disclosure - Stockholders' Equity and Stock-Based Compensation Expense - Summary of Stock Repurchase Activity (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureStockholdersEquityAndStockbasedCompensationExpenseSummaryOfStockRepurchaseActivityDetails</Role>
+      <ShortName>Stockholders' Equity and Stock-Based Compensation Expense - Summary of Stock Repurchase Activity (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>71</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R72.htm</HtmlFileName>
+      <LongName>996117 - Disclosure - Segment Information and Geographic Data - Additional Information (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureSegmentInformationAndGeographicDataAdditionalInformationDetail</Role>
+      <ShortName>Segment Information and Geographic Data - Additional Information (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>72</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R73.htm</HtmlFileName>
+      <LongName>996127 - Disclosure - Segment Information and Geographic Data - Revenues by Geographical Region (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureSegmentInformationAndGeographicDataRevenuesByGeographicalRegionDetail</Role>
+      <ShortName>Segment Information and Geographic Data - Revenues by Geographical Region (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>73</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R74.htm</HtmlFileName>
+      <LongName>996137 - Disclosure - Segment Information and Geographic Data - Long Lived Assets by Geographical Region (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/Role_DisclosureSegmentInformationAndGeographicDataLongLivedAssetsByGeographicalRegionDetail</Role>
+      <ShortName>Segment Information and Geographic Data - Long Lived Assets by Geographical Region (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>74</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R75.htm</HtmlFileName>
+      <LongName>996147 - Disclosure - Business Acquisitions - Additional Information (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureBusinessAcquisitionsAdditionalInformationDetail</Role>
+      <ShortName>Business Acquisitions - Additional Information (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>75</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R76.htm</HtmlFileName>
+      <LongName>996157 - Disclosure - Business Acquisitions - Summary of Preliminary Fair Value of Assets Acquired and Liabilities Assumed (Detail)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureBusinessAcquisitionsSummaryOfPreliminaryFairValueOfAssetsAcquiredAndLiabilitiesAssumedDetail</Role>
+      <ShortName>Business Acquisitions - Summary of Preliminary Fair Value of Assets Acquired and Liabilities Assumed (Detail)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>76</Position>
+    </Report>
+    <Report instance="hubs-20260930.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R77.htm</HtmlFileName>
+      <LongName>996167 - Disclosure - Subsequent Event - Additional Information (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://www.hubspot.com/20260930/taxonomy/role/DisclosureSubsequentEventAdditionalInformationDetails</Role>
+      <ShortName>Subsequent Event - Additional Information (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>77</Position>
+    </Report>
+    <Report>
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <LongName>All Reports</LongName>
+      <ReportType>Book</ReportType>
+      <ShortName>All Reports</ShortName>
+    </Report>
+  </MyReports>
+  <InputFiles>
+    <File doctype="10-Q" isDefinitelyFs="true" isUsgaap="true" original="hubs-20260930.htm">hubs-20260930.htm</File>
+    <File>hubs-20260930.xsd</File>
+  </InputFiles>
+  <SupplementalFiles/>
+  <BaseTaxonomies>
+    <BaseTaxonomy items="4">http://fasb.org/srt/2026</BaseTaxonomy>
+    <BaseTaxonomy items="864">http://fasb.org/us-gaap/2026</BaseTaxonomy>
+    <BaseTaxonomy items="29">http://xbrl.sec.gov/dei/2026</BaseTaxonomy>
+    <BaseTaxonomy items="4">http://xbrl.sec.gov/ecd/2026</BaseTaxonomy>
+  </BaseTaxonomies>
+  <HasPresentationLinkbase>false</HasPresentationLinkbase>
+  <HasCalculationLinkbase>false</HasCalculationLinkbase>
+</FilingSummary>

@@ -96,6 +96,11 @@ _DATED_INPUTS = {
                      "s.dei_date FROM quarantine_checks q LEFT JOIN cover_shares s USING (cik, accn) "
                      "WHERE q.family = 'm11_cover')", "filed",
                      "cik, accn, filed, parser, status, fact, member, shares, symbol, dei_date"),
+    # M11 2c debt-zero reads with their proofs, dated by the filing (P2-2).
+    "debt_zero": ("(SELECT q.cik, q.accn, q.filed, q.parser, q.status, z.bs_date, z.method, z.rows_json "
+                  "FROM quarantine_checks q LEFT JOIN debt_zero z USING (cik, accn) "
+                  "WHERE q.family = 'm11_balance_sheet')", "filed",
+                  "cik, accn, filed, parser, status, bs_date, method, rows_json"),
     # Form 4 coverage inputs (shortlist fix 5): what was indexed, what was read, and when each quarter
     # was read (dated by quarter start: a read changes coverage from that quarter on).
     # Each indexed accession with its read status, dated by the index's own filed date: a status

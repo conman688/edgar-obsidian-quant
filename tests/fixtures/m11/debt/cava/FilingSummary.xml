@@ -1,0 +1,636 @@
+<?xml version='1.0' encoding='utf-8'?>
+<FilingSummary>
+  <Version>3.26.3</Version>
+  <ProcessingTime/>
+  <ReportFormat>html</ReportFormat>
+  <ContextCount>187</ContextCount>
+  <ElementCount>229</ElementCount>
+  <EntityCount>1</EntityCount>
+  <FootnotesReported>false</FootnotesReported>
+  <SegmentCount>43</SegmentCount>
+  <ScenarioCount>0</ScenarioCount>
+  <TuplesReported>false</TuplesReported>
+  <UnitCount>8</UnitCount>
+  <MyReports>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R1.htm</HtmlFileName>
+      <LongName>0000001 - Document - Cover</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/Cover</Role>
+      <ShortName>Cover</ShortName>
+      <MenuCategory>Cover</MenuCategory>
+      <Position>1</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R2.htm</HtmlFileName>
+      <LongName>9952151 - Statement - UNAUDITED CONDENSED CONSOLIDATED BALANCE SHEETS</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/UNAUDITEDCONDENSEDCONSOLIDATEDBALANCESHEETS</Role>
+      <ShortName>UNAUDITED CONDENSED CONSOLIDATED BALANCE SHEETS</ShortName>
+      <MenuCategory>Statements</MenuCategory>
+      <Position>2</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R3.htm</HtmlFileName>
+      <LongName>9952152 - Statement - UNAUDITED CONDENSED CONSOLIDATED BALANCE SHEETS (Parenthetical)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/UNAUDITEDCONDENSEDCONSOLIDATEDBALANCESHEETSParenthetical</Role>
+      <ShortName>UNAUDITED CONDENSED CONSOLIDATED BALANCE SHEETS (Parenthetical)</ShortName>
+      <MenuCategory>Statements</MenuCategory>
+      <Position>3</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R4.htm</HtmlFileName>
+      <LongName>9952153 - Statement - UNAUDITED CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/UNAUDITEDCONDENSEDCONSOLIDATEDSTATEMENTSOFOPERATIONS</Role>
+      <ShortName>UNAUDITED CONDENSED CONSOLIDATED STATEMENTS OF OPERATIONS</ShortName>
+      <MenuCategory>Statements</MenuCategory>
+      <Position>4</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R5.htm</HtmlFileName>
+      <LongName>9952154 - Statement - UNAUDITED CONDENSED CONSOLIDATED STATEMENT OF COMPREHENSIVE INCOME</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/UNAUDITEDCONDENSEDCONSOLIDATEDSTATEMENTOFCOMPREHENSIVEINCOME</Role>
+      <ShortName>UNAUDITED CONDENSED CONSOLIDATED STATEMENT OF COMPREHENSIVE INCOME</ShortName>
+      <MenuCategory>Statements</MenuCategory>
+      <Position>5</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R6.htm</HtmlFileName>
+      <LongName>9952155 - Statement - UNAUDITED CONDENSED CONSOLIDATED STATEMENTS OF STOCKHOLDERS' EQUITY</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/UNAUDITEDCONDENSEDCONSOLIDATEDSTATEMENTSOFSTOCKHOLDERSEQUITY</Role>
+      <ShortName>UNAUDITED CONDENSED CONSOLIDATED STATEMENTS OF STOCKHOLDERS' EQUITY</ShortName>
+      <MenuCategory>Statements</MenuCategory>
+      <Position>6</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R7.htm</HtmlFileName>
+      <LongName>9952156 - Statement - UNAUDITED CONDENSED CONSOLIDATED STATEMENTS OF CASH FLOWS</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/UNAUDITEDCONDENSEDCONSOLIDATEDSTATEMENTSOFCASHFLOWS</Role>
+      <ShortName>UNAUDITED CONDENSED CONSOLIDATED STATEMENTS OF CASH FLOWS</ShortName>
+      <MenuCategory>Statements</MenuCategory>
+      <Position>7</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R8.htm</HtmlFileName>
+      <LongName>9952157 - Disclosure - NATURE OF OPERATIONS AND BASIS OF PRESENTATION</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/NATUREOFOPERATIONSANDBASISOFPRESENTATION</Role>
+      <ShortName>NATURE OF OPERATIONS AND BASIS OF PRESENTATION</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>8</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R9.htm</HtmlFileName>
+      <LongName>9952158 - Disclosure - REVENUE</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/REVENUE</Role>
+      <ShortName>REVENUE</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>9</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R10.htm</HtmlFileName>
+      <LongName>9952159 - Disclosure - INVESTMENTS</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/INVESTMENTS</Role>
+      <ShortName>INVESTMENTS</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>10</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R11.htm</HtmlFileName>
+      <LongName>9952160 - Disclosure - FAIR VALUE</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/FAIRVALUE</Role>
+      <ShortName>FAIR VALUE</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>11</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R12.htm</HtmlFileName>
+      <LongName>9952161 - Disclosure - SUPPLEMENTAL BALANCE SHEET INFORMATION</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/SUPPLEMENTALBALANCESHEETINFORMATION</Role>
+      <ShortName>SUPPLEMENTAL BALANCE SHEET INFORMATION</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>12</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R13.htm</HtmlFileName>
+      <LongName>9952162 - Disclosure - DEBT</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/DEBT</Role>
+      <ShortName>DEBT</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>13</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R14.htm</HtmlFileName>
+      <LongName>9952163 - Disclosure - INCOME TAXES</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/INCOMETAXES</Role>
+      <ShortName>INCOME TAXES</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>14</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R15.htm</HtmlFileName>
+      <LongName>9952164 - Disclosure - LEASES</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/LEASES</Role>
+      <ShortName>LEASES</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>15</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R16.htm</HtmlFileName>
+      <LongName>9952165 - Disclosure - COMMITMENTS AND CONTINGENCIES</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/COMMITMENTSANDCONTINGENCIES</Role>
+      <ShortName>COMMITMENTS AND CONTINGENCIES</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>16</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R17.htm</HtmlFileName>
+      <LongName>9952166 - Disclosure - EQUITY-BASED COMPENSATION</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/EQUITYBASEDCOMPENSATION</Role>
+      <ShortName>EQUITY-BASED COMPENSATION</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>17</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R18.htm</HtmlFileName>
+      <LongName>9952167 - Disclosure - EARNINGS PER SHARE</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/EARNINGSPERSHARE</Role>
+      <ShortName>EARNINGS PER SHARE</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>18</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R19.htm</HtmlFileName>
+      <LongName>9952168 - Disclosure - SEGMENT REPORTING</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/SEGMENTREPORTING</Role>
+      <ShortName>SEGMENT REPORTING</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>19</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R20.htm</HtmlFileName>
+      <LongName>995445 - Disclosure - Insider Trading Arrangements</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://xbrl.sec.gov/ecd/role/InsiderTradingArrangements</Role>
+      <ShortName>Insider Trading Arrangements</ShortName>
+      <MenuCategory>Notes</MenuCategory>
+      <Position>20</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R21.htm</HtmlFileName>
+      <LongName>9955511 - Disclosure - NATURE OF OPERATIONS AND BASIS OF PRESENTATION (Policies)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/NATUREOFOPERATIONSANDBASISOFPRESENTATIONPolicies</Role>
+      <ShortName>NATURE OF OPERATIONS AND BASIS OF PRESENTATION (Policies)</ShortName>
+      <MenuCategory>Policies</MenuCategory>
+      <Position>21</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R22.htm</HtmlFileName>
+      <LongName>9955512 - Disclosure - REVENUE (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/REVENUETables</Role>
+      <ShortName>REVENUE (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://cava.com/role/REVENUE</ParentRole>
+      <Position>22</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R23.htm</HtmlFileName>
+      <LongName>9955513 - Disclosure - INVESTMENTS (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/INVESTMENTSTables</Role>
+      <ShortName>INVESTMENTS (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://cava.com/role/INVESTMENTS</ParentRole>
+      <Position>23</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R24.htm</HtmlFileName>
+      <LongName>9955514 - Disclosure - FAIR VALUE (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/FAIRVALUETables</Role>
+      <ShortName>FAIR VALUE (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://cava.com/role/FAIRVALUE</ParentRole>
+      <Position>24</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R25.htm</HtmlFileName>
+      <LongName>9955515 - Disclosure - SUPPLEMENTAL BALANCE SHEET INFORMATION (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/SUPPLEMENTALBALANCESHEETINFORMATIONTables</Role>
+      <ShortName>SUPPLEMENTAL BALANCE SHEET INFORMATION (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://cava.com/role/SUPPLEMENTALBALANCESHEETINFORMATION</ParentRole>
+      <Position>25</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R26.htm</HtmlFileName>
+      <LongName>9955516 - Disclosure - INCOME TAXES (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/INCOMETAXESTables</Role>
+      <ShortName>INCOME TAXES (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://cava.com/role/INCOMETAXES</ParentRole>
+      <Position>26</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R27.htm</HtmlFileName>
+      <LongName>9955517 - Disclosure - LEASES (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/LEASESTables</Role>
+      <ShortName>LEASES (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://cava.com/role/LEASES</ParentRole>
+      <Position>27</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R28.htm</HtmlFileName>
+      <LongName>9955518 - Disclosure - EQUITY-BASED COMPENSATION (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/EQUITYBASEDCOMPENSATIONTables</Role>
+      <ShortName>EQUITY-BASED COMPENSATION (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://cava.com/role/EQUITYBASEDCOMPENSATION</ParentRole>
+      <Position>28</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R29.htm</HtmlFileName>
+      <LongName>9955519 - Disclosure - EARNINGS PER SHARE (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/EARNINGSPERSHARETables</Role>
+      <ShortName>EARNINGS PER SHARE (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://cava.com/role/EARNINGSPERSHARE</ParentRole>
+      <Position>29</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R30.htm</HtmlFileName>
+      <LongName>9955520 - Disclosure - SEGMENT REPORTING (Tables)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/SEGMENTREPORTINGTables</Role>
+      <ShortName>SEGMENT REPORTING (Tables)</ShortName>
+      <MenuCategory>Tables</MenuCategory>
+      <ParentRole>http://cava.com/role/SEGMENTREPORTING</ParentRole>
+      <Position>30</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R31.htm</HtmlFileName>
+      <LongName>9955521 - Disclosure - NATURE OF OPERATIONS AND BASIS OF PRESENTATION (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/NATUREOFOPERATIONSANDBASISOFPRESENTATIONDetails</Role>
+      <ShortName>NATURE OF OPERATIONS AND BASIS OF PRESENTATION (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <ParentRole>http://cava.com/role/NATUREOFOPERATIONSANDBASISOFPRESENTATIONPolicies</ParentRole>
+      <Position>31</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R32.htm</HtmlFileName>
+      <LongName>9955522 - Disclosure - REVENUE - Schedule of Revenue (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/REVENUEScheduleofRevenueDetails</Role>
+      <ShortName>REVENUE - Schedule of Revenue (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>32</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R33.htm</HtmlFileName>
+      <LongName>9955523 - Disclosure - REVENUE - Rewards Liability (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/REVENUERewardsLiabilityDetails</Role>
+      <ShortName>REVENUE - Rewards Liability (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>33</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R34.htm</HtmlFileName>
+      <LongName>9955524 - Disclosure - INVESTMENTS - Investments in Fixed Income Securities (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/INVESTMENTSInvestmentsinFixedIncomeSecuritiesDetails</Role>
+      <ShortName>INVESTMENTS - Investments in Fixed Income Securities (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>34</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R35.htm</HtmlFileName>
+      <LongName>9955525 - Disclosure - INVESTMENTS - Contractual Maturities (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/INVESTMENTSContractualMaturitiesDetails</Role>
+      <ShortName>INVESTMENTS - Contractual Maturities (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>35</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R36.htm</HtmlFileName>
+      <LongName>9955526 - Disclosure - INVESTMENTS - Narrative (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/INVESTMENTSNarrativeDetails</Role>
+      <ShortName>INVESTMENTS - Narrative (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>36</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R37.htm</HtmlFileName>
+      <LongName>9955527 - Disclosure - FAIR VALUE (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/FAIRVALUEDetails</Role>
+      <ShortName>FAIR VALUE (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <ParentRole>http://cava.com/role/FAIRVALUETables</ParentRole>
+      <Position>37</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R38.htm</HtmlFileName>
+      <LongName>9955528 - Disclosure - FAIR VALUE - Narrative (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/FAIRVALUENarrativeDetails</Role>
+      <ShortName>FAIR VALUE - Narrative (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>38</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R39.htm</HtmlFileName>
+      <LongName>9955529 - Disclosure - SUPPLEMENTAL BALANCE SHEET INFORMATION - Property, Plant and Equipment (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/SUPPLEMENTALBALANCESHEETINFORMATIONPropertyPlantandEquipmentDetails</Role>
+      <ShortName>SUPPLEMENTAL BALANCE SHEET INFORMATION - Property, Plant and Equipment (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>39</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R40.htm</HtmlFileName>
+      <LongName>9955530 - Disclosure - SUPPLEMENTAL BALANCE SHEET INFORMATION - Accrued Expenses (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/SUPPLEMENTALBALANCESHEETINFORMATIONAccruedExpensesDetails</Role>
+      <ShortName>SUPPLEMENTAL BALANCE SHEET INFORMATION - Accrued Expenses (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>40</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R41.htm</HtmlFileName>
+      <LongName>9955531 - Disclosure - DEBT (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/DEBTDetails</Role>
+      <ShortName>DEBT (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <ParentRole>http://cava.com/role/DEBT</ParentRole>
+      <Position>41</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R42.htm</HtmlFileName>
+      <LongName>9955532 - Disclosure - INCOME TAXES (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/INCOMETAXESDetails</Role>
+      <ShortName>INCOME TAXES (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <ParentRole>http://cava.com/role/INCOMETAXESTables</ParentRole>
+      <Position>42</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R43.htm</HtmlFileName>
+      <LongName>9955533 - Disclosure - LEASES - Narrative (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/LEASESNarrativeDetails</Role>
+      <ShortName>LEASES - Narrative (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>43</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R44.htm</HtmlFileName>
+      <LongName>9955534 - Disclosure - LEASES - Supplemental Cash Flow Information (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/LEASESSupplementalCashFlowInformationDetails</Role>
+      <ShortName>LEASES - Supplemental Cash Flow Information (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>44</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R45.htm</HtmlFileName>
+      <LongName>9955535 - Disclosure - COMMITMENTS AND CONTINGENCIES (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/COMMITMENTSANDCONTINGENCIESDetails</Role>
+      <ShortName>COMMITMENTS AND CONTINGENCIES (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <ParentRole>http://cava.com/role/COMMITMENTSANDCONTINGENCIES</ParentRole>
+      <Position>45</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R46.htm</HtmlFileName>
+      <LongName>9955536 - Disclosure - EQUITY-BASED COMPENSATION - Narrative (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/EQUITYBASEDCOMPENSATIONNarrativeDetails</Role>
+      <ShortName>EQUITY-BASED COMPENSATION - Narrative (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>46</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R47.htm</HtmlFileName>
+      <LongName>9955537 - Disclosure - EQUITY-BASED COMPENSATION - Schedule of Stock Option Activity (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/EQUITYBASEDCOMPENSATIONScheduleofStockOptionActivityDetails</Role>
+      <ShortName>EQUITY-BASED COMPENSATION - Schedule of Stock Option Activity (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>47</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R48.htm</HtmlFileName>
+      <LongName>9955538 - Disclosure - EQUITY-BASED COMPENSATION - Schedule of Restricted Stock (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/EQUITYBASEDCOMPENSATIONScheduleofRestrictedStockDetails</Role>
+      <ShortName>EQUITY-BASED COMPENSATION - Schedule of Restricted Stock (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>48</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R49.htm</HtmlFileName>
+      <LongName>9955539 - Disclosure - EQUITY-BASED COMPENSATION - Schedule of Performance Stock (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/EQUITYBASEDCOMPENSATIONScheduleofPerformanceStockDetails</Role>
+      <ShortName>EQUITY-BASED COMPENSATION - Schedule of Performance Stock (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>49</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R50.htm</HtmlFileName>
+      <LongName>9955540 - Disclosure - EARNINGS PER SHARE - Schedule of Basic and Diluted Earnings Per Share (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/EARNINGSPERSHAREScheduleofBasicandDilutedEarningsPerShareDetails</Role>
+      <ShortName>EARNINGS PER SHARE - Schedule of Basic and Diluted Earnings Per Share (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>50</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R51.htm</HtmlFileName>
+      <LongName>9955541 - Disclosure - EARNINGS PER SHARE - Schedule of Antidilutive Shares (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/EARNINGSPERSHAREScheduleofAntidilutiveSharesDetails</Role>
+      <ShortName>EARNINGS PER SHARE - Schedule of Antidilutive Shares (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>51</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R52.htm</HtmlFileName>
+      <LongName>9955542 - Disclosure - SEGMENT REPORTING -Narrative (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/SEGMENTREPORTINGNarrativeDetails</Role>
+      <ShortName>SEGMENT REPORTING -Narrative (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>52</Position>
+    </Report>
+    <Report instance="cava-20261004.htm">
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <HtmlFileName>R53.htm</HtmlFileName>
+      <LongName>9955543 - Disclosure - SEGMENT REPORTING - Reportable Segments (Details)</LongName>
+      <ReportType>Sheet</ReportType>
+      <Role>http://cava.com/role/SEGMENTREPORTINGReportableSegmentsDetails</Role>
+      <ShortName>SEGMENT REPORTING - Reportable Segments (Details)</ShortName>
+      <MenuCategory>Details</MenuCategory>
+      <Position>53</Position>
+    </Report>
+    <Report>
+      <IsDefault>false</IsDefault>
+      <HasEmbeddedReports>false</HasEmbeddedReports>
+      <LongName>All Reports</LongName>
+      <ReportType>Book</ReportType>
+      <ShortName>All Reports</ShortName>
+    </Report>
+  </MyReports>
+  <InputFiles>
+    <File doctype="10-Q" isDefinitelyFs="true" isUsgaap="true" original="cava-20261004.htm">cava-20261004.htm</File>
+    <File>cava-20261004.xsd</File>
+    <File>cava-20261004_cal.xml</File>
+    <File>cava-20261004_def.xml</File>
+    <File>cava-20261004_lab.xml</File>
+    <File>cava-20261004_pre.xml</File>
+  </InputFiles>
+  <SupplementalFiles/>
+  <BaseTaxonomies>
+    <BaseTaxonomy items="705">http://fasb.org/us-gaap/2026</BaseTaxonomy>
+    <BaseTaxonomy items="30">http://xbrl.sec.gov/dei/2026</BaseTaxonomy>
+    <BaseTaxonomy items="4">http://xbrl.sec.gov/ecd/2026</BaseTaxonomy>
+  </BaseTaxonomies>
+  <HasPresentationLinkbase>true</HasPresentationLinkbase>
+  <HasCalculationLinkbase>true</HasCalculationLinkbase>
+</FilingSummary>
