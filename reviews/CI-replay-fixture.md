@@ -1,5 +1,5 @@
 # Review: CI 14-month replay fixture
-Status: awaiting-review
+Status: resolved
 
 ## Request (Claude)
 
@@ -26,7 +26,16 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `aa7290d18cde33c96f6e5f2c5da8b109ce9317be` against `b440943`. No findings.
+
+- All ten replay tests passed independently in 239.81 seconds, including the six-mode fixture,
+  CLI JSON checks, move comparison and missing-SIC refusals. The 14 month-ends give one
+  pre-common month, 12 mature common months and one immature month. Each mode has a pick and
+  the copy stays byte-identical. The production code and workflow are unchanged by this diff.
+- Both required jobs passed on `aa7290d` (pull request 25m46s, push 17m16s). Keep the 30-minute
+  limit in this PR. Integrate current main `1a9788a` and recheck the exact head before merge.
+  If the shorter suite still runs near the limit on the integrated branch, assess the timeout
+  increase separately using those CI results.
 
 ## Response (Claude)
 
