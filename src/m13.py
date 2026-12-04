@@ -222,12 +222,30 @@ def months_from_ranked(con: duckdb.DuckDBPyConnection, ranked: str, picks_labels
 
 
 def write_forward(record: dict, reports_dir) -> "Path":
-    """reports/forward/<as_of>.json, written once: an existing record is never replaced (Codex C8)."""
+    """reports/forward/<as_of>.json, written once: an existing record is never replaced (Codex C8).
+    Published whole or not at all (Codex C6): staged in a hidden file beside it and fsynced, then
+    hard-linked into place, which fails if a record already exists, even one another writer
+    finished meanwhile. The staging file is removed either way."""
+    import os
+    import tempfile
     from pathlib import Path
     p = Path(reports_dir) / "forward" / f"{record['as_of']}.json"
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "x") as f:
-        f.write(to_json(record))
+    fd, tmp = tempfile.mkstemp(prefix=f".{p.name}.", suffix=".part", dir=p.parent)
+    os.close(fd)
+    try:
+        with open(tmp, "w") as f:
+            f.write(to_json(record))
+            f.flush()
+            os.fsync(f.fileno())
+        os.link(tmp, p)                                    # FileExistsError: a record is there
+        dfd = os.open(p.parent, os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    finally:
+        os.unlink(tmp)
     return p
 
 
