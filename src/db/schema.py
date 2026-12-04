@@ -822,6 +822,47 @@ CREATE TABLE IF NOT EXISTS extension_facts (
 );
 """),
 
+    (27, """
+-- M12 item 11: the daily facts refresh (plan reports/m12-11-facts-refresh-plan-2026-12-03.md).
+-- loaded_filings: who loaded an accession and its ordering history. source 'api' (daily path) or
+-- 'bulk' (a trusted weekly bulk since); NULL for every row loaded before this and by undated
+-- bulks. ordered_at: the last trusted instant (UTC) of the accession's facts; NULL = no history.
+ALTER TABLE loaded_filings ADD COLUMN source VARCHAR;
+ALTER TABLE loaded_filings ADD COLUMN source_sha256 VARCHAR;
+ALTER TABLE loaded_filings ADD COLUMN ordered_at TIMESTAMP;
+-- One row per business day whose EDGAR daily form index was read: open (read on its own day),
+-- closed (read on a later run), error (missing or unreadable: read again), absent (no index after
+-- a week: a holiday or SEC gap; the weekly bulk covers it).
+CREATE TABLE IF NOT EXISTS facts_index_days (
+    day         DATE PRIMARY KEY,
+    status      VARCHAR   NOT NULL,
+    fetched_at  TIMESTAMP NOT NULL,
+    n_filings   INTEGER,
+    error       VARCHAR
+);
+-- Accessions found in a daily index and not yet loaded; removed once loaded (by either path).
+CREATE TABLE IF NOT EXISTS facts_pending (
+    cik            INTEGER NOT NULL,
+    accn           VARCHAR NOT NULL,
+    form           VARCHAR NOT NULL,
+    filed          DATE    NOT NULL,
+    discovered_on  DATE    NOT NULL,
+    attempts       INTEGER NOT NULL DEFAULT 0,
+    last_error     VARCHAR,
+    PRIMARY KEY (cik, accn)
+);
+-- A bulk that was not trusted for a row with ordering history and would have changed it.
+CREATE TABLE IF NOT EXISTS facts_refused (
+    cik           INTEGER   NOT NULL,
+    accn          VARCHAR   NOT NULL,
+    ordered_at    TIMESTAMP,
+    prior_sha256  VARCHAR,                    -- the accepted payload the refusal protected (Codex C7)
+    bulk_sha256   VARCHAR,
+    bulk_instant  TIMESTAMP,
+    seen_at       TIMESTAMP NOT NULL
+);
+"""),
+
 ]
 
 # Macros and views are code, not data: recreated on every connect so edits take effect.

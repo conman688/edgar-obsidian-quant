@@ -134,12 +134,13 @@ def screens(env) -> list[Path]:
     return sorted((env["db"].parent / "screens").glob("*.parquet"))
 
 
-OK3 = [("ingest form4 --strict", "ok"), ("ingest prices --strict", "ok"), ("sync-vault", "ok")]
+OK3 = [("ingest form4 --strict", "ok"), ("ingest prices --strict", "ok"), ("ingest facts-daily", "ok"),
+       ("sync-vault", "ok")]                                       # facts-daily: M12 item 11
 
 
 def test_daily_is_form4_then_prices_then_sync_and_weekly_stays_the_full_refresh():
     assert cli.RUN_STEPS["daily"] == [["ingest", "form4", "--strict"], ["ingest", "prices", "--strict"],
-                                      ["sync-vault"]]
+                                      ["ingest", "facts-daily"], ["sync-vault"]]       # M12 item 11
     assert cli.RUN_STEPS["weekly"] == [["ingest", "all"], ["screen"], ["fetch-text"], ["sync-vault"]]
 
 
@@ -167,7 +168,7 @@ def test_failed_form4_document_publishes_nothing_and_stays_retryable(env):   # C
     code, row = env["run"](AS_OF, document_fails=True)
     assert code == 1 and row[0] == "failed"
     assert steps(row) == [("ingest form4 --strict", "failed"), ("ingest prices --strict", "not run"),
-                          ("sync-vault", "not run")]
+                          ("ingest facts-daily", "not run"), ("sync-vault", "not run")]
     assert "1 Form 4 filings failed" in json.loads(row[1])[0]["message"]
     assert vault_files(env["vault"]) == before                    # dashboard and notes untouched
     health = (env["vault"] / "Reports" / "Health.md").read_text()
@@ -257,7 +258,7 @@ def test_provider_failure_publishes_nothing_and_keeps_the_stored_closes(env, cap
     code, row = env["run"](AS_OF)
     assert code == 1 and row[0] == "failed"
     assert steps(row) == [("ingest form4 --strict", "ok"), ("ingest prices --strict", "failed"),
-                          ("sync-vault", "not run")]
+                          ("ingest facts-daily", "not run"), ("sync-vault", "not run")]
     assert "1 companies failed their price refresh" in json.loads(row[1])[1]["message"]
     assert vault_files(env["vault"]) == before
     con = connect(str(env["db"]))
@@ -324,7 +325,7 @@ def test_provider_outage_stops_the_strict_daily_early_and_releases_the_lock(env)
     code, row = env["run"](AS_OF)
     assert code == 1 and env["yahoo"].calls == prices.OUTAGE_BATCHES     # not all 6 batches
     assert steps(row) == [("ingest form4 --strict", "ok"), ("ingest prices --strict", "failed"),
-                          ("sync-vault", "not run")]
+                          ("ingest facts-daily", "not run"), ("sync-vault", "not run")]
     assert "3 not attempted" in json.loads(row[1])[1]["message"]
     assert vault_files(env["vault"]) == before
     con = connect(str(env["db"]))

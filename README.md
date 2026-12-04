@@ -277,7 +277,7 @@ Without the file, notes say the lists are not installed.
 
 ```bash
 uv run --env-file .env python -m src.cli run weekly    # backup, ingest all, screen, fetch-text, sync-vault
-uv run --env-file .env python -m src.cli run daily     # Form 4, prices (both strict), then sync-vault
+uv run --env-file .env python -m src.cli run daily     # Form 4, prices (both strict), facts-daily, then sync-vault
 uv run --env-file .env python -m src.cli run forward   # M13 step 6, only on a forward month-end
 uv run --env-file .env python -m src.cli backup        # the backup step alone
 uv run python -m src.cli schedule                      # launchd files in data/launchd (not installed)
@@ -316,6 +316,15 @@ filings). Then it deletes all but the newest 4 files with that name pattern. It 
 any other file, and never creates the folder. If the folder is missing (drive unplugged), on
 the database's own disk, or the disk has too little room, the backup is skipped and the health
 report says so. The rest of the run goes ahead.
+
+Daily facts (M12 item 11, `ingest facts-daily`, a step of `run daily` before sync-vault): the EDGAR
+daily form index of each open business day lists the periodic filings (the loader's forms); each
+company with a filing not yet loaded gets one companyfacts API request, and only those accessions
+are loaded, never replacing one. A day stays open until read on a later run; what a 10-minute
+budget or 3 consecutive SEC refusals leave undone stays pending (`facts_pending`) and is a health
+warning, and the step never stops the publish. The weekly bulk still loads everything; it replaces
+a daily-loaded accession only when its Last-Modified is later than that accession's last trusted
+instant (`loaded_filings.ordered_at`), and a refused replacement is a warning (`facts_refused`).
 
 Scheduling: `schedule` writes three launchd agents: weekly on Saturday at 07:00, daily on weekdays
 at 21:00, forward every day at 22:30 (a month-end can fall on a weekend). All run under
