@@ -29,7 +29,7 @@ import pyarrow.parquet as pq
 from typing import Literal
 
 from src.db.lineage import active_edges_sql, lineage_facts_sql
-from src.db.pit import Policy
+from src.db.pit import FACTS, Policy
 from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, LATE_FILING_DAYS, STALE_DAYS, UNTRUSTED_SHARE_ISSUES,
                              index_known_sql,
                              cluster_buys_sql, events_8k_sql, form144_coverage_sql, form144_sql,
@@ -74,7 +74,7 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known",
     sic="as_filed" (backtest, item 3c) is the same, with each reading dated by its filing (sic_readings_sql).
     lineage=True (backtest, M13 item 3) reads facts through issuer lineage edges in force on $as_of
     and drops their predecessors (src/db/lineage.py)."""
-    facts = lineage_facts_sql(policy) if lineage else "xbrl_facts"
+    facts = lineage_facts_sql(policy) if lineage else FACTS
     drop = (f"\n      AND v.cik NOT IN (SELECT predecessor_cik FROM ({active_edges_sql()}))" if lineage else "")
     if sic != "today":
         sic_join = f"\n    LEFT JOIN ({sic_as_of_sql(sic)}) sa ON sa.cik = v.cik"

@@ -10,7 +10,7 @@ from datetime import date
 
 import duckdb
 
-from src.db.pit import Policy, concepts_sql, latest_instant_sql, ttm_flow_sql
+from src.db.pit import FACTS, Policy, concepts_sql, latest_instant_sql, ttm_flow_sql
 from src.issue_checks import PERIODIC_FORMS
 
 
@@ -19,7 +19,7 @@ def share_count_trend(con: duckdb.DuckDBPyConnection, as_of: date, policy: Polic
     return con.sql(share_trend_sql(policy), params={"as_of": as_of})
 
 
-def share_trend_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -> str:
+def share_trend_sql(policy: Policy = "as_last_known", facts: str = FACTS) -> str:
     """SQL behind share_count_trend(); binds only $as_of.
 
     Split-adjusts every period to as_of basis via split_factor(cik, period_end).
@@ -89,7 +89,7 @@ _FLOWS = ("ebit", "cfo", "capex", "capsw", "capex_generic", "acquisitions_paid")
 _CAPEX_INCL_SOFTWARE = "PaymentsToAcquireProductiveAssets"
 
 
-def valuation_sql(policy: Policy = "as_last_known", facts: str = "xbrl_facts") -> str:
+def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS) -> str:
     """SQL behind valuation(); binds only $as_of, so other screens can embed it."""
     def one(concept: str) -> str:
         return f"SELECT * FROM pit WHERE concept = '{concept}'"

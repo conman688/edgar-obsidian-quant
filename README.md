@@ -194,6 +194,15 @@ acquisitions and impairments of the latest fiscal year, the debt maturity schedu
 `debt_wall` (due within 2 years above cash), `acquisitive` (10% of market cap),
 `impairment` (5% of market cap). Flags are for checking by hand; they do not change the screen.
 
+Company-specific capex (M11 Phase 2d): companyfacts carries no filer taxonomy, so a capex total a
+filer tags only with its own element is missing. `extension_facts` holds reviewed rows only
+(`EXTENSION_FACT_SEED` in `src/db/schema.py`, loaded on connect), and the capex concept reads them
+beside `xbrl_facts`, from each row's filing date. Today: LPG's
+`lpg:PaymentsForVesselsUnderConstruction` for the FY to 2026-03-31 and the YTDs to 2025-09-30 and
+2026-09-30, the four filing/period pairs whose cash-flow statements show it as the only capex
+outflow of a complete investing section (evidence in `tests/fixtures/m11/extension`). A later
+filing adds nothing until it is reviewed the same way.
+
 `fetch-text` also reads cover shares per class (M11 Phase 2b) for each quarantined name whose
 share issue has the Phase 1 reason `no_cover_count`: `index.json`, then the filing's one
 `*_htm.xml`, from the latest 10-K or 10-Q filed by the date (ledger `quarantine_checks`, family
