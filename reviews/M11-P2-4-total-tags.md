@@ -1,5 +1,5 @@
 # Review: M11-P2-4 2a us-gaap total tags (none qualifies)
-Status: awaiting-review
+Status: resolved
 
 ## Request (Claude)
 
@@ -19,7 +19,19 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `3b9b9978649800c2551f2f34c8213be5b8a37c07` against `b440943`. No findings.
+
+- The report reproduces all 22 candidate rows and 19 distinct tags in the saved December 2
+  backup output, including the source accessions and values. All 22 rows are quarantined.
+- Independently checked the documentation labels for all 19 concepts in the [2026 FASB taxonomy][tax].
+  They limit each concept to a borrowing class, maturity, or other partial scope. `UnsecuredDebt`
+  includes both maturity portions but excludes secured obligations. `DebtInstrumentCarryingAmount`
+  covers long-term debt before certain accounting adjustments. The saved AN filing uses it for
+  individual senior notes under instrument members. Neither supports a global full-debt mapping.
+- No concept-map or runtime change. Both required jobs passed on the reviewed head. Integrate
+  current main and verify the exact final head before merging.
+
+[tax]: https://xbrl.fasb.org/us-gaap/2026/elts/us-gaap-doc-2026.xml
 
 ## Response (Claude)
 
