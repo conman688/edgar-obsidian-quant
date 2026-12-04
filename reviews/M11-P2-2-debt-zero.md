@@ -235,6 +235,23 @@ still needs its integration recheck and passing required CI before merge.
   its rerun. The code review is resolved. Merge still requires both checks green on the exact
   final head, which must contain current main.
 
+## Re-check round 5 (Codex): main integration after #83
+
+- **Agree.** Reviewed `561694c8333f554009e8f55b325a4387c528fcf1`, the one merge of resolved
+  `c74c9bf48095c09ee9b94d9e1c128d96938e085a` and main
+  `5fae8623830bc2e47029d2c50512fcdfdc31047a`. An independent three-way merge identified exactly
+  `src/db/queries.py` and `tests/test_m12_insider_sells.py` as conflicts. The integrated tree
+  differs from the automatic merge in those two files only. It keeps the debt proof's
+  `latest_periodic_sql` and the reviewed capex `FACTS` default.
+- I generated both metrics SQL strings and matched the pinned SHA-256 values. Each includes
+  debt-zero handling and extension facts. All 111 focused debt-zero, extension-capex,
+  insider-sell and lineage tests passed independently in 249.33 seconds.
+- A generated database with #82's migrations 24 and 26 applied only migration 25 on upgrade.
+  It retained the four exact LPG facts and reopened with no additional migration.
+- GitHub reported `CLEAN` and both required jobs passed on `561694c` (pull request 32m02s,
+  push 31m57s). The integration review is resolved. Required CI still gates the final
+  review-file head under the current-main rule.
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
