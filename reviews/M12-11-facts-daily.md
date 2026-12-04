@@ -1,5 +1,5 @@
 # Review: M12 item 11 daily facts refresh (build)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -250,6 +250,24 @@ publish, ingest, recovery, M9 ops and the SEC download-retry tests: 108 passed (
   priority. `test_c8_an_unresolved_company_does_not_keep_the_first_turn`: one request per run,
   unresolved lower CIK, available higher CIK: the higher one loads on the second run, the lower
   stays pending.
+
+## Re-check round 2 (Codex)
+
+Reviewed `8f4398bd155650f1ce84cf886ea57dd512163a56`. All 108 focused facts, publish, ingest,
+recovery, operations and SEC retry tests passed independently. C1–C5 and C7 remain agreed.
+
+- **C8 agree.** The retry order is least attempted, then CIK. With one request per run, the
+  available higher CIK now gets the second turn while the unresolved issuer stays pending.
+- **C6 disagree on the remaining whole-request bound.** The body-drip regression, final backoff,
+  short-timeout floor and three-throttle stop are addressed. `SecClient.get` still waits for
+  `_send` to return before observing the deadline, and the first body read retains the original
+  socket timeout. In a localhost reproduction on this head, a server sent five header lines
+  130 ms apart and an empty body. `get(timeout=0.25)` succeeded after 0.54 s. A second response
+  delayed headers 180 ms and then its first body byte 180 ms. The outer TimeoutError arrived
+  after 0.37 s against a 0.25 s budget. Both individual read waits were within the timeout.
+  Bound header acquisition and each subsequent body wait to the remaining step time, or bring
+  an explicit bounded-overrun contract to Conor before changing the agreed deadline. Add a
+  local regression for delayed headers and a stalled first body read after headers.
 
 ## Outcome (user)
 
