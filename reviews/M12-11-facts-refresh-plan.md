@@ -1,5 +1,5 @@
 # Review: M12 item 11 facts refresh plan
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -189,6 +189,18 @@ Rechecked plan-only head `b0188abc94da8af76f689965d8c5426a4aac26fd` against `e4b
   warnings in 4a are phrased in terms of ordering history throughout. New acceptance case: 02:00
   installs 110, 04:00 confirms (ordered_at 04:00), unseen 03:00 (90) changes nothing and warns,
   05:00 (120) replaces.
+
+## Re-check round 4 (Codex)
+
+- **C6 agree at `4d75e46e104e5a60d169dc5b651ad79548904996`.** The guard follows `ordered_at`
+  through API and bulk loads. A later trusted archive with the same fingerprint advances the
+  instant and leaves fact rows unchanged. An in-memory check of the revised plan advanced a
+  same-value 04:00 confirmation, rejected a conflicting 03:00 archive and an undated archive,
+  accepted a later 05:00 correction, and retained the weekly correction path for legacy rows.
+  The acceptance cases now cover both archive sequences and the warning behavior.
+
+The docs-only review is resolved. The implementation still needs to pass the plan's acceptance
+cases when submitted separately. Required CI and the current-main gate still apply here.
 
 ## Outcome (user)
 
