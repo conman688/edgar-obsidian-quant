@@ -1,5 +1,5 @@
 # Review: M13 step 6 on a schedule (`run forward`)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -113,7 +113,31 @@ finishing. Local: forward schedule, runner, M9 ops, coverage, 13D/G and 144 test
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+### Round 1 recheck at `04f1a13d7302758c8cfb0d3d6e9e68cba2678c82`
+
+- **C1 agree.** The actual fixture CLI recorded Sunday January 31 from a successful Friday
+  run and Friday close. The plist now includes Sundays, and the date guard stayed on January 31.
+- **C2 agree on the reported copy failure.** The new tests cover interrupted copying, retry after
+  a reporting error before publication, reuse of the complete copy, and an existing record. C6
+  covers interruption after publication of the report begins.
+- **C3 agree.** A successful daily and a later-dated quote did not certify a missing close for
+  the expected session. The actual command refused before creating the copy or report.
+- **C4 agree.** The live and copy preflight connections pass both configured limits and stay
+  read-only, with a focused test that inspects the live connection settings.
+
+All 23 focused forward, schedule and lock tests passed. I used temporary files and offline fixtures.
+
+### C5. The copy is taken after releasing DuckDB's native file lock
+- Severity: high. The snapshot can omit a concurrent committed change or copy a file being changed.
+- Where: src/cli.py:606-620.
+- Evidence: The `with duckdb.connect(..., read_only=True)` block exits before `shutil.copyfile`. A separate tool can open DuckDB without the scheduled `.run.lock`. In a temporary fixture I started a second DuckDB process just before copying. It changed the daily ledger from `ok` to `failed`, committed, and kept its WAL open. The actual command still published the snapshot and report. The fixture source showed `failed`, while the saved copy showed `ok`. Rechecking the detached copy cannot detect the omitted WAL. I reproduced this on the response head as well as the original.
+- Test: Attempt a write from a second process while copying the fixture. The writer must be excluded by the read-only DuckDB file lock for the entire copy, or the job must refuse if a writer already holds the file. Keep the `.wal` refusal and configured limits. Close the live connection before opening and scoring the detached copy.
+
+### C6. A partial JSON file is mistaken for a completed observation
+- Severity: high. An interrupted write can permanently lose the day's record by blocking a valid retry.
+- Where: src/m13.py:224-231, src/cli.py:641-649.
+- Evidence: `write_forward` creates the final path with `open(..., "x")` before writing JSON, and the scheduled guard treats any existing path as complete. In a ready temporary fixture, I injected an I/O error after the real writer persisted the first 12 bytes (`{\n  "as_of":`). The result was invalid JSON. A normal same-day retry kept the invalid file and exited `already exists; a month-end is recorded once`. The complete validated database copy was present throughout.
+- Test: Fail mid-write on the actual JSON publication path, then retry the same day. A partial file must never appear at the final record path, and the retry must use the validated copy. Publish the complete result atomically without replacing a previously published record, including a concurrent winner.
 
 ## Outcome (user)
 
