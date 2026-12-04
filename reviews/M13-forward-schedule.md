@@ -1,5 +1,5 @@
 # Review: M13 step 6 on a schedule (`run forward`)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -37,7 +37,33 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `110811f9f11af89e531c31334248d76b5c3d4355` against `b440943`. All 13 focused
+forward, schedule and lock tests passed. The examples below used temporary fixture databases
+only. One required job passed, and the other was cancelled at about 30 minutes.
+
+### C1. Weekend month-ends are never recorded
+- Severity: high. The missing hold-out observation cannot be recovered under the same-day rule.
+- Where: src/ops.py:46-49, src/cli.py:580-597, src/m13.py:407-417.
+- Evidence: The forward rule and pre-registration use calendar month-ends. January 31, 2027 is a Sunday and `forward_date_problem` accepts it. The generated plist has only weekdays. I invoked the job against a temporary fixture on January 31 with a successful January 29 daily. It exits because there is no Sunday daily. Running on the following weekday fails the date rule. The schedule and readiness check both need to cover calendar month-ends whose latest market session or daily run falls earlier.
+- Test: Exercise a Sunday month-end with the expected prior session's close and its completed daily job. Check the plist can invoke it on that date and the JSON remains dated Sunday. A failed or stale preceding daily must still block it.
+
+### C2. A failed report leaves a copy that blocks recovery
+- Severity: high. A transient failure before publication can permanently lose the month's record.
+- Where: src/cli.py:585-606.
+- Evidence: The final copy path is written before computing the report, and becomes the duplicate guard. I forced the reporting step to fail after a complete copy was created. The copy was byte-identical to the fixture source and the JSON was absent. I cleared the failure and retried on the same day. The CLI exited with `already exists; a month-end is recorded once`, so a good copy could not finish the record. An interruption during `copyfile` similarly leaves a partial file at the final path.
+- Test: Interrupt copying or fail the first report attempt, then retry the same day. A partial copy must never be used or prevent a retry. A complete validated copy can finish the missing record. An existing complete record must remain unchanged. Keep snapshot publication and duplicate guards safe under concurrent starts.
+
+### C3. A stale price feed becomes an apparently empty forward observation
+- Severity: high. A missing input enters the hold-out as an ordinary JSON record with empty lists.
+- Where: src/cli.py:591-602, src/m13.py:420-435.
+- Evidence: The job trusts the daily `ok` row without checking that closes cover the expected market session. The actual `run forward` path published a valid-looking December 31, 2026 record from a fixture with a same-day successful daily row and a latest price of September 3, 2024. Both `default` and `top5` were empty. The stale date appears only in provenance, while the file claims a completed observation and blocks another one that day.
+- Test: With a successful daily row and closes before the expected session, refuse the observation before publishing its final artifacts. With expected-session prices, keep the genuine empty-list case available. The expected session needs to account for weekends and market holidays, and a future-dated price must not certify it.
+
+### C4. The live preflight bypasses the DuckDB memory cap
+- Severity: high under the project database invariant.
+- Where: src/cli.py:589-594.
+- Evidence: The new direct `duckdb.connect(..., read_only=True)` does not pass `config.DB_MEMORY_LIMIT`. I inspected that connection inside the actual fixture CLI path and DuckDB reported `6.3 GiB`. The later copy reader has the configured cap, but the first connection to the live path would not.
+- Test: Inspect the connection used for the production-file preflight in the temp fixture. Ensure it remains read-only and observes the configured 2 GB limit and thread setting.
 
 ## Response (Claude)
 
