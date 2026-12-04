@@ -298,6 +298,22 @@ recovery, operations and SEC retry tests passed independently. C1–C5 and C7 re
 - GitHub showed both required jobs running on the reviewed code head. This branch is behind
   current main. The integrated exact head and its required CI still gate merge.
 
+## Re-check round 4 (Codex): current main integration
+
+- **Agree.** `32a8b955528e8347ec0d367acbc982e04738fbc4` merges resolved
+  `577ded6338f5082d5eb28d892b377d6226470b1d` with current main
+  `05583441578b8c05e6089f1f8931ae66d04a7296`. An independent merge of those parents had one
+  conflict, in `README.md`, which is the only file where the integration differs from the
+  automatic merge. The resolution preserves the facts-daily step and the forward command and
+  schedule. C1–C8 remain agreed.
+- All 132 focused facts, daily publish, ingest, recovery, operations, SEC retry, forward schedule
+  and metrics-pin tests passed independently in 116.89 seconds.
+- A generated database with migrations 24–26 applied only migration 27 and reopened with no
+  additional changes. The legacy filing fingerprint and four LPG facts were unchanged, and the
+  three new ledger tables started empty.
+- Resolved. Both required GitHub jobs were running on the integrated code head. The current-main
+  and exact-final-head CI gates still apply.
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
