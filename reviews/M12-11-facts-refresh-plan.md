@@ -1,5 +1,5 @@
 # Review: M12 item 11 facts refresh plan
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -133,6 +133,28 @@ Rechecked plan-only head `b0188abc94da8af76f689965d8c5426a4aac26fd` against `e4b
   or earlier Last-Modified, or a local `--zip`, does not replace API rows; each such row with a
   differing fingerprint is a warning with both sha256s and waits for the next dated bulk, which
   then clears `source`.
+
+## Re-check round 2 (Codex)
+
+- **C5 agree on legacy and ambiguous inputs at `e09d75851320b713536beeb1ba14c0619ebd8a38`.**
+  Rows with no legacy provenance keep receiving weekly corrections. An active API row retains its
+  facts when an incoming archive has missing, tied or earlier metadata. The plan reports that
+  ambiguity. C6 covers the next load after a dated bulk wins.
+
+### C6. The first bulk reconciliation discards the protection for the next one
+
+- Severity: high. A previously unseen older archive can regress an accession after its first
+  successful reconciliation.
+- Where: `reports/m12-11-facts-refresh-plan-2026-12-03.md:35-51`.
+- Evidence: The revised rule clears `source` after a dated bulk replaces an API row. The next load
+  then uses the unrestricted legacy rule. An in-memory replay applied the documented policy to an
+  API row at 23:00 with debt of 100. A dated 02:00 archive correctly changed it to 110 and cleared
+  the source. A previously unseen 21:00 archive then changed it to 90. The existing archive ledger
+  does not prevent this when the earlier bytes have never been loaded.
+- Test: Follow an API load with a later dated bulk and then with an older or undated bulk containing
+  a different fingerprint for the same accession. Preserve the post-reconciliation row and its
+  ordering evidence. A genuinely later archive must still be able to correct it, and truly legacy
+  rows must retain the compatible path from C5.
 
 ## Outcome (user)
 
