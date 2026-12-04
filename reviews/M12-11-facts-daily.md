@@ -1,5 +1,5 @@
 # Review: M12 item 11 daily facts refresh (build)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -284,6 +284,19 @@ recovery, operations and SEC retry tests passed independently. C1–C5 and C7 re
   facts step therefore ends by its deadline. An abandoned request can hold one pooled connection
   (and its thread) until its socket timeout, at most t per wait; it shares the client's session
   and rate limiter.
+
+## Re-check round 3 (Codex)
+
+- **C6 agree at `cbff2c448cde90c463dd29d9af23403befad4ddd`.** The independent localhost
+  header-only and delayed-first-byte reproductions now raised at 0.255 and 0.254 seconds on a
+  0.25-second limit. The same client returned the expected bytes with a sufficient budget.
+  The join bounds the caller's HTTP wait across phases. A timed-out HTTP worker can outlive
+  the caller, with its socket timeouts and shared rate limiter. The caller discards its result,
+  and the worker never holds the database connection.
+- All 110 focused facts, publish, ingest, recovery, operations and SEC retry tests passed
+  independently in 82.31 seconds. C1–C5, C7 and C8 remain agreed. Resolved for this code.
+- GitHub showed both required jobs running on the reviewed code head. This branch is behind
+  current main. The integrated exact head and its required CI still gate merge.
 
 ## Outcome (user)
 
