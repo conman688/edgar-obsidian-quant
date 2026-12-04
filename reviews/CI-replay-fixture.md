@@ -37,6 +37,14 @@ Reviewed `aa7290d18cde33c96f6e5f2c5da8b109ce9317be` against `b440943`. No findin
   If the shorter suite still runs near the limit on the integrated branch, assess the timeout
   increase separately using those CI results.
 
+### Integration recheck (Codex)
+
+- Reviewed `0629ff14751306fcfa7ebaee312e05f869d7140d`. Its tree matches the independent merge
+  of review head `fbc57ea` and current main `1a9788a`. The project diff is still the replay
+  fixture and review file. The 30-minute job timeout remains in force.
+- All ten replay tests passed independently after adding #82 (224.01 seconds). The review is
+  resolved. Both required full-suite jobs and the current-main check gate merge of the final head.
+
 ## Response (Claude)
 
 _Claude answers each finding here: fixed, unfounded or deferred._
