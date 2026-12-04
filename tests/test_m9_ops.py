@@ -295,7 +295,7 @@ def test_sec_client_counts_throttled_responses(monkeypatch):
 
 def test_schedule_writes_weekly_and_daily_launchd_jobs_without_installing(tmp_path):
     paths = ops.write_schedule(tmp_path / "launchd", repo=Path("/repo"), uv="/bin/uv")
-    weekly, daily = (plistlib.loads(p.read_bytes()) for p in paths)
+    weekly, daily, _ = (plistlib.loads(p.read_bytes()) for p in paths)      # forward: test_m13_forward_schedule
     assert weekly["Label"] == "com.edgar-obsidian-quant.weekly" and weekly["WorkingDirectory"] == "/repo"
     assert weekly["ProgramArguments"][:2] == ["/usr/bin/caffeinate", "-i"]
     assert weekly["ProgramArguments"][-2:] == ["run", "weekly"] and "--env-file" in weekly["ProgramArguments"]
@@ -304,7 +304,7 @@ def test_schedule_writes_weekly_and_daily_launchd_jobs_without_installing(tmp_pa
     assert [d["Weekday"] for d in daily["StartCalendarInterval"]] == [1, 2, 3, 4, 5]
     assert weekly["StandardOutPath"] == "/repo/data/logs/weekly.log"
     assert weekly["EnvironmentVariables"]["PYTHONUNBUFFERED"] == "1"    # a killed run still leaves its log
-    assert [p.parent for p in paths] == [tmp_path / "launchd"] * 2          # written here, not installed
+    assert [p.parent for p in paths] == [tmp_path / "launchd"] * 3          # written here, not installed
 
 
 # --- the run command ------------------------------------------------------------------

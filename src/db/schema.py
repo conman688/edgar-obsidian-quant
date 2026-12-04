@@ -782,6 +782,21 @@ CREATE TABLE IF NOT EXISTS cover_shares (
     decimals    VARCHAR
 );
 """),
+    (25, """
+-- M11 Phase 2 (P2-2): 2c debt confirmed zero. One row per proved filing (quarantine_checks family
+-- m11_balance_sheet, status ok): the balance-sheet column it proves (bs_date), the method and the
+-- rows used, as JSON (element, value, decimals, role). The screen reads it only for the latest 10-K
+-- or 10-Q filed by as_of and its own bs_date (src/ingestion/debt_zero.py).
+CREATE TABLE IF NOT EXISTS debt_zero (
+    cik         INTEGER NOT NULL,
+    accn        VARCHAR NOT NULL,
+    filed       DATE    NOT NULL,
+    bs_date     DATE    NOT NULL,
+    method      VARCHAR NOT NULL,
+    rows_json   VARCHAR NOT NULL,
+    PRIMARY KEY (cik, accn)
+);
+"""),
 
     (26, """
 -- M11 Phase 2d (P2-3): company-specific capex totals, one row per reviewed (issuer, accession,

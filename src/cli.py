@@ -31,7 +31,7 @@ from src.db.schema import connect
 from src.ingestion import (companyfacts, events_8k, factors, form4_sources, form13f, form144, form_index,
                            going_concern, macro, prices, reference, sched13, short_interest)
 from src.ingestion.sec import SecClient, sha256_file
-from src.ingestion import cover_shares
+from src.ingestion import cover_shares, debt_zero
 from src.ingestion.filing_text import RunCache, fetch_sections
 from src.ingestion.related_party import fetch_related_party
 from src.journal import REVIEW_DAYS
@@ -546,8 +546,10 @@ def cmd_fetch_text(args, con=None) -> None:
     # M11 2b: quarantined no_cover_count names only (C6). One run cache for their filings, so an
     # instance M10 already read is not fetched again (C5).
     targets = [t for t in cover_shares.targets(rows) if not args.cik or t[0] in args.cik]   # --cik: only those (C5)
+    # M11 2c: quarantined missing or stale debt (none_found, tag_candidates), on the same run cache.
+    dz_targets = [t for t in debt_zero.targets(con, rows, args.as_of) if not args.cik or t[0] in args.cik]
     cache = RunCache(_client(), {f"https://www.sec.gov/Archives/edgar/data/{c}/{a.replace('-', '')}/"
-                                 for c, a, _ in targets})
+                                 for c, a, *_ in targets + dz_targets})
     t0 = time.perf_counter()
     got = fetch_sections(con, _client(), ciks, args.as_of)
     print(f"10-K risk factors for {len(ciks)} companies as of {args.as_of}: "
@@ -560,6 +562,11 @@ def cmd_fetch_text(args, con=None) -> None:
     cv = cover_shares.fetch_cover(con, cache, targets)
     print(f"M11 cover shares per class for {len(targets)} quarantined filings: {cv['ok']} with class counts, "
           f"{cv['not_found']} with none, {cv['error']} could not be read (retried next run), "
+          f"in {time.perf_counter() - t0:.0f}s")
+    t0 = time.perf_counter()
+    dzr = debt_zero.fetch_debt_zero(con, cache, dz_targets)
+    print(f"M11 debt confirmed zero for {len(dz_targets)} quarantined filings: {dzr['ok']} proved, "
+          f"{dzr['not_found']} not proved, {dzr['error']} could not be read (retried next run), "
           f"in {time.perf_counter() - t0:.0f}s")
 
 
@@ -601,8 +608,101 @@ RUN_STEPS = {"weekly": [["ingest", "all"], ["screen"], ["fetch-text"], ["sync-va
                        ["sync-vault"]]}
 
 
+# M13 step 6 on a schedule: `run forward` (every day at 22:30, after the daily) records a forward
+# month-end from a copy of that day. Records go where `m13-forward` writes them by hand.
+FORWARD_REPORTS = "reports"
+
+
+def _forward_not_ready(con, today: date) -> str | None:
+    """Why the database cannot record `today`'s month-end, or None. The month-end's market session
+    (calendar.last_session: a weekend or holiday month-end reads the session before, Codex C1) needs
+    its daily run, the last one since then, finished ok, and closes dated that session (C3): an ok
+    daily is no proof of the closes, and a later-dated close is no proof of that session's."""
+    from src.db.calendar import last_session
+    session = last_session(today)
+    st = con.execute("SELECT status FROM run_log WHERE job = 'daily' AND CAST(started AS DATE) BETWEEN ? AND ? "
+                     "ORDER BY started DESC LIMIT 1", [session, today]).fetchall()
+    if not st or st[0][0] != "ok":
+        return (f"the daily run for the {session} session {'is ' + st[0][0] if st else 'has not run'}; "
+                "the record needs that session's closes")
+    if not con.execute("SELECT count(*) FROM prices WHERE price_date = ?", [session]).fetchone()[0]:
+        newest = con.execute("SELECT max(price_date) FROM prices").fetchone()[0]
+        return f"no close dated the {session} session (newest close {newest})"
+    return None
+
+
+def _forward_copy(today: date) -> Path:
+    """Today's read-only copy of the live file, taken under the run lock so no run is mid-write.
+    It is copied to a .part file, checked, and only then renamed into place: a copy at the final
+    path is always complete, so a record that failed after it can be finished from it the same day
+    (Codex C2). The live file is opened read-only with the project's caps (C4) and held open until
+    the copy is taken."""
+    import os
+    import duckdb
+    copy = config.DATA_DIR / "m13-forward" / f"edgar-{today}.duckdb"
+    part = copy.with_name(f".{copy.name}.part")
+    caps = {"memory_limit": config.DB_MEMORY_LIMIT, "threads": config.DB_THREADS}
+    try:
+        with ops.run_lock(config.DATA_DIR / ".run.lock"):
+            if copy.exists():
+                return copy
+            part.unlink(missing_ok=True)                          # a copy cut short earlier
+            wal = Path(str(config.DB_PATH) + ".wal")
+            if wal.exists():
+                sys.exit(f"not recorded: {wal} exists; the file alone is not the database")
+            try:
+                # Held across the check and the copy: the run lock binds only scheduled commands, and
+                # DuckDB's file lock keeps every other writer out while this read-only connection is
+                # open (Codex follow-up), so the copy is the state that was checked.
+                with duckdb.connect(str(config.DB_PATH), read_only=True, config=caps) as con:   # never writes live
+                    problem = _forward_not_ready(con, today)
+                    if problem:
+                        sys.exit(f"not recorded: {problem}")
+                    if wal.exists():                      # written before the connection took its lock
+                        sys.exit(f"not recorded: {wal} exists; the file alone is not the database")
+                    copy.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(config.DB_PATH, part)
+                    with open(part, "rb+") as f:
+                        os.fsync(f.fileno())
+                with duckdb.connect(str(part), read_only=True, config=caps) as con:
+                    problem = _forward_not_ready(con, today)
+                if problem:
+                    raise RuntimeError(f"the copy differs from the live file: {problem}")
+                os.chmod(part, 0o444)
+                os.replace(part, copy)
+            finally:
+                part.unlink(missing_ok=True)
+    except ops.RunLocked as e:
+        sys.exit(f"not started: {e}")
+    return copy
+
+
+def _run_forward() -> None:
+    """On a forward month-end (m13.forward_date_problem: from 2026-12-31, on the day) whose session
+    is ready (_forward_not_ready): record from today's copy exactly as `m13-forward` does. Any other
+    day does nothing. The record is written once: an existing one is kept as it is."""
+    import argparse
+    from src import m13
+    today = m13.today()
+    problem = m13.forward_date_problem(today, today)
+    if problem:
+        print(f"no forward record today: {problem}")
+        return
+    done = Path(FORWARD_REPORTS) / "forward" / f"{today}.json"
+    if done.exists():
+        sys.exit(f"not recorded: {done} already exists; a month-end is recorded once")
+    copy = _forward_copy(today)
+    try:
+        cmd_m13_forward(argparse.Namespace(db=str(copy), live=str(config.DB_PATH), as_of=today, helped="",
+                                           reports=FORWARD_REPORTS))
+    except FileExistsError:                                    # another start wrote it meanwhile
+        sys.exit(f"not recorded: {done} already exists; a month-end is recorded once")
+
+
 def cmd_run(args) -> None:
     """A scheduled run: lock, backup (weekly), the job's steps on one connection, health report."""
+    if args.job == "forward":
+        return _run_forward()
     today = date.today()
     ops.raise_open_files()
     try:
@@ -668,7 +768,8 @@ def cmd_schedule(args) -> None:
           f"  cp {args.out}/com.edgar-obsidian-quant.*.plist ~/Library/LaunchAgents/\n"
           "  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.edgar-obsidian-quant.weekly.plist\n"
           "  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.edgar-obsidian-quant.daily.plist\n"
-          "To remove: launchctl bootout gui/$(id -u)/com.edgar-obsidian-quant.weekly (and .daily).")
+          "  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.edgar-obsidian-quant.forward.plist\n"
+          "To remove: launchctl bootout gui/$(id -u)/com.edgar-obsidian-quant.weekly (and .daily, .forward).")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -784,9 +885,9 @@ def build_parser() -> argparse.ArgumentParser:
     st = sub.add_parser("stats", help="row counts and health checks")
     st.set_defaults(func=cmd_stats)
 
-    r = sub.add_parser("run", help="scheduled job: weekly (backup, ingest all, screen, fetch-text, sync-vault) "
-                                   "or daily (Form 4)")
-    r.add_argument("job", choices=sorted(RUN_STEPS))
+    r = sub.add_parser("run", help="scheduled job: weekly (backup, ingest all, screen, fetch-text, sync-vault), "
+                                   "daily (Form 4) or forward (M13 step 6 on a forward month-end)")
+    r.add_argument("job", choices=sorted([*RUN_STEPS, "forward"]))
     r.add_argument("--backup-dir", help="backup folder (default: EOQ_BACKUP_DIR)")
     r.set_defaults(func=cmd_run)
 
