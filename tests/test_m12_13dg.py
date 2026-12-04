@@ -184,7 +184,7 @@ XML_13G_FROM = getattr(queries, "XML_13G_FROM", None)      # the real cutoff, re
 @pytest.fixture(autouse=True)
 def xml_13g_from_2024(monkeypatch):
     """The fixtures file XML 13Gs in 2024; the real 13G era starts 2024-12-18 (tested below)."""
-    monkeypatch.setattr(queries, "XML_13G_FROM", date(2024, 1, 1), raising=False)
+    monkeypatch.setattr(queries.holders, "XML_13G_FROM", date(2024, 1, 1), raising=False)   # the owning module
 
 
 @pytest.fixture
@@ -388,7 +388,7 @@ def test_a_date_outside_the_indexed_quarters_is_unknown(con):
 def test_13g_before_the_xml_era_is_unknown(con, monkeypatch):
     """Legacy 13G is not loaded (user, 2026-11-27): passive holders are known only from 2024-12-18."""
     assert XML_13G_FROM == date(2024, 12, 18)
-    monkeypatch.setattr(queries, "XML_13G_FROM", XML_13G_FROM)
+    monkeypatch.setattr(queries.holders, "XML_13G_FROM", XML_13G_FROM)
     load(con, stakes_docs())
     r = screen_rows(con)["ACME"]
     assert (r["holders_13d"], r["holders_13g"], r["max_pct_13g"]) == (1, None, None)
