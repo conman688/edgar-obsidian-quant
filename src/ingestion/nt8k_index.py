@@ -1,0 +1,123 @@
+"""M13 step 5: EDGAR's quarterly full index as evidence for the NT and 8-K loads (plan
+reports/m13-nt8k-plan-2026-12-04.md, part 1).
+
+`ingest nt8k-index` reads each quarter's form.gz and keeps its NT 10-K, NT 10-Q, 8-K and 8-K/A
+lines in `nt8k_index`, with one `nt8k_quarters` row per quarter read. It fetches no filing: the
+rows it is compared with come from submissions.zip (`filings_nt`, `filings_8k`). The comparison
+is src/nt8k_check.py.
+
+A quarter's evidence is replaced only by a body proved whole (plan part 1, Codex C3): every byte
+of the Content-Length, a gzip stream read to its end with its CRC-32 and length checked, the
+form.idx header, and every line after the rule parsing into its five fields and dated inside the
+quarter. Anything else raises BadIndex and changes nothing.
+
+The plan also asked for a final newline. SEC's form.idx has none: its last line is padded with
+spaces (2011q1, 2016q2 and 2026q4, read 2026-12-05). A cut inside a line still fails, because every
+line, the last included, must end in its `.txt` path; a cut at a line boundary fails the gzip
+trailer.
+"""
+from __future__ import annotations
+
+import gzip
+import hashlib
+import re
+import zlib
+from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+
+import duckdb
+
+from src.db.queries.events import NT_NOTICE_FORMS
+from src.ingestion import form_index
+
+FIRST_QUARTER = "2011q1"
+GZ_URL = "https://www.sec.gov/Archives/edgar/full-index/{year}/QTR{n}/form.gz"
+EIGHT_K_FORMS = ("8-K", "8-K/A")
+# form.idx type -> the M13 signal whose source it is
+SOURCE_OF = {**{f: "late_filing" for f in NT_NOTICE_FORMS}, **{f: "8k_red_flag" for f in EIGHT_K_FORMS}}
+_RULE = re.compile(r"^Form Type +Company Name +CIK +Date Filed +File Name *\r?\n-{20,}[ \t]*(\r?\n|$)", re.M)
+_PATH = re.compile(r"edgar/data/\d+/[0-9-]+\.txt")
+
+
+class BadIndex(ValueError):
+    """A body not proved to be the quarter's whole form.idx: nothing is written."""
+
+
+def quarter_bounds(quarter: str) -> tuple[date, date]:
+    start = date(int(quarter[:4]), 3 * int(quarter[-1]) - 2, 1)
+    after = date(start.year + 1, 1, 1) if start.month == 10 else date(start.year, start.month + 3, 1)
+    return start, after - timedelta(days=1)
+
+
+def verified_text(quarter: str, raw: bytes, headers: dict) -> str:
+    """The form.idx text of a form.gz body, or BadIndex."""
+    h = {k.lower(): v for k, v in headers.items()}
+    if h.get("content-encoding") not in (None, "", "identity"):
+        raise BadIndex(f"{quarter}: Content-Encoding {h['content-encoding']!r}: the length proves nothing")
+    if h.get("content-length") is None or not str(h["content-length"]).isdigit():
+        raise BadIndex(f"{quarter}: no Content-Length")
+    if int(h["content-length"]) != len(raw):
+        raise BadIndex(f"{quarter}: {len(raw):,} bytes of {int(h['content-length']):,}")
+    try:
+        text = gzip.decompress(raw).decode("latin-1")
+    except (OSError, EOFError, zlib.error) as e:      # BadGzipFile is an OSError
+        raise BadIndex(f"{quarter}: not a whole gzip stream ({e})") from e
+    m = _RULE.search(text)
+    if not m:
+        raise BadIndex(f"{quarter}: not an EDGAR form.idx")
+    start, end = quarter_bounds(quarter)
+    for i, line in enumerate(form_index.index_lines(text[m.end():])):
+        parts = line.rsplit(None, 3)
+        ok = len(parts) == 4 and bool(line[:form_index.FORM_WIDTH].strip()) and parts[1].isdigit() \
+            and _PATH.fullmatch(parts[3]) is not None
+        try:
+            filed = date.fromisoformat(parts[2]) if ok else None
+        except ValueError:
+            filed = None
+        if filed is None:
+            raise BadIndex(f"{quarter}: line {i + 1} does not parse: {line[:120]!r}")
+        if not start <= filed <= end:
+            raise BadIndex(f"{quarter}: line {i + 1} is dated {filed}, outside the quarter")
+    return text
+
+
+def _last_modified(value: str | None) -> datetime | None:
+    try:
+        t = parsedate_to_datetime(value) if value else None
+    except (TypeError, ValueError):
+        return None
+    return t.astimezone(timezone.utc).replace(tzinfo=None) if t and t.tzinfo else None
+
+
+def load_quarter(con: duckdb.DuckDBPyConnection, quarter: str, raw: bytes, headers: dict,
+                 fetched_at: datetime) -> int:
+    """Replace one quarter's evidence with a whole body, in one transaction; the lines kept.
+    indexed_at is the coverage bound (plan part 1, Codex C5): the day after the newest line of
+    any form, never later than the fetch."""
+    text = verified_text(quarter, raw, headers)
+    rows = [(quarter, accn, cik, form, filed) for accn, cik, form, filed, _ in
+            form_index.parse_form_index(text, frozenset(SOURCE_OF))]
+    bound = min(form_index.covered_until(quarter, text), fetched_at)
+    con.begin()
+    try:
+        con.execute("DELETE FROM nt8k_index WHERE quarter = ?", [quarter])
+        if rows:
+            con.executemany("INSERT INTO nt8k_index VALUES (?, ?, ?, ?, ?)", rows)
+        con.execute("INSERT OR REPLACE INTO nt8k_quarters VALUES (?, ?, ?, ?, ?, ?)",
+                    [quarter, len(rows), hashlib.sha256(raw).hexdigest(), len(raw),
+                     _last_modified({k.lower(): v for k, v in headers.items()}.get("last-modified")), bound])
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+    return len(rows)
+
+
+def read_through(con: duckdb.DuckDBPyConnection) -> set[str]:
+    """Quarters whose bytes reach their end (no EDGAR business day left after the bound): the
+    ingest does not read these again."""
+    return form_index.read_through(con, "nt8k_quarters")
+
+
+def fetch(client, quarter: str) -> tuple[bytes, dict]:
+    return client.get_exact(GZ_URL.format(year=quarter[:4], n=quarter[-1]))
