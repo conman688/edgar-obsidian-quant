@@ -200,6 +200,19 @@ The review resolves the plan. After #89–#91, current main must be integrated a
 head rechecked, with required CI green before merge. Production ingest and the new copy still
 depend on separate approvals, and the replay report still precedes the build.
 
+### Integration re-check after #91
+
+The exact integration `c6620ca5eb6900a71050530b21329c1bbf874b11` has parents
+`a5b4a15a442314440cf975d878dd50167076503c` and current main
+`6257228eeba701dc7c7fb14fc725d7a18af8aa8c`. Its tree matches an independently
+recreated clean merge. The plan and review are byte-identical to the resolved
+branch, and they remain the only paths changed relative to current main.
+Under the integrated query package I checked the NT and 8-K forms, the 90-day
+and 365-day windows and the EDGAR business-day coverage helper. They still
+agree with the plan. `git diff --check` passed. The integrated plan remains
+resolved, pending both required jobs on the resulting head. This approval
+covers the plan review only.
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
