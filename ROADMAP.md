@@ -1299,7 +1299,8 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-04):
    - When it is worth building: the point-in-time mode (`sic_as_filed+lineage`) still shows an edge
      worth acting on. If the edge is gone there, the correction has nothing left to test.
    - Free route, within the 2026-11-25 decision (no paid price data): date each company's exit from
-     EDGAR filings (Form 25 delisting, Form 15 deregistration, 8-K items 2.01 and 1.03). A pick or
+     EDGAR filings (Form 25 or 25-NSE delisting, Form 15 deregistration; 8-K items 1.03 bankruptcy,
+     2.01 with 5.01 merger completion and change in control, 3.01 delisting notice). A pick or
      universe member that exits inside the horizon then gets an assumed exit return, fixed in a dated
      note before any run (for example, the last close for a completed merger and a stated loss for a
      bankruptcy or exchange delisting). This gives a sensitivity range, not the true return.
@@ -1322,7 +1323,7 @@ CI: the job limit is 40 minutes (#83, 2026-12-03); the full suite runs about 26-
 | Risk | Impact | Mitigation |
 |---|---|---|
 | yfinance is unofficial and can break or rate-limit | No prices, no screen | Wrap behind one loader; Stooq or Tiingo free tier as fallback |
-| Survivorship bias from missing delisted prices | Backtest looks better than reality | Report the gap; treat results as an upper bound; optional correction: Order, item 9 |
+| Survivorship bias from missing delisted prices | Backtest can look better or worse than reality: picks and benchmark both lack delisted names (M13 run) | Report the gap; no number bounds the bias; optional correction: Order, item 9 |
 | 10b5-1 XML element unconfirmed | Plan trades counted as conviction | Verify on real filings in M3; footnote check stays as backup |
 | Multi-class share counts unreliable in companyfacts | Wrong market cap | Flag multi-class filers; manual check for shortlisted ones |
 | Filer tagging errors | Silent bad ratios | Quarantine rules plus accession-level traceability |
