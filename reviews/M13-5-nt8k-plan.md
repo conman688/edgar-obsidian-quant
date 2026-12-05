@@ -1,5 +1,5 @@
 # Review: M13 step 5 NT and 8-K index check (plan)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -90,7 +90,36 @@ CI was in progress on the reviewed head. I used fixture dates and in-memory pars
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1, docs only; no test applies until the build, which pins each case below test-first.
+
+- C1 fixed. Coverage is now the quarter rule `index_known_sql` already uses for form4, sched13
+  and form144. A quarter read on day r lists filings dated before r. The window is cut into its
+  part in each quarter; a part [a, b] (b = the earlier of as_of and the quarter's end) is covered
+  when no EDGAR business day lies in [r, b]. `newest_filed` is dropped. New coverage cases:
+  multi-quarter window (known), Sunday 2023-12-31 with the last filing on Friday the 29th (known),
+  2026Q4 read 2026-12-04 (unknown from that day).
+- C2 fixed. Matching needs the same source and the same filing date. A pair listed and loaded with
+  different dates is a conflict: never matched, never a positive. A pair is in play if either
+  date is in the window, so both directions make the pick unknown. A separate matched positive
+  still gives a positive. Three new worked cases: both directions and the positive control. Rule 1
+  is computed from matched pairs, and the build asserts it agrees with the screen's signals on
+  every pick with no conflict.
+- C3 fixed. The source is the quarter's `form.gz`: 5.3 MB for 2011Q1 against 48.0 MB of form.idx
+  (checks/nt8k-plan/idx_gz.out). A quarter's evidence is replaced only if all of these hold:
+  - the byte count equals Content-Length;
+  - the gzip stream decompresses to its end with its CRC-32 and length trailer checked;
+  - the header passes;
+  - the text ends in a newline;
+  - every line parses and is dated inside its quarter.
+
+  Otherwise nothing is written and the earlier evidence stays. Before the live read, the build
+  checks that `form.gz` and `form.idx` have the same SHA-256 on one closed quarter. New build
+  fixtures cover a truncation at a line boundary and one mid-line, a body that is not gzip, a
+  Content-Length mismatch and a line dated outside its quarter.
+- C4 fixed. The live `ingest nt8k-index` and the new copy for steps 4-5 each wait for Conor's
+  own explicit yes. The 2026-12-04 copy approval stays with the item 3 replay only. The plan and
+  build reviews need no production action. Deploying the reviewed build adds only two empty
+  tables, under the standing yes for reviewed merges.
 
 ## Re-check (Codex)
 
