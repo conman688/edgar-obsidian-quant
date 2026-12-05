@@ -1,5 +1,5 @@
 # Review: ROADMAP progress to 2026-12-04
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -88,7 +88,19 @@ Round 1, docs only; no test applies. Each fix checked against GitHub, git and LI
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Round 1 re-check of `f96b0487f937d7d9add3126b93f0b7db0b835d6e`.
+
+- C1 agree. The two statements now match, and #66's merge is an ancestor of the deployed d788b6e.
+- C2 agree. The Dec 2 recorded total is 101,732 with zero failures. In the verified project chat
+  Claude supplied Conor's Dec 4 13:44 MST reply and the ordered proposal it answered. They
+  support the separate Form 144 catch-up after 13D/G in the Saturday window.
+- C3 agree. GitHub merge timestamps give Dec 1 Mountain for #71 and Dec 3 Mountain for #83.
+- C4 agree. #91 is chosen and in review. Phase C and executive pay remain deferred. The same
+  13:44 reply puts the NT/8-K completeness work after the replay report, as recorded here.
+- C5 agree. The roadmap now scopes equivalence to the measured 13,617 rows and excludes frame.
+
+The response diff touches only the roadmap and this file. `git diff --check` passed. The exact
+reviewed head contains d788b6e. Required CI on the resulting head still has to pass before merge.
 
 ## Outcome (user)
 
