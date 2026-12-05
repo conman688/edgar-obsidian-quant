@@ -1206,8 +1206,10 @@ Progress (2026-12-04):
 - Step 6 is scheduled: `run forward` (#85), a launchd job every day at 22:30, installed 2026-12-04.
   It records only a forward month-end from 2026-12-31, on the day, from a read-only copy taken under
   the run lock once that session's daily is ok.
-- The NT and 8-K completeness check against EDGAR's form.idx is not built, so `late_filing` and
-  `8k_red_flag` stay unproved. Building it means a new dated note and steps 4 and 5 again.
+- The NT and 8-K completeness check against EDGAR's form.idx is built (Order item 8) but the index
+  is not loaded on live, so `late_filing` and `8k_red_flag` stay unproved. Loading it (plan step 4)
+  and the new copy and re-run (step 5) each need the user's explicit yes; the re-run is a new dated
+  note with steps 4 and 5 again.
 
 Request (user, 2026-11-29): add these three from an outside review (Google's model, read by Claude).
 Nothing is built. Order: 1, then 2 and 3 in either order.
@@ -1294,10 +1296,11 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-04):
 4. Done: M13 item 2 (#74).
 5. Done: M11 Phase 2 (#76, #78, #81, #82, #84).
 6. Done: M12 item 11 (#87, #88).
-7. Chosen 2026-12-04: the `queries.py` split with no change in behaviour (#91, in review).
+7. Done: the `queries.py` split with no change in behaviour (#91).
    Deferred: M12 Phase C and executive pay (M7).
 8. Chosen 2026-12-04, after the replay report: the NT/8-K completeness check (M13 step 5 for
-   `late_filing` and `8k_red_flag`). Not built.
+   `late_filing` and `8k_red_flag`). Built in #96 (in review). Not loaded on live: `ingest
+   nt8k-index` (plan step 4) and the re-run copy (step 5) each need the user's explicit yes.
 9. Optional (user, 2026-12-05): a survivorship correction for the backtest. The user decides after
    reading the M13 item 3 replay report. Not built.
    - Why: the price layer lacks most delisted names (gap 57.2% in the M13 run). The picks and the
