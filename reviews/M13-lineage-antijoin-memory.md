@@ -39,7 +39,12 @@ asked Claude to do the reviews (2026-12-05). Codex may recheck it later.
 ### Known gaps
 - The last-digit `share_cagr` differences: `split_factor` is `product(ratio)` over splits, and a
   float product depends on row order. All six differing CIKs checked have 3 to 12 splits. Lineage
-  off on the same copy matches its cache exactly. Not fixed here.
+  off on the same copy matches its cache exactly. The new code is deterministic: four runs at
+  2020-12-31 give identical rows (`repeat_check.py`), so the digits move with the plan's row
+  order, not run to run. Ranks and statuses match the cache in all five variants on both dates
+  (`rank_parity.py`; e.g. 2020-12-31 value 6 and insider_fcf 39 shortlisted, 0 differences).
+  Parity covers the 61 snapshot columns; `sources`, `buyers`, `form4_accns` are dropped from
+  snapshots by design (`backtest.SNAPSHOT_DROP`). Not fixed here.
 - Snapshot fingerprints include the SQL, so cached lineage snapshots are rebuilt on next use.
 
 ## Findings (Claude, self-review round 1, at 84b358a)
