@@ -218,3 +218,38 @@ def test_sic_coverage_uses_the_lineage_cohort(con):
     [c] = backtest.sic_coverage(con, [d], lineage=True)
     assert (c["priced"], c["known_nonfinancial"], c["unknown"], c["known_excluded"]) == (1, 1, 0, 0)
     assert backtest.sic_coverage(con, [d])[0]["unknown"] == 1          # without lineage: PRED counts
+
+
+def _anti_join_inputs(node):
+    """Rows entering each shared-fact anti join (each child's output), from DuckDB's JSON profile:
+    the anti joins whose conditions match on successor_cik."""
+    ei = node["extra_info"]
+    out = ([[ch["intermediate_rows"] for ch in node["children"]]]
+           if "ANTI" in ei.get("Join Type", "") and "successor_cik" in str(ei.get("Conditions", "")) else [])
+    return out + [x for ch in node.get("children", []) for x in _anti_join_inputs(ch)]
+
+
+@pytest.mark.parametrize("query", ["facts", "metrics"])
+def test_the_shared_fact_check_reads_only_the_edge_ciks(con, tmp_path, query):
+    """The NOT EXISTS that keeps a shared fact once must not read every fact: on live it built a
+    hash table over all 77M rows three times (3.6 GB peak, 15.6 GB spilled; profile 2026-12-05).
+    Here 37 unrelated companies carry the bulk; no anti join may take more than the edge's facts."""
+    from src.db.lineage import lineage_facts_sql
+    joint = fact("2024-01-01", "2024-06-30", 7, "2024-08-01", "joint", "10-Q", fp="Q2")
+    setup(con, pred_tags={EBIT: [joint]}, succ_tags={EBIT: [joint]})
+    for k in range(3, 40):
+        add_company(con, k * 1000, f"T{k}", cheap_company())
+    edge(con)
+    [[edge_facts]] = con.execute(f"SELECT count(*) FROM xbrl_facts WHERE cik IN ({PRED}, {SUCC})").fetchall()
+    [[all_facts]] = con.execute("SELECT count(*) FROM xbrl_facts").fetchall()
+    assert all_facts > 20 * edge_facts
+    sql = (f"SELECT count(*) FROM {lineage_facts_sql()} f" if query == "facts"
+           else f"SELECT count(*) FROM ({metrics_sql(90, 'as_first_reported', lineage=True)})")
+    out = tmp_path / "profile.json"
+    con.execute("PRAGMA enable_profiling = 'json'"); con.execute(f"PRAGMA profiling_output = '{out}'")
+    con.execute(sql, {"as_of": date(2024, 9, 3)}).fetchall()
+    con.execute("PRAGMA disable_profiling")
+    import json
+    inputs = [x for op in json.loads(out.read_text())["operator"] for x in _anti_join_inputs(op)]
+    assert inputs, "no anti join in the plan: the test no longer looks at the shared-fact check"
+    assert max(max(i) for i in inputs) <= edge_facts, inputs

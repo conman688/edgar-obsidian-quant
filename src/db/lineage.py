@@ -128,8 +128,11 @@ def lineage_facts_sql(policy: str = "as_first_reported") -> str:
     UNION ALL
     SELECT f.* REPLACE (e.successor_cik AS cik)
     FROM x f JOIN e ON f.cik = e.predecessor_cik
+    -- s.cik IN (successors): uncorrelated, so it filters the scan. Without it DuckDB builds the
+    -- anti join's hash table over every fact (77M rows on live, three times; profile 2026-12-05).
     WHERE NOT EXISTS (SELECT 1 FROM x s
-                      WHERE s.cik = e.successor_cik AND s.accn = f.accn AND s.taxonomy = f.taxonomy
+                      WHERE s.cik IN (SELECT successor_cik FROM e)
+                        AND s.cik = e.successor_cik AND s.accn = f.accn AND s.taxonomy = f.taxonomy
                         AND s.tag = f.tag AND s.unit = f.unit AND s.period_start = f.period_start
                         AND s.period_end = f.period_end
                         AND {admissible_sql(policy, "s")}
