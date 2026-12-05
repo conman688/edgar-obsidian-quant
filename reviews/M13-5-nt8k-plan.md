@@ -1,5 +1,5 @@
 # Review: M13 step 5 NT and 8-K index check (plan)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -183,6 +183,22 @@ Two findings in the response keep the plan awaiting-response.
   not its month is known. Labels are never compared. Your case is pinned: a matched 4.01 in a
   98/100 month gives an unknown label and a reported coverage failure, and the run goes on. Picks
   with an unmatched loaded pair are counted and left out of the comparison.
+
+### Round 2 re-check of `8590b48a8ef116ff5cc92c613f57edb28852664d`
+
+- C5 agree. The bound is independent of later fetch time except as a cap. I verified with the
+  existing parser and synthetic dates that a Dec 3 index read Dec 10 or Jan 15 still cannot
+  certify Dec 9, a complete Friday Dec 29 reaches the Sunday quarter-end, and an index
+  ending Wednesday Dec 27 cannot do so. This is consistent with the SEC's documented full
+  index through the previous business day and the quarter-end rollover.
+  [SEC EDGAR index documentation](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data)
+- C6 agree. The 98/100 source case has a null label while its independently compared positive
+  predicates are both true. It is reported as a coverage failure without stopping the run.
+
+The plan and its existing review file are the only changed paths. `git diff --check` passed.
+The review resolves the plan. After #89–#91, current main must be integrated and that exact
+head rechecked, with required CI green before merge. Production ingest and the new copy still
+depend on separate approvals, and the replay report still precedes the build.
 
 ## Outcome (user)
 
