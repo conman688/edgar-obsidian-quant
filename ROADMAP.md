@@ -411,8 +411,17 @@ Not in scope:
 Progress (2026-12-01, Mountain time): the code of items 1-10 is in the scheduled checkout (f22e890
 since 2026-11-30 21:55). The first scheduled run with items 9 (NT notices, #51) and 10 (going
 concern, #54) was 2026-11-30 21:00: status ok, 397 s, no warnings. Item 10's source load (`ingest
-fsn`) is manual, not part of the scheduled run. Item 11 is not started. Phase C is optional.
-- Follow-up to item 7 (13D/G) and item 8 (Form 144), #66 (merged 2026-12-01 as 3945995, not
+fsn`) is manual, not part of the scheduled run. Phase C is optional.
+
+Progress (2026-12-04): item 11 is done. Plan #87, build #88 (merged as d788b6e, deployed): `ingest
+facts-daily`, a step of `run daily` before sync-vault (see item 11). Its first live run is the
+2026-12-04 21:00 daily. Live loads: `fetch-factors` ran 2026-12-04 (snapshot
+`data/factors/2026-12-04`; ff3, ff5, mom, bab and qmj to 2026-09, q5 to 2025-12). `ingest 13f` and
+`ingest 13dg` (first full history, about 80-90k 13D/G filings estimated) are set for Saturday
+2026-12-05 after the weekly run, with Conor's yes. `ingest 144`: the first history load finished
+2026-12-02 (101,732 filings, 0 failed); a catch-up run follows 13dg on Saturday (Conor's yes,
+2026-12-04 13:44 MST).
+- Follow-up to item 7 (13D/G) and item 8 (Form 144), #66 (merged 2026-12-01 as 3945995,
   deployed):
   - index coverage now comes from the bytes' newest line, not the fetch clock;
   - 13D/G counts need the whole 3-year stake window;
@@ -832,6 +841,17 @@ Phase B: medium effort (after Phase A)
      `reviews/M12-10-going-concern.md`. Merged 2026-11-29 20:09 MST (main c8cbab0); in the scheduled
      checkout (588b9f4). Its source load, `ingest fsn`, is manual.
 11. Faster facts refresh: SEC republishes the bulk zips nightly; the weekly refresh can be days stale.
+   Done 2026-12-04 (plan `reports/m12-11-facts-refresh-plan-2026-12-03.md`, #87; build #88).
+   Each weekday the EDGAR daily form index of every open business day (EDGAR holidays skipped)
+   lists the periodic filings (the loader's forms, under the listed CIK). Each company with a
+   filing not yet loaded gets one companyfacts API request, and only those accessions are loaded,
+   never replacing one; a payload must name the requested CIK. One 10-minute deadline covers
+   discovery and fetch, each request included; 3 consecutive SEC refusals stop the step; what is
+   left stays pending and is a health warning, and the step never stops the publish. The weekly bulk
+   replaces or confirms a daily-loaded accession only when its Last-Modified is strictly later than
+   its last trusted instant (migration 27). Measured: median 41 companies a day (p90 490, max 646,
+   Oct-Nov 2026); on 2026-11-24's 35 accessions the API path and the bulk loaded the same 13,617 rows, with no difference in any stored
+   column except `frame`.
 
 Phase C: optional, low value for this screener
 - FINRA Reg SHO daily short-sale volume (from 2018-08; volume, not open positions).
@@ -881,9 +901,23 @@ was ok, with shortlist DINO and GIII and 121 quarantined. The first scheduled ru
 - CI: the pytest job's limit went from 15 to 30 minutes (#67), because the suite had reached 14
   minutes. Deferred to M11: LPG's capex and UPBD/AN/CRMD debt that exist only in company-specific tags.
 
-### M11 Quarantine checks (size: M, planned; starts after M12 Phase A)
+### M11 Quarantine checks (size: M; done 2026-12-04)
 
-Progress (2026-12-01): not started. Codex's offline prep regrouped two quarantine samples from
+Progress (2026-12-04): Phases 1 and 2 are merged and deployed.
+- Phase 1 (#71, 2026-12-01): a reason per quarantine issue, from stored facts. No status change.
+- Phase 2 (plan #76), each part measured read-only on the 2026-12-02 backup as of 2026-11-27:
+  - P2-1 (#78): the `quarantine_checks` ledger and 2b cover shares per class.
+  - P2-2 (#81): 2c debt confirmed zero from the filing's own balance sheet (migration 25). 43
+    targets: THM and RTSN proved; CAVA stays quarantined ("Accrued expenses and other" is an
+    aggregate); no other row changed; the shortlist unchanged.
+  - P2-3 (#82): 2d company-specific capex, scoped to reviewed filing/period pairs (migration 26,
+    `EXTENSION_FACT_SEED`): LPG's four. LPG moved from quarantine to the shortlist (FCF TTM
+    263,492,418); the 2026-12-03 daily published DINO, GIII and LPG.
+  - P2-4 (#84): 2a us-gaap total tags. None of the 19 candidate tags (22 names) is a complete
+    debt total; nothing added (`reports/m11-p2-4-total-tags-2026-12-03.md`).
+- Open: pricing secondary class tickers (question 2 below). UPBD, CRMD and AN stay unresolved.
+
+Earlier progress (2026-12-01): not started. Codex's offline prep regrouped two quarantine samples from
 different code states: 113 on the 11-27 backup screen, run with all of fixes 1-6, and 121 on the
 11-30 live vault, from the 21:00 run with fixes 1-4, before the 21:55 deploy of fixes 5 and 6 and
 the 22:23 cover-page import. 111 names are in both. TSN, MIR and RSI, and CAVA,
@@ -1136,7 +1170,7 @@ Open questions:
    second case.
 3. Ship Phase 1 on its own first (no network, no screen change)? Recommendation: yes.
 
-### M13 Decision quality (size: M, planned; after shortlist fixes 2-6)
+### M13 Decision quality (size: M; items 1 and 2 done, item 3 built, its replay pending)
 
 Progress (2026-12-01): item 1 has run.
 - The pre-registration (#64) and the runner (#68) were merged after Codex's review. The
@@ -1152,11 +1186,20 @@ Progress (2026-12-01): item 1 has run.
   - No signal passed its coverage gate, so none was tested.
   - From 2026-12-31, default and the top-5 are followed forward, recorded by hand
     (`m13-forward`) unless the user wants it scheduled.
-- Items 2 and 3 are not started. Codex's offline prep is in
-  `edgar-obsidian-quant-checks/m13-offline-review-2026-12-01/roadmap-prep.md`:
-  - S-3/424B counts for priced companies;
-  - the XOM and Alphabet lineage filings;
-  - Porch's dated SIC change.
+- Items 2 and 3 were built 2026-12-02 to 12-03 (below).
+
+Progress (2026-12-04):
+- Item 2 (#74): S-3 and 424B filings as informational flags.
+- Item 3: plan #72; 3a SIC as of the date (#73, `--sic as_of`), 3b issuer lineage (#75,
+  `--lineage`), 3c SIC as filed (#80, `--sic as_filed`); the replay note and driver (#79,
+  `m13-replay`). The replay itself: the 2026-12-03 copy (sha256 aa5736dd...) was refused by the
+  driver before anything was read (migration 24 not yet applied to live). Conor approved one
+  replacement copy on 2026-12-04, to be taken after that day's daily; its report follows.
+- Step 6 is scheduled: `run forward` (#85), a launchd job every day at 22:30, installed 2026-12-04.
+  It records only a forward month-end from 2026-12-31, on the day, from a read-only copy taken under
+  the run lock once that session's daily is ok.
+- The NT and 8-K completeness check against EDGAR's form.idx is not built, so `late_filing` and
+  `8k_red_flag` stay unproved. Building it means a new dated note and steps 4 and 5 again.
 
 Request (user, 2026-11-29): add these three from an outside review (Google's model, read by Claude).
 Nothing is built. Order: 1, then 2 and 3 in either order.
@@ -1235,27 +1278,29 @@ M13 after shortlist fixes 2-6
 
 M1 and M3 can run in parallel. M5 (backtest) should finish before trusting M4's defaults.
 
-Remaining work, in order (user, 2026-12-01: "set the order"):
+Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-04):
 
-1. Finish what is in flight:
-   - merge #69 (M13 results) and #70 (this roadmap); #66 (13D/G and Form 144 coverage) merged
-     2026-12-01 and is not deployed;
-   - check the 2026-12-01 21:00 daily, the first scheduled run with fixes 5 and 6.
-2. M11 Phase 1: a reason for every quarantined name, from stored data only. Nothing changes status.
-3. M13 item 3: CIK lineage and SIC as of the date, then the backtest replayed and the changes reported.
-4. M13 item 2: S-3 / 424B offering flags, informational.
-5. M11 Phase 2: resolve quarantined inputs from filings, including company-specific tags (LPG,
-   UPBD, AN, CRMD).
-6. M12 item 11: faster facts refresh.
-7. Optional, only if wanted: M12 Phase C, executive pay (M7), and the `queries.py` split with no
-   change in behaviour.
+1. Done: #69, #70 and #66 merged; all are in the deployed checkout (d788b6e on 2026-12-04).
+2. Done: M11 Phase 1 (#71).
+3. M13 item 3: built (#72, #73, #75, #79, #80). Left: the replay on the approved replacement copy and its
+   report.
+4. Done: M13 item 2 (#74).
+5. Done: M11 Phase 2 (#76, #78, #81, #82, #84).
+6. Done: M12 item 11 (#87, #88).
+7. Chosen 2026-12-04: the `queries.py` split with no change in behaviour (#91, in review).
+   Deferred: M12 Phase C and executive pay (M7).
+8. Chosen 2026-12-04, after the replay report: the NT/8-K completeness check (M13 step 5 for
+   `late_filing` and `8k_red_flag`). Not built.
 
 Each needs the user's yes separately, at any point in the order:
-- deploying merged work;
-- live data loads (`ingest 13dg`, `ingest 144`, `ingest 13f` history, `fetch-factors`, the NT/8-K
-  form.idx check);
-- a monthly schedule for M13's forward record (`m13-forward`, from 2026-12-31);
+- deploying merged work (standing yes since 2026-12-03 for reviewed merges);
+- live data loads: `fetch-factors` done 2026-12-04; `ingest 13f` history and `ingest 13dg` approved
+  2026-12-04, set for Saturday 2026-12-05 after the weekly; `ingest 144` history loaded 2026-12-02,
+  catch-up approved 2026-12-04 for the same Saturday window, after 13dg;
+- a monthly schedule for M13's forward record: done (#85, installed 2026-12-04);
 - whether the screen stays a 2-3 name watchlist or the "about 20 names" outcome is revisited.
+
+CI: the job limit is 40 minutes (#83, 2026-12-03); the full suite runs about 26-34 minutes on GitHub.
 
 ## Risks and open questions
 
