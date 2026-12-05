@@ -88,6 +88,10 @@ locks the database.
   subtracted once (strategy minus RF) or not at all (strategy minus universe).
 - Schema changes are append-only migrations in `src/db/schema.py`; macros and `CONCEPT_SEED` are
   re-synced on every connect.
+- The daily facts path (M12 item 11) only inserts accessions not yet loaded, never replaces one.
+  A bulk replaces or confirms a row with ordering history (`loaded_filings.ordered_at`) only when
+  its Last-Modified is strictly later; ordering history only moves forward. Rows without history
+  keep the bulk's fingerprint replacement.
 - Loads are idempotent (ledgers: `loaded_filings`, `form4_filings`, `ledger`, `price_status`,
   `filing_sections`).
 - Same inputs, same outputs, including list order.

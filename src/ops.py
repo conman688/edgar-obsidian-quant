@@ -180,9 +180,37 @@ def _refreshed_prices(steps: list[dict]) -> bool:
     return any(s["status"] == "ok" and s["name"].split()[:2] in PRICE_STEPS for s in steps)
 
 
+def facts_daily_warnings(con, today: date, started: datetime | None) -> list[str]:
+    """M12 item 11: what the daily facts step left undone, and replacements a bulk was refused."""
+    from src.ingestion.facts_daily import NOT_YET
+    w = []
+    failed, waiting, deferred = con.execute(
+        f"SELECT count(*) FILTER (WHERE attempts > 0 AND last_error <> '{NOT_YET}'), "
+        f"count(*) FILTER (WHERE last_error = '{NOT_YET}'), count(*) FILTER (WHERE attempts = 0) "
+        "FROM facts_pending").fetchall()[0]
+    if failed:
+        w.append(f"facts-daily: {failed:,} accession(s) failed to load (request or payload; retried next run)")
+    if waiting:
+        w.append(f"facts-daily: {waiting:,} accession(s) not in companyfacts yet (retried next run)")
+    if deferred:
+        w.append(f"facts-daily: {deferred:,} accession(s) deferred, never requested (budget or SEC refusals; "
+                 "retried next run)")
+    days = [str(d) for (d,) in con.execute("SELECT day FROM facts_index_days WHERE status = 'error' AND day < ? "
+                                           "ORDER BY day", [today]).fetchall()]
+    if days:
+        w.append(f"facts-daily: daily index not available for {', '.join(days)} (read again next run)")
+    if started is not None:
+        r = con.execute("SELECT count(*) FROM facts_refused WHERE seen_at >= ?", [started]).fetchall()[0][0]
+        if r:
+            w.append(f"companyfacts: {r:,} replacement(s) refused: the archive is not later than the daily "
+                     "load (facts_refused)")
+    return w
+
+
 def _warnings(con, today: date, counts: dict, before: dict, steps: list[dict], throttled: int,
               dropped: int, backup: dict | None, job: str = "weekly", started: datetime | None = None) -> list[str]:
     w = [f"{s['name']} failed: {s['message']}" for s in steps if s["status"] == "failed"]
+    w += facts_daily_warnings(con, today, started)
     w += [f"{t} fell from {before[t]:,} to {n:,}" for t, n in counts.items()
           if t in before and _shrank(t, before[t], n)]
     failed_f4 = con.execute("SELECT count(*) FROM form4_filings WHERE status = 'failed'").fetchall()[0][0]

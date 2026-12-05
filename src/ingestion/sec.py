@@ -22,6 +22,10 @@ class TruncatedDownload(IOError):
     """The body ended before its Content-Length."""
 
 
+class Throttled(RuntimeError):
+    """SEC answered 403/429/503 on every attempt (its fair-access refusal)."""
+
+
 class SecClient:
     """Process-wide token bucket. SEC fair access caps at 10 req/s; we stay at 8."""
 
@@ -38,7 +42,7 @@ class SecClient:
         self.timeout = 60           # seconds, for the connect and for each read
 
     def _send(self, url: str, headers: dict | None = None, stream: bool = False,
-              retries: int = 5) -> requests.Response:
+              retries: int = 5, timeout: float | None = None) -> requests.Response:
         for attempt in range(retries):
             with self._lock:
                 wait = self._next - time.monotonic()
@@ -46,7 +50,8 @@ class SecClient:
                     time.sleep(wait)
                 self._next = max(self._next, time.monotonic()) + self._interval
             try:
-                r = self._session.get(url, headers=headers, stream=stream, timeout=self.timeout)
+                r = self._session.get(url, headers=headers, stream=stream,
+                                      timeout=self.timeout if timeout is None else min(timeout, self.timeout))
             except _BODY_ERRORS:
                 # One dropped connection killed the first live weekly run (RemoteDisconnected).
                 # Without stream=True the body is read here too, so a mid-body hangup lands here.
@@ -58,15 +63,51 @@ class SecClient:
             if r.status_code in (403, 429, 503):
                 self.throttled += 1
                 r.close()
-                time.sleep(min(60, 2 ** attempt * 5))  # SEC 403 = throttled; back off hard
+                if attempt < retries - 1:               # no wait when no attempt is left (M12-11 C6)
+                    time.sleep(min(60, 2 ** attempt * 5))  # SEC 403 = throttled; back off hard
                 continue
             if r.status_code != 304:
                 r.raise_for_status()
             return r
-        raise RuntimeError(f"SEC throttled after {retries} attempts: {url}")
+        raise Throttled(f"SEC throttled after {retries} attempts: {url}")
 
-    def get(self, url: str) -> bytes:
-        return self._send(url).content
+    def get(self, url: str, retries: int = 5, timeout: float | None = None) -> bytes:
+        """`timeout` bounds the whole call (M12-11, Codex C6): the request runs in a daemon thread
+        and the call returns, or raises TimeoutError, by `timeout` seconds after it starts, whether
+        the time goes on the connect, the headers or the body. An abandoned request keeps its
+        socket timeouts (each wait at most `timeout`) and ends on its own; its result is dropped."""
+        if timeout is None:
+            return self._send(url, retries=retries).content
+        end = time.monotonic() + timeout
+        box: dict = {}
+
+        def work() -> None:
+            try:
+                box["body"] = self._read_until(url, retries, timeout, end)
+            except BaseException as e:                       # noqa: BLE001 - handed to the caller
+                box["error"] = e
+        t = threading.Thread(target=work, daemon=True, name="sec-get")
+        t.start()
+        t.join(max(0.0, end - time.monotonic()))
+        if t.is_alive():
+            raise TimeoutError(f"SEC response not complete within {timeout:.2f} s: {url}")
+        if "error" in box:
+            raise box["error"]
+        return box["body"]
+
+    def _read_until(self, url: str, retries: int, timeout: float, end: float) -> bytes:
+        r = self._send(url, retries=retries, timeout=timeout, stream=True)
+        body = []
+        with r:
+            while True:
+                # read1: whatever has arrived (at most 64 KiB), so a slow body is checked as it drips.
+                chunk = r.raw.read1(1 << 16, decode_content=True)
+                if not chunk:
+                    break
+                body.append(chunk)
+                if time.monotonic() > end:
+                    raise TimeoutError(f"SEC response not complete within {timeout:.2f} s: {url}")
+        return b"".join(body)
 
     def download(self, url: str, dest: Path, force: bool = False) -> dict:
         """Stream `url` to `dest` with a conditional GET. Returns the file's metadata.

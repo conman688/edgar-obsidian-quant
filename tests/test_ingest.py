@@ -68,11 +68,11 @@ def test_crash_mid_load_resumes_without_duplicates(con, tmp_path, monkeypatch):
     z = write_zip(tmp_path / "f.zip", docs)
     real, calls = companyfacts._insert_batch, {"n": 0}
 
-    def flaky(con_, rows):
+    def flaky(con_, rows, *a, **k):                         # api= / bulk= (M12 item 11) pass through
         calls["n"] += 1
         if calls["n"] == 3:
             raise RuntimeError("power cut")
-        return real(con_, rows)
+        return real(con_, rows, *a, **k)
 
     monkeypatch.setattr(companyfacts, "_insert_batch", flaky)
     with pytest.raises(RuntimeError):
