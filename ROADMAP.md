@@ -1170,7 +1170,7 @@ Open questions:
    second case.
 3. Ship Phase 1 on its own first (no network, no screen change)? Recommendation: yes.
 
-### M13 Decision quality (size: M; items 1 and 2 done, item 3 built, its replay pending)
+### M13 Decision quality (size: M; items 1, 2 and 3 done)
 
 Progress (2026-12-01): item 1 has run.
 - The pre-registration (#64) and the runner (#68) were merged after Codex's review. The
@@ -1194,7 +1194,15 @@ Progress (2026-12-04):
   `--lineage`), 3c SIC as filed (#80, `--sic as_filed`); the replay note and driver (#79,
   `m13-replay`). The replay itself: the 2026-12-03 copy (sha256 aa5736dd...) was refused by the
   driver before anything was read (migration 24 not yet applied to live). Conor approved one
-  replacement copy on 2026-12-04, to be taken after that day's daily; its report follows.
+  replacement copy on 2026-12-04, taken after that day's daily (sha256 3ff1561b...).
+- Item 3 replay report (2026-12-05): `reports/m13-3-replay-2026-12-05.md`.
+  - Point-in-time mode `sic_as_filed+lineage`: default E 15.5% (-1.2% to 42.6%), H 51.3%; `today`
+    on the same copy: 16.3% (-0.3% to 43.3%), the M13 run exactly. The default picks are the same in every
+    month; the difference is the benchmark. No E interval excludes zero; `loose` on the common window
+    has H wholly below 50% in every mode. Lineage changes nothing.
+  - Finding: prices are fetched only for companies non-financial by today's SIC
+    (`src/ingestion/prices.py:62`), so the dated SIC modes can remove picks but never add one
+    (e.g. Porch, 6321 today, has no prices). Not fixed; not measured; the user's call.
 - Step 6 is scheduled: `run forward` (#85), a launchd job every day at 22:30, installed 2026-12-04.
   It records only a forward month-end from 2026-12-31, on the day, from a read-only copy taken under
   the run lock once that session's daily is ok.
@@ -1282,8 +1290,7 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-04):
 
 1. Done: #69, #70 and #66 merged; all are in the deployed checkout (d788b6e on 2026-12-04).
 2. Done: M11 Phase 1 (#71).
-3. M13 item 3: built (#72, #73, #75, #79, #80). Left: the replay on the approved replacement copy and its
-   report.
+3. Done: M13 item 3 (#72, #73, #75, #79, #80; replay report 2026-12-05).
 4. Done: M13 item 2 (#74).
 5. Done: M11 Phase 2 (#76, #78, #81, #82, #84).
 6. Done: M12 item 11 (#87, #88).
