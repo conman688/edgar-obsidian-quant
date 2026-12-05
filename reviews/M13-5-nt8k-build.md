@@ -1,5 +1,5 @@
 # Review: M13 step 5 NT/8-K index check (build)
-Status: awaiting-recheck
+Status: resolved
 
 Self-review by Claude, not independent: Codex is out of usage until about 2026-12-09 and the user
 asked Claude to do the reviews (2026-12-05). Codex may recheck it later.
@@ -104,8 +104,9 @@ _S1 and S2 fixed above, each with its red run._
 
 ## Re-check (Codex)
 
-_Codex re-checks C1 if available; otherwise Claude resolves it as a self-review once both required
-CI jobs pass on the head._
+No re-check from Codex came. Resolved by Claude as a self-review (not independent): S1, S2 and
+C1 fixed with red runs; both required pytest jobs passed on c769646 (C1 fix plus main at 89adfdb).
+Merge only once both jobs pass on the head that carries this line.
 
 ## Outcome (user)
 
