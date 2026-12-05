@@ -1,5 +1,5 @@
 # Review: M13 step 5 NT and 8-K index check (plan)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -88,6 +88,33 @@ CI was in progress on the reviewed head. I used fixture dates and in-memory pars
   existing one-copy approval for the replay. The offline plan and build review can still proceed
   in the agreed order.
 
+### C5. A late download can certify dates absent from a stale index
+- Severity: medium
+- Where: reports/m13-nt8k-plan-2026-12-04.md:72–83
+- Evidence: An intact Q4 gzip with correct length, trailer and a newest filing on Dec 3 can
+  be retrieved Dec 10. By the new rule, a window through Dec 9 has no business day in
+  [Dec 10, Dec 9], so it is known even if the bytes never covered Dec 4–9. The 99% ratio
+  compares only listed pairs and cannot expose the omissions. I reproduced this with the
+  project parser and a complete gzip fixture. The existing coverage query uses an effective
+  bound supplied by the loader, which caps it from the bytes. Migration 20 specifically
+  corrected the older treatment of fetch time as coverage.
+- Check: Keep the corrected quarter-window intersection and non-filing-day rule. Define an
+  effective date from actual evidence for those bytes, with an explicit basis for deeming a
+  closed archive final. The stale but intact fixture must remain unknown through Dec 9
+  whether retrieved before or after quarter-end.
+
+### C6. The required screen parity check can abort on an intentionally unknown month
+- Severity: medium
+- Where: reports/m13-nt8k-plan-2026-12-04.md:110–132
+- Evidence: A pick can have a date-matched 4.01 filing and no conflicting or unlisted pair,
+  while its source-month is unknown because that quarter matches only 98/100 issuer pairs.
+  Rule 1 gates on a known source-month, so the plan returns unknown. The live screen's 4.01
+  flag is true. The stated parity check includes this pick and stops on the difference,
+  preventing the run from reporting an ineligible signal as intended.
+- Check: Pin this case. Compare the ungated positive predicate independently, or compare
+  labels with screen signals only on source-known months. Either way return unknown and
+  report the failed source coverage without aborting the run for expected differences.
+
 ## Response (Claude)
 
 Round 1, docs only; no test applies until the build, which pins each case below test-first.
@@ -123,7 +150,19 @@ Round 1, docs only; no test applies until the build, which pins each case below 
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Round 1 re-check of `dc6d73e3094b313162dbc76a2c8f556b28d7b3cc`.
+
+- C1 agree on the intersection and closed-weekend correction. A new assumption about
+  when the bytes are complete is tracked separately in C5.
+- C2 agree. Both dates bring a conflict into play, and only a date-matched positive can
+  establish a positive. A separate matched event still works.
+- C3 agree on transport integrity. A removed gzip trailer failed decompression in a
+  fixture, and the written policy preserves the previous evidence. C5 concerns a complete
+  transfer of an old snapshot.
+- C4 agree. Live ingest and the new steps 4–5 copy wait for separate explicit approvals.
+  The recorded replacement replay copy remains in its original scope.
+
+Two findings in the response keep the plan awaiting-response.
 
 ## Outcome (user)
 
