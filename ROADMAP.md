@@ -418,8 +418,10 @@ facts-daily`, a step of `run daily` before sync-vault (see item 11). Its first l
 2026-12-04 21:00 daily. Live loads: `fetch-factors` ran 2026-12-04 (snapshot
 `data/factors/2026-12-04`; ff3, ff5, mom, bab and qmj to 2026-09, q5 to 2025-12). `ingest 13f` and
 `ingest 13dg` (first full history, about 80-90k 13D/G filings estimated) are set for Saturday
-2026-12-05 after the weekly run, with Conor's yes; `ingest 144` has no yes yet.
-- Follow-up to item 7 (13D/G) and item 8 (Form 144), #66 (merged 2026-12-01 as 3945995, not
+2026-12-05 after the weekly run, with Conor's yes. `ingest 144`: the first history load finished
+2026-12-02 (101,732 filings, 0 failed); a catch-up run follows 13dg on Saturday (Conor's yes,
+2026-12-04 13:44 MST).
+- Follow-up to item 7 (13D/G) and item 8 (Form 144), #66 (merged 2026-12-01 as 3945995,
   deployed):
   - index coverage now comes from the bytes' newest line, not the fetch clock;
   - 13D/G counts need the whole 3-year stake window;
@@ -848,7 +850,8 @@ Phase B: medium effort (after Phase A)
    left stays pending and is a health warning, and the step never stops the publish. The weekly bulk
    replaces or confirms a daily-loaded accession only when its Last-Modified is strictly later than
    its last trusted instant (migration 27). Measured: median 41 companies a day (p90 490, max 646,
-   Oct-Nov 2026); on 2026-11-24's 35 accessions the API path loaded the same 13,617 rows as the bulk.
+   Oct-Nov 2026); on 2026-11-24's 35 accessions the API path and the bulk loaded the same 13,617 rows, with no difference in any stored
+   column except `frame`.
 
 Phase C: optional, low value for this screener
 - FINRA Reg SHO daily short-sale volume (from 2018-08; volume, not open positions).
@@ -901,7 +904,7 @@ was ok, with shortlist DINO and GIII and 121 quarantined. The first scheduled ru
 ### M11 Quarantine checks (size: M; done 2026-12-04)
 
 Progress (2026-12-04): Phases 1 and 2 are merged and deployed.
-- Phase 1 (#71, 2026-12-02): a reason per quarantine issue, from stored facts. No status change.
+- Phase 1 (#71, 2026-12-01): a reason per quarantine issue, from stored facts. No status change.
 - Phase 2 (plan #76), each part measured read-only on the 2026-12-02 backup as of 2026-11-27:
   - P2-1 (#78): the `quarantine_checks` ledger and 2b cover shares per class.
   - P2-2 (#81): 2c debt confirmed zero from the filing's own balance sheet (migration 25). 43
@@ -1284,18 +1287,20 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-04):
 4. Done: M13 item 2 (#74).
 5. Done: M11 Phase 2 (#76, #78, #81, #82, #84).
 6. Done: M12 item 11 (#87, #88).
-7. Optional, only if wanted: M12 Phase C, executive pay (M7), and the `queries.py` split with no
-   change in behaviour.
-8. If wanted: the NT/8-K completeness check (M13 step 5 for `late_filing` and `8k_red_flag`).
+7. Chosen 2026-12-04: the `queries.py` split with no change in behaviour (#91, in review).
+   Deferred: M12 Phase C and executive pay (M7).
+8. Chosen 2026-12-04, after the replay report: the NT/8-K completeness check (M13 step 5 for
+   `late_filing` and `8k_red_flag`). Not built.
 
 Each needs the user's yes separately, at any point in the order:
 - deploying merged work (standing yes since 2026-12-03 for reviewed merges);
 - live data loads: `fetch-factors` done 2026-12-04; `ingest 13f` history and `ingest 13dg` approved
-  2026-12-04, set for Saturday 2026-12-05 after the weekly; `ingest 144` not yet approved;
+  2026-12-04, set for Saturday 2026-12-05 after the weekly; `ingest 144` history loaded 2026-12-02,
+  catch-up approved 2026-12-04 for the same Saturday window, after 13dg;
 - a monthly schedule for M13's forward record: done (#85, installed 2026-12-04);
 - whether the screen stays a 2-3 name watchlist or the "about 20 names" outcome is revisited.
 
-CI: the job limit is 40 minutes (#83, 2026-12-04); the full suite runs about 26-34 minutes on GitHub.
+CI: the job limit is 40 minutes (#83, 2026-12-03); the full suite runs about 26-34 minutes on GitHub.
 
 ## Risks and open questions
 

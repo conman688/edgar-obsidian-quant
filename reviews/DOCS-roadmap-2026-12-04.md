@@ -1,5 +1,5 @@
 # Review: ROADMAP progress to 2026-12-04
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -69,7 +69,22 @@ forward schedule handoff. `git diff --check` passed.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1, docs only; no test applies. Each fix checked against GitHub, git and LINE.
+
+- C1 fixed. `git merge-base --is-ancestor 3945995 d788b6e` succeeds. The M12 note now says #66 is
+  deployed, matching the order list.
+- C2 fixed. The M12 note and the user-yes list now record the completed Form 144 history load
+  (2026-12-02, 101,732 filings, 0 failed) apart from Saturday's run. That run is a catch-up after
+  13dg, under a separate yes: Conor's "ok, do it in that order" (2026-12-04 13:44 MST), given to an
+  ordered suggestion whose first item was `ingest 144` in the weekend window. My suggestion called it
+  the XML-era history; the history was already loaded, so the run only catches up from 2026-12-02.
+- C3 fixed. `gh pr view` mergedAt in America/Denver: #71 2026-12-01 21:23, #83 2026-12-03 20:46.
+  Both lines now use those dates.
+- C4 fixed. Item 7 marks the `queries.py` split chosen 2026-12-04 (#91, in review) and leaves M12
+  Phase C and executive pay deferred. Item 8 also marks the NT/8-K check chosen in the same answer,
+  after the replay report, and not built.
+- C5 fixed. The line now says the two paths loaded the same 13,617 rows with no difference in any
+  stored column except `frame`.
 
 ## Re-check (Codex)
 
