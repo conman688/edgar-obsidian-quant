@@ -115,7 +115,7 @@ def test_the_bound_is_never_after_the_fetch(db):
 
 def test_a_pair_listed_under_two_ciks_is_two_rows(db):
     read(db, "2024q3", [eightk(date(2024, 7, 1), 1), eightk(date(2024, 7, 1), 1, cik=OTHER)])
-    assert db.execute("SELECT cik FROM nt8k_index ORDER BY cik").fetchall() == [(OTHER,), (CIK,)]
+    assert db.execute("SELECT cik FROM nt8k_index ORDER BY cik").fetchall() == [(CIK,), (OTHER,)]
 
 
 def test_a_later_read_replaces_the_quarter(db):
@@ -190,7 +190,7 @@ def test_an_incomplete_body_never_certifies_a_zero(db, case):
 
 def priced_8ks(con, q: str, start: date, listed: int, loaded: int):
     """`listed` 8-Ks of OTHER in quarter q, the first `loaded` of them loaded with the same date."""
-    con.execute("INSERT OR IGNORE INTO prices VALUES (?, 'OTH', ?, 10.0, 't')", [OTHER, start])
+    con.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, 'OTH', ?, 10.0, 't')", [OTHER, start])
     lines = []
     for i in range(listed):
         filed = start + timedelta(days=i % 60)
@@ -198,6 +198,21 @@ def priced_8ks(con, q: str, start: date, listed: int, loaded: int):
         if i < loaded:
             con.execute("INSERT INTO filings_8k VALUES (?, ?, '8-K', ?, NULL, NULL, '2.02', NULL)",
                         [f"0000320193-24-{i:06d}", OTHER, filed])
+    return lines
+
+
+def pad(con, q: str, start: date, nt: bool = False) -> list[str]:
+    """100 matched pairs of OTHER in quarter q, so one unmatched pair of CIK keeps the quarter
+    above 99% and the case is decided by the pick's own pairs, not by the month."""
+    if not nt:
+        return priced_8ks(con, q, start, 100, 100)
+    con.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, 'OTH', ?, 10.0, 't')",
+                [OTHER, start])
+    lines = []
+    for i in range(100):
+        a, filed = f"0000320193-24-{500 + i:06d}", start + timedelta(days=i % 60)
+        lines.append(idx_line("NT 10-Q", "OTHER CO", OTHER, filed, a))
+        con.execute("INSERT INTO filings_nt VALUES (?, ?, 'NT 10-Q', ?, NULL, NULL, NULL, NULL)", [a, OTHER, filed])
     return lines
 
 
@@ -341,20 +356,23 @@ def test_edge_of_the_window(db):
 
 def test_date_conflict_later(db):
     """Listed in the window (2024-09-03), stored after AS_OF: unknown, never a positive."""
-    read_all(db, {"2024q3": [eightk(date(2024, 9, 3), 1)]})
+    read_all(db, {"2024q3": pad(db, "2024q3", date(2024, 7, 1)) + [eightk(date(2024, 9, 3), 1)]})
     load_8k(db, 1, date(2024, 9, 4), "4.01")
-    assert red(db) is None
+    lab, ix = labels(db)
+    assert ix.month_known("8k_red_flag", AS_OF) is True and lab["8k_red_flag"] is None
 
 
 def test_date_conflict_earlier(db):
     """Stored in the window, listed after AS_OF (2024-09-04): unknown, never a positive."""
-    read_all(db, {"2024q3": [eightk(date(2024, 9, 4), 1)]})
+    read_all(db, {"2024q3": pad(db, "2024q3", date(2024, 7, 1)) + [eightk(date(2024, 9, 4), 1)]})
     load_8k(db, 1, date(2024, 9, 3), "4.01")
-    assert red(db, flags={CIK: {"late_filing": False, "8k_red_flag": True}}) is None
+    lab, ix = labels(db, flags={CIK: {"late_filing": False, "8k_red_flag": True}})
+    assert ix.month_known("8k_red_flag", AS_OF) is True and lab["8k_red_flag"] is None
 
 
 def test_conflict_and_a_positive(db):
-    read_all(db, {"2024q3": [eightk(date(2024, 9, 3), 1)], "2024q1": [eightk(date(2024, 3, 4), 2)]})
+    read_all(db, {"2024q3": pad(db, "2024q3", date(2024, 7, 1)) + [eightk(date(2024, 9, 3), 1)],
+                  "2024q1": [eightk(date(2024, 3, 4), 2)]})
     load_8k(db, 1, date(2024, 9, 4), "4.01")
     load_8k(db, 2, date(2024, 3, 4), "4.02")
     assert red(db, flags={CIK: {"late_filing": False, "8k_red_flag": True}}) is True
@@ -377,10 +395,13 @@ def test_late_filing_labels(db):
     load_nt(db, 1, date(2024, 8, 14))
     lab, _ = labels(db, flags={CIK: {"late_filing": True, "8k_red_flag": False}})
     assert lab["late_filing"] is True
-    db.execute("DELETE FROM filings_nt")
-    lab, _ = labels(db)
+    db.execute("DELETE FROM filings_nt WHERE cik = ?", [CIK])
+    db.execute("DELETE FROM nt8k_quarters")
+    read_all(db, {"2024q3": pad(db, "2024q3", date(2024, 7, 1), nt=True) + [ntline(date(2024, 8, 14), 1)]})
+    lab, ix = labels(db)
+    assert ix.month_known("late_filing", AS_OF) is True
     assert lab["late_filing"] is None                          # listed, not loaded
-    db.execute("DELETE FROM nt8k_index")
+    db.execute("DELETE FROM nt8k_index WHERE cik = ?", [CIK])
     assert labels(db)[0]["late_filing"] is False               # nothing listed or loaded
 
 
@@ -428,3 +449,35 @@ def test_m13_labels_without_index_evidence_are_unchanged(db):
     add_buy(db, CIK, "b1")
     lab = m13.labels(db, ranked(db), AS_OF)[CIK]
     assert lab["late_filing"] is None and lab["8k_red_flag"] is None
+
+
+# ---- the ingest job --------------------------------------------------------------------------
+
+def test_ingest_reads_each_quarter_not_read_through_and_reports_failures(db, monkeypatch):
+    from argparse import Namespace
+    from src import cli
+    read(db, "2024q1", [])                                     # read through its end: skipped
+    good = gz(form_idx([eightk(date(2024, 7, 1), 1)], date(2024, 9, 30)))
+    asked = []
+
+    class Client:
+        def get_exact(self, url):
+            asked.append(url)
+            if "QTR2" in url:
+                return b"<html>busy</html>", {"Content-Length": "17"}
+            return good, headers(good)
+    monkeypatch.setattr(cli, "_client", lambda: Client())
+    with pytest.raises(RuntimeError, match="1 quarters failed: 2024q2"):
+        cli.ingest_nt8k_index(db, Namespace(since="2024q1", until="2024q3"))
+    assert asked == ["https://www.sec.gov/Archives/edgar/full-index/2024/QTR2/form.gz",
+                     "https://www.sec.gov/Archives/edgar/full-index/2024/QTR3/form.gz"]
+    assert [q for (q,) in db.execute("SELECT quarter FROM nt8k_quarters ORDER BY 1").fetchall()] == ["2024q1", "2024q3"]
+
+
+def test_a_name_with_a_latin1_line_separator_byte_is_one_line(db):
+    """A UTF-8 name read as latin-1 can hold \\x85 (NEL, e.g. 'Å' is c3 85) or \\x1c-\\x1e, which
+    str.splitlines() treats as line ends. form.idx ends lines with \\n only."""
+    lines = [idx_line("8-K", "Ã\x85SA AB \x1c\x0b", CIK, date(2024, 7, 1), accn(1))]
+    raw = gz(form_idx(lines, date(2024, 9, 30)))
+    assert nx.load_quarter(db, "2024q3", raw, headers(raw), FETCHED) == 1
+    assert db.execute("SELECT accn, cik FROM nt8k_index").fetchall() == [(accn(1), CIK)]

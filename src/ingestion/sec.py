@@ -95,6 +95,13 @@ class SecClient:
             raise box["error"]
         return box["body"]
 
+    def get_exact(self, url: str, retries: int = 5) -> tuple[bytes, dict]:
+        """The body as sent, never content-decoded, with the response headers: for a caller that
+        proves the body whole itself (its Content-Length, its own checksum)."""
+        r = self._send(url, retries=retries, stream=True)
+        with r:
+            return r.raw.read(decode_content=False), dict(r.headers)
+
     def _read_until(self, url: str, retries: int, timeout: float, end: float) -> bytes:
         r = self._send(url, retries=retries, timeout=timeout, stream=True)
         body = []

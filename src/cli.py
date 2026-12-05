@@ -31,7 +31,7 @@ from src.db.schema import connect
 from src.ingestion import (companyfacts, events_8k, factors, form4_sources, form13f, form144, form_index,
                            going_concern, macro, prices, reference, sched13, short_interest)
 from src.ingestion.sec import SecClient, sha256_file
-from src.ingestion import cover_shares, debt_zero
+from src.ingestion import cover_shares, debt_zero, nt8k_index
 from src.ingestion.filing_text import RunCache, fetch_sections
 from src.ingestion.related_party import fetch_related_party
 from src.journal import REVIEW_DAYS
@@ -295,6 +295,30 @@ def ingest_144(con, args) -> None:
     _ingest_indexed(con, args, form144, "144", form144.FIRST_QUARTER)
 
 
+def ingest_nt8k_index(con, args) -> None:
+    """M13 step 5's evidence: each quarter's form.gz from --since (default 2011q1) to --until,
+    except quarters already read through their end (plan reports/m13-nt8k-plan-2026-12-04.md).
+    A body not proved whole changes nothing, and the quarter's earlier evidence stays. Manual: not
+    part of `ingest all` or any schedule; the live run needs Conor's explicit yes (plan, step 4)."""
+    current = form4_sources.quarter_of(date.today())
+    done = nt8k_index.read_through(con)
+    client, failed = _client(), []
+    for q in form4_sources.quarters(args.since or nt8k_index.FIRST_QUARTER, args.until or current):
+        if q in done:
+            continue
+        fetched = datetime.now()
+        try:
+            raw, headers = nt8k_index.fetch(client, q)
+            n = nt8k_index.load_quarter(con, q, raw, headers, fetched)
+        except Exception as e:                     # noqa: BLE001 - reported; the other quarters go on
+            failed.append(q)
+            print(f"nt8k-index {q}: FAILED, earlier evidence kept: {e!r}"[:400], flush=True)
+            continue
+        print(f"nt8k-index {q}: {n:,} NT and 8-K lines, {len(raw):,} bytes", flush=True)
+    if failed:
+        raise RuntimeError(f"nt8k-index: {len(failed)} quarters failed: {', '.join(failed)}")
+
+
 def ingest_fsn(con, args) -> None:
     """Going-concern doubt in 10-Ks (M12 item 10) from SEC's Financial Statement and Notes zips:
     each zip not loaded yet, and the newest two again. The first run reads about 28 GB (half an
@@ -306,7 +330,7 @@ def ingest_fsn(con, args) -> None:
 INGEST_JOBS = {"tickers": [ingest_tickers], "companies": [ingest_companies], "facts": [ingest_facts],
                "facts-daily": [ingest_facts_daily],
                "prices": [ingest_prices], "form4": [ingest_form4], "short-interest": [ingest_short_interest],
-               "macro": [ingest_macro], "13f": [ingest_13f], "13dg": [ingest_13dg], "144": [ingest_144], "securities": [ingest_securities], "fsn": [ingest_fsn],
+               "macro": [ingest_macro], "13f": [ingest_13f], "13dg": [ingest_13dg], "144": [ingest_144], "nt8k-index": [ingest_nt8k_index], "securities": [ingest_securities], "fsn": [ingest_fsn],
                "all": [ingest_tickers, ingest_companies, ingest_facts, ingest_prices, ingest_form4,
                        ingest_short_interest, ingest_macro]}
 
@@ -777,15 +801,15 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     ing = sub.add_parser("ingest", help="download and load SEC data")
-    ing.add_argument("what", choices=["tickers", "companies", "facts", "facts-daily", "prices", "form4", "short-interest", "macro", "13f", "13dg", "144", "fsn", "securities", "all"])
+    ing.add_argument("what", choices=["tickers", "companies", "facts", "facts-daily", "prices", "form4", "short-interest", "macro", "13f", "13dg", "144", "nt8k-index", "fsn", "securities", "all"])
     ing.add_argument("--zip", help="use an already-downloaded zip instead of fetching")
     ing.add_argument("--cik", type=int, action="append", help="load only these CIKs (repeatable)")
     ing.add_argument("--keep-raw", action="store_true", help="keep downloaded zips after loading")
     ing.add_argument("--ticker", action="append", help="prices: only these tickers (repeatable)")
     ing.add_argument("--include-otc", action="store_true", help="prices: also OTC-traded companies")
     ing.add_argument("--since", help="form4: first quarter to load, e.g. 2024q4 (default: 2 years back); "
-                                     "13dg: first quarter to index (default 2001q1); 144: (default 2023q2)")
-    ing.add_argument("--until", help="13dg, 144: last quarter to index (default: the current one)")
+                                     "13dg: first quarter to index (default 2001q1); 144: (default 2023q2); nt8k-index: (default 2011q1)")
+    ing.add_argument("--until", help="13dg, 144, nt8k-index: last quarter to index (default: the current one)")
     ing.add_argument("--limit", type=int, help="13dg, 144: fetch at most this many filings; fsn: load at most this many zips")
     ing.add_argument("--xml-limit", type=int, help="form4: fetch at most this many filings as XML")
     ing.add_argument("--strict", action="store_true",

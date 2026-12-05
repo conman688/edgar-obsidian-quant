@@ -67,10 +67,19 @@ def covered_until(quarter: str, text: str) -> datetime:
     return datetime.combine(newest + timedelta(days=1), datetime.min.time())
 
 
+def index_lines(text: str) -> list[str]:
+    """The lines of a form.idx. Only \n ends one: str.splitlines() also splits on \x85, \x0b,
+    \x0c and \x1c-\x1e, which a UTF-8 company name read as latin-1 can hold ('Å' is c3 85)."""
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return [line.removesuffix("\r") for line in lines]
+
+
 def parse_form_index(text: str, forms: frozenset[str]) -> list[tuple[str, int, str, date, str]]:
     """(accn, cik, form_type, filed, path) for the lines of a form.idx whose type is in forms."""
     out = []
-    for line in text.splitlines():
+    for line in index_lines(text):
         form = line[:FORM_WIDTH].strip()
         if form not in forms:
             continue
@@ -109,12 +118,18 @@ def indexed_quarters(con: duckdb.DuckDBPyConnection, src: Source) -> set[str]:
     """Quarters read through their end: no EDGAR business day (a weekday not in edgar_holidays)
     from the coverage bound to the quarter's last day. The bounded ingest skips these and reads
     every other quarter again, a stale or partial snapshot included (Codex, #61 C1 follow-up)."""
+    return read_through(con, f"{src.prefix}_quarters")
+
+
+def read_through(con: duckdb.DuckDBPyConnection, table: str) -> set[str]:
+    """indexed_quarters for any table of (quarter, ..., indexed_at): also nt8k_quarters."""
+    assert table in tuple(f"{p}_quarters" for p in PREFIXES) + ("nt8k_quarters",), table
     return {r[0] for r in con.execute(f"""
         SELECT quarter FROM (
             SELECT quarter, CAST(indexed_at AS DATE) AS read_on,
                    CAST(make_date(CAST(left(quarter, 4) AS INTEGER), 3 * CAST(right(quarter, 1) AS INTEGER) - 2, 1)
                         + INTERVAL 3 MONTH - INTERVAL 1 DAY AS DATE) AS q_end
-            FROM {src.prefix}_quarters) q
+            FROM {table}) q
         WHERE NOT EXISTS (SELECT 1 FROM (SELECT CAST(unnest(generate_series(
                               CAST(q.read_on AS TIMESTAMP), CAST(q.q_end AS TIMESTAMP), INTERVAL 1 DAY)) AS DATE) AS d)
                           WHERE isodow(d) < 6 AND d NOT IN (SELECT day FROM edgar_holidays))""").fetchall()}
