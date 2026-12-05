@@ -78,6 +78,18 @@ Round 1 re-check of `6d33be931ea0b3092f268a63d1dd61052f59ef71`.
   integrated once after #90, the integration delta checked, and required CI green on
   the exact final head.
 
+### Integration re-check after #90
+
+The exact integration `9cdaffc63e8c065ff33118de5cadfdb0113e4258` has parents
+`035b9ffa22db9777ea000eae6ed59821399f09df` and current main
+`103aea75039ba09c6ee444afc4a281a3117c3d51`. Its tree matches an independently
+recreated clean merge. The #89 roadmap and #90 input coverage are the only changes
+from main. Query package code, the two changed test files and the #91 review are
+unchanged from the resolved branch. Under this integration all 18 metrics SQL modes
+and default screen SQL match current main byte for byte. All five focused package
+and input-coverage tests passed. `git diff --check` is clean. The integrated result
+remains resolved. Both required CI checks still must pass on the resulting head.
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
