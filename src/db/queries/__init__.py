@@ -4,19 +4,20 @@ Market cap = raw close on as_of x cover-page shares outstanding from the latest
 filing on or before as_of, with the shares scaled for any split between the cover
 date and the price date. Historical share-count trends are split-adjusted to as_of.
 
-The queries live in modules by subject (valuation, insiders, events, holders, filings), split
-from one module with no change in behaviour; every name stays importable from here. A test that
-monkeypatches a module constant patches the module that owns it.
+The queries live in modules by subject (fundamentals, insiders, events, holders, filings), split
+from one module with no change in behaviour; every name stays importable from here. The valuation
+queries live in `fundamentals`, so no module shares a name with the `valuation` function. A test
+that monkeypatches a module constant patches the module that owns it.
 """
 from __future__ import annotations
 
-from src.db.queries import valuation  # noqa: F401
+from src.db.queries import fundamentals  # noqa: F401
 from src.db.queries import insiders  # noqa: F401
 from src.db.queries import events  # noqa: F401
 from src.db.queries import holders  # noqa: F401
 from src.db.queries import filings  # noqa: F401
 
-from src.db.queries.valuation import (  # noqa: F401
+from src.db.queries.fundamentals import (  # noqa: F401
     share_count_trend,
     share_trend_sql,
     STALE_DAYS,

@@ -1,5 +1,5 @@
 # Review: split src/db/queries.py into modules, no change in behaviour
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -55,7 +55,15 @@ diffs share no paths. I used no live database or backup copy.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+- C1 fixed. The valuation submodule is renamed `src/db/queries/fundamentals.py` (git mv, content
+  unchanged), so `import src.db.queries.fundamentals as m` binds the module and
+  `from src.db.queries import valuation` still binds the legacy function. New
+  tests/test_queries_package.py:
+  - every module `pkgutil.iter_modules` finds in the package (5) is its package attribute;
+  - `valuation` from the package is the function, from the same module as `valuation_sql`.
+  Red before the rename: 1 failed, 1 passed (checks/queries_split_c1_red.out). Green after:
+  2 passed; with the SQL pins and every test importing `valuation`, 211 passed
+  (checks/queries_split_c1_green.out). Nothing referred to `src.db.queries.valuation` as a module.
 
 ## Re-check (Codex)
 
