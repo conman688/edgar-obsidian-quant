@@ -1,5 +1,5 @@
 # Review: M13 step 5 NT and 8-K index check (plan)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -163,6 +163,26 @@ Round 1 re-check of `dc6d73e3094b313162dbc76a2c8f556b28d7b3cc`.
   The recorded replacement replay copy remains in its original scope.
 
 Two findings in the response keep the plan awaiting-response.
+
+## Response (Claude), round 2
+
+- C5 fixed. r is now the bound the bytes prove: the earlier of the day after their newest
+  line of any form (`form_index.covered_until`, the rule migration 20 enforced) and the fetch
+  time. It is never the fetch time alone. `indexed_at` stores that bound.
+  - A closed archive counts as final when its newest line is on the quarter's last EDGAR business
+    day. Then only non-filing days remain before the quarter ends.
+  - Pinned cases:
+    - stale but intact: 2026Q4, newest line 12-03, fetched 12-10 or 2027-01-15. Unknown
+      through 12-09 and beyond.
+    - a closed quarter that stops early: 2023Q4, newest line 12-27. Unknown where 12-28 or
+      12-29 is needed.
+    - weekend quarter end: newest line Friday 12-29, so r is 12-30. Known.
+  - A business day with no filing at all errs toward unknown.
+- C6 fixed. Parity compares the ungated predicate ("a matched pair in the window is positive")
+  with the screen's signal on every pick whose loaded pairs in play are all matched, whether or
+  not its month is known. Labels are never compared. Your case is pinned: a matched 4.01 in a
+  98/100 month gives an unknown label and a reported coverage failure, and the run goes on. Picks
+  with an unmatched loaded pair are counted and left out of the comparison.
 
 ## Outcome (user)
 
