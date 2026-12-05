@@ -177,10 +177,11 @@ def routine_known_sql(as_of: date, window_days: int = 90) -> str:
 
 
 def labels(con: duckdb.DuckDBPyConnection, ranked: str, as_of: date, insider_window_days: int = 90,
-           index: "nt8k_check.IndexCheck | None" = None) -> dict:
+           index: "nt8k_check.IndexCheck | None" = None, use_index: bool = True) -> dict:
     """{cik: {signal: True | False | None}} for `ranked`'s shortlist on as_of. None is unknown.
     late_filing and 8k_red_flag take step 5's per-pick index check (src/nt8k_check.py; `index`,
-    or read from con). With no quarter read they carry the positive label alone (True or None)."""
+    or read from con). With no quarter read, or use_index False (step 6: the index feeds only
+    step 5), they carry the positive label alone (True or None)."""
     rows = con.execute(f"""
         WITH i AS ({informational_sql(f"SELECT * FROM {ranked} WHERE as_of = $as_of AND status = 'shortlist'",
                                       insider_window_days, checks=False)})
@@ -197,6 +198,8 @@ def labels(con: duckdb.DuckDBPyConnection, ranked: str, as_of: date, insider_win
             "cluster_sell": ("cluster_sell" in sig) if cluster_known else None,
             "new_13d": None,          # unproved on this head (Codex C10; see source_coverage)
         }
+    if not use_index:
+        return out
     index = index if index is not None else nt8k_check.load(con)
     if index is not None:
         flags = {c: {"late_filing": out[c]["late_filing"] is True, "8k_red_flag": out[c]["8k_red_flag"] is True}
@@ -459,7 +462,7 @@ def forward(con: duckdb.DuckDBPyConnection, as_of: date, helped: list[str], *, c
     metrics = f"({metrics_sql(90, 'as_last_known')})"
     for name in ("default", "value"):
         con.execute(f"CREATE OR REPLACE TEMP TABLE m13f_{name} AS {rank_sql(VARIANTS[name], metrics)}", {"as_of": as_of})
-    lab = labels(con, "m13f_default", as_of)
+    lab = labels(con, "m13f_default", as_of, use_index=False)
     picks = [c for (c,) in con.execute("SELECT cik FROM m13f_default WHERE as_of = ? AND status = 'shortlist' "
                                        "ORDER BY rank, cik", [as_of]).fetchall()]
     rec = forward_record(picks, lab, helped, top_n(con, "m13f_value", as_of), as_of=as_of, commit=commit,

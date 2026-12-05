@@ -481,3 +481,17 @@ def test_a_name_with_a_latin1_line_separator_byte_is_one_line(db):
     raw = gz(form_idx(lines, date(2024, 9, 30)))
     assert nx.load_quarter(db, "2024q3", raw, headers(raw), FETCHED) == 1
     assert db.execute("SELECT accn, cik FROM nt8k_index").fetchall() == [(accn(1), CIK)]
+
+
+def test_step_6_forward_never_reads_the_index(db, monkeypatch):
+    """Self-review S1: the index feeds only step 5 (plan, "What this does not change"). Step 6
+    writes each month-end once, on the day: a parity stop there would lose the record."""
+    add_buy(db, CIK, "b1")
+    clean(db)
+
+    def boom(*a, **k):
+        raise AssertionError("step 6 read the index check")
+    monkeypatch.setattr(nt8k_check.IndexCheck, "labels", boom)
+    monkeypatch.setattr(nt8k_check, "load", boom)
+    rec = m13.forward(db, AS_OF, [], commit="c", db_sha256="s")
+    assert rec["labels"][str(CIK)]["late_filing"] is None and rec["labels"][str(CIK)]["8k_red_flag"] is None
