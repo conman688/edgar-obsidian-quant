@@ -1,5 +1,5 @@
 # Review: backtest fingerprint covers every table the snapshot SQL reads
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -56,7 +56,14 @@ the action rebuilds Aug 31 and clears its saved issue. I also checked the suppli
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+- C1 fixed. The guard now takes its policies from `src.db.pit.Policy` (`get_args`), so it covers
+  `as_first_reported`, `as_last_known` and `leaky_period_end`: 18 combinations across SIC and
+  lineage, and any policy added later. The check is now a helper, `_uncovered(build)`.
+  New test `test_the_guard_sees_a_table_read_only_by_the_leakage_check` wraps `metrics_sql` so
+  only `leaky_period_end` also reads `dividends`, and requires the guard to report it.
+  Red before the fix (the guard looped over two policies): 1 failed, 2 passed
+  (checks/input_coverage_c1_red.out). Green after: 3 passed (checks/input_coverage_c1_green.out).
+  No change to src/; today's leakage SQL reads no table outside the inputs.
 
 ## Re-check (Codex)
 

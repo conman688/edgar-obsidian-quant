@@ -7,13 +7,16 @@ mode, with the bodies of the macros it calls, and requires each to be covered.
 """
 import re
 from datetime import date
+from typing import get_args
 
 from src import backtest as bt
+from src.db.pit import Policy
 from src.db.schema import connect
 from src.screen import metrics_sql
 
-MODES = [(p, s, lin) for p in ("as_last_known", "as_first_reported") for s in ("today", "as_of", "as_filed")
-         for lin in (False, True)]
+# Every policy, the leakage check's leaky_period_end included (Codex #90 C1), taken from the type so
+# a new policy is covered without editing this list.
+MODES = [(p, s, lin) for p in get_args(Policy) for s in ("today", "as_of", "as_filed") for lin in (False, True)]
 
 
 def _tables(con):
@@ -25,21 +28,37 @@ def _refs(sql, known):
     return {t for t in re.findall(r"\b(?:FROM|JOIN)\s+([a-z_][a-z0-9_]*)", sql, re.I)} & known
 
 
-def test_every_table_the_snapshot_sql_reads_is_a_fingerprint_input():
+def _uncovered(build=metrics_sql):
+    """Tables the snapshot SQL (from `build`) reads in any mode, with its macros' bodies, that no
+    fingerprint input covers; and the set read, so an empty result is not vacuous."""
     con = connect(":memory:")
     known = _tables(con)
     macros = dict(con.execute("SELECT function_name, macro_definition FROM duckdb_functions() "
                               "WHERE function_type IN ('macro', 'table_macro') AND NOT internal").fetchall())
     read = set()
     for policy, sic, lineage in MODES:
-        sql = metrics_sql(90, policy, sic, lineage)
+        sql = build(90, policy, sic, lineage)
         read |= _refs(sql, known)
         read |= {t for name, body in macros.items() if re.search(rf"\b{name}\s*\(", sql) for t in _refs(str(body), known)}
     covered = {t for src, *_ in bt._DATED_INPUTS.values() for t in _refs(src, known) | ({src} & known)}
     covered |= {src for src, _ in bt._STATIC_INPUTS.values()}
     for src, *_ in (bt._sic_input("as_of"), bt._sic_input("as_filed"), bt._LINEAGE_INPUT):
         covered |= _refs(src, known) | ({src} & known)
-    assert read and read - covered == set()
+    return read - covered, read
+
+
+def test_every_table_the_snapshot_sql_reads_is_a_fingerprint_input():
+    missing, read = _uncovered()
+    assert read and missing == set()
+
+
+def test_the_guard_sees_a_table_read_only_by_the_leakage_check():
+    """The backtest's leakage check snapshots under leaky_period_end too (Codex #90 C1): a table only
+    that policy reads must still trip the guard."""
+    def build(n, policy, sic, lineage):
+        sql = metrics_sql(n, policy, sic, lineage)
+        return sql + ("\n-- leak only\nSELECT count(*) FROM dividends" if policy == "leaky_period_end" else "")
+    assert "dividends" in _uncovered(build)[0]
 
 
 def test_a_held_source_action_moves_the_fingerprint_from_its_ex_date_only():
