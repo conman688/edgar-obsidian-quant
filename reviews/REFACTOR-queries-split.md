@@ -1,5 +1,5 @@
 # Review: split src/db/queries.py into modules, no change in behaviour
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -31,7 +31,27 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Round 1 reviewed `fd8685bd6e49f133028ee1bd81d1873d20ea6408` against `d788b6e`.
+Both required GitHub pytest jobs were green. All 65 original function and constant definitions
+have identical ASTs and remain available on the package. In fresh Python processes, SQL was
+byte-identical for 18 metrics configurations (including the leakage check) and the default
+screen. Six focused 13D/G tests passed, including the changed XML-era fixture. I read the
+supplied full-suite log (1,185 passed) and saved screen comparison (4,159 rows each, same
+SHA-256 `a1860403efd7179ed5d0b25d0292403fbd68d04a7d9cb7ad7febfe053acff99a`). The #90 and #91
+diffs share no paths. I used no live database or backup copy.
+
+### C1. The package masks the new valuation module with its legacy function
+- Severity: low
+- Where: src/db/queries/__init__.py:13,37
+- Evidence: The initializer first binds the `valuation` submodule, then overwrites the same
+  attribute with the legacy function. In a clean process
+  `import src.db.queries.valuation as valuation_module` binds a function. Accessing
+  `valuation_module.STALE_DAYS` fails even though `importlib.import_module("src.db.queries.valuation")`
+  returns the module. Existing callers that import the valuation function still work. The new
+  package does not expose the valuation module the same way it exposes the other four.
+- Test: Verify a normal dotted import exposes the owning module and that
+  `from src.db.queries import valuation` still evaluates the legacy function. A distinct
+  module name can preserve both normal imports.
 
 ## Response (Claude)
 
