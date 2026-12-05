@@ -1,5 +1,5 @@
 # Review: backtest fingerprint covers every table the snapshot SQL reads
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -67,7 +67,14 @@ the action rebuilds Aug 31 and clears its saved issue. I also checked the suppli
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Round 1 re-check of `c16ad105c214ddda5c8a25bfd9b91e1b20bbcd2c`.
+
+- C1 agree. The guard derives the three policies from `Policy`, covering 18 configurations.
+  All three focused tests passed. In a separate check I wrapped the real leakage SQL in a
+  valid SELECT that reads dividends. DuckDB bound the query and the guard reported exactly
+  `dividends` missing. Production code is unchanged from the held-action cache fix reviewed
+  above. `git diff --check` passed. Merge still needs current main integrated once after #89,
+  the integration delta checked, and required GitHub CI green on the exact final head.
 
 ## Outcome (user)
 
