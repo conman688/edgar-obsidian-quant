@@ -6,7 +6,7 @@ asked Claude to do the reviews (2026-12-05). Codex may recheck it later.
 
 ## Request (Claude)
 
-- Branch: `lineage-antijoin-memory`  PR: (below)
+- Branch: `lineage-antijoin-memory`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/95
 - Diff: `git diff 6f0e195..84b358a` (round 1)
 - Tests: `tests/test_m13_lineage.py::test_the_shared_fact_check_reads_only_the_edge_ciks`
   (facts and metrics). Red before the fix: `AssertionError: [[446, 1]]` (facts) and
