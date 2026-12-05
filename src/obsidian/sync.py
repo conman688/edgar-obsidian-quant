@@ -269,9 +269,11 @@ def _targets(rows: list[dict], companies_idx: dict, journals: list[dict]) -> lis
 
 
 def vault_ciks(con: duckdb.DuckDBPyConnection, vault: Path | None, as_of: date, filters: Filters = Filters(),
-               policy: Policy = "as_last_known") -> list[int]:
-    """The companies a sync on as_of would write: for fetching their 10-K text first."""
-    rows = screen(con, as_of, filters, policy).to_arrow_table().to_pylist()
+               policy: Policy = "as_last_known", rows: list[dict] | None = None) -> list[int]:
+    """The companies a sync on as_of would write: for fetching their 10-K text first. `rows`: that
+    screen, when the caller already has it."""
+    if rows is None:
+        rows = screen(con, as_of, filters, policy).to_arrow_table().to_pylist()
     idx = _index(vault / "Companies", "cik") if vault and (vault / "Companies").is_dir() else {}
     journals = read_journals(vault / "Journal", as_of) if vault else []
     return sorted(r["cik"] for r in _targets(rows, idx, journals))
@@ -444,9 +446,13 @@ def sync_vault(con: duckdb.DuckDBPyConnection, vault: Path, as_of: date, filters
             "form144_90d_usd": _r(r["form144_90d_usd"], 0) if not r["form144_unchecked_90d"] else None,
             "form144_unchecked_90d": r["form144_unchecked_90d"],
             "nt_count_2y": r["nt_count_2y"],
+            "shelf_90d": r["shelf_90d"], "prospectus_90d": r["prospectus_90d"],
+            "offering_known_through": r["offering_known_through"],      # the counts' end day (C2)
             "going_concern": r["going_concern"],
             "drawdown_52w": _r(r["drawdown_52w"]),
             "mcap": _r(r["mcap"], 0), "as_of": as_of, "price_date": r["price_date"], "issues": list(r["issues"]), "flags": list(r["flags"]),
+            # M11 Phase 1: "issue: reason" per quarantine issue, for the Dashboard table.
+            "issue_checks": [f"{c['issue']}: {c['reason']}" for c in r["issue_checks"] or []],
             "rf_new_sentences": len(rl["new"]) if rl and rl["status"] == "ok" else None,
             "related_party_new": len(rp["new"]) if rp and rp["compared"] else None,
             "forensic_flags": fa["flags"] if fa else [],
@@ -467,7 +473,11 @@ def sync_vault(con: duckdb.DuckDBPyConnection, vault: Path, as_of: date, filters
         stats.record("Sources", upsert_note(vault / "Sources" / f"{title}.md", {"type": "source", "tags": ["source"]},
                                             env.get_template("source.md.j2").render(title=title, s=meta)))
 
-    changed = upsert_note(vault / "Dashboard.md", {"type": "dashboard"}, env.get_template("dashboard.md.j2").render(
+    # The tables list the published screen only: a company that left it keeps its note (history)
+    # with its last status, so status alone would still show it (Codex, 2026-12-02).
+    members = {f"{s}_ciks": sorted(r["cik"] for r in rows if r["status"] == s) for s in ("shortlist", "quarantine")}
+    changed = upsert_note(vault / "Dashboard.md", {"type": "dashboard", "as_of": as_of, **members},
+                          env.get_template("dashboard.md.j2").render(
         as_of=as_of, filters=json.dumps(asdict(filters), sort_keys=True), data=_data_dates(con, as_of),
         macro=macro_regime(con, as_of),
         decisions=_decisions(con, journals, {r["cik"]: r for r in rows}, as_of)))

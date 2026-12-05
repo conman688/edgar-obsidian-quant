@@ -26,7 +26,10 @@ from tests.test_prices import yahoo
 
 NEW_ACCN = "0001234-24-000099"
 NEW_PATH = f"edgar/data/{CIK}/{NEW_ACCN}.txt"
-INDEX = f"4          ACME Corp          {CIK}   2024-09-02  {NEW_PATH}\n"
+# Every real form.idx starts with this header; a body without it is refused as an error page.
+IDX_HEAD = ("Form Type   Company Name                                                  CIK         Date Filed  File Name\n"
+            + "-" * 140 + "\n")
+INDEX = IDX_HEAD + f"4          ACME Corp          {CIK}   2024-09-02  {NEW_PATH}\n"
 LABOR_DAY = date(2024, 9, 2)           # NYSE closed: the provider has no row for it
 CLOSE_TODAY = 11.0                     # the close on each new trading day (stored: 12.0 on 2024-08-30)
 
@@ -60,7 +63,7 @@ class FakeSec:
             return INDEX.encode()
         if "full-index" in url:          # other quarters: one Form 4 of an issuer outside the universe
             q = url.split("/")[-3] + url.split("/")[-2]
-            return f"4          OTHER Corp          1   2023-01-03  edgar/data/1/0000000001-{q}.txt\n".encode()
+            return (IDX_HEAD + f"4          OTHER Corp          1   2023-01-03  edgar/data/1/0000000001-{q}.txt\n").encode()
         assert url == form4_sources.FILING_URL.format(path=NEW_PATH), url
         if self.document_fails:
             raise ConnectionError("document fetch failed")
@@ -85,7 +88,7 @@ def env(tmp_path, monkeypatch):
     db = tmp_path / "data" / "edgar.duckdb"
     db.parent.mkdir()
     con = connect(str(db))
-    add_company(con, CIK, "ACME", cheap_company())
+    add_company(con, CIK, "ACME", cheap_company(), close_on_as_of=False)
     add_buy(con, CIK, "0001234-24-000001")
     con.execute("INSERT INTO tickers VALUES (?, 'ACME', 'ACME Corp', 'Nasdaq', DATE '2024-08-01')", [CIK])
     con.close()
@@ -131,12 +134,13 @@ def screens(env) -> list[Path]:
     return sorted((env["db"].parent / "screens").glob("*.parquet"))
 
 
-OK3 = [("ingest form4 --strict", "ok"), ("ingest prices --strict", "ok"), ("sync-vault", "ok")]
+OK3 = [("ingest form4 --strict", "ok"), ("ingest prices --strict", "ok"), ("ingest facts-daily", "ok"),
+       ("sync-vault", "ok")]                                       # facts-daily: M12 item 11
 
 
 def test_daily_is_form4_then_prices_then_sync_and_weekly_stays_the_full_refresh():
     assert cli.RUN_STEPS["daily"] == [["ingest", "form4", "--strict"], ["ingest", "prices", "--strict"],
-                                      ["sync-vault"]]
+                                      ["ingest", "facts-daily"], ["sync-vault"]]       # M12 item 11
     assert cli.RUN_STEPS["weekly"] == [["ingest", "all"], ["screen"], ["fetch-text"], ["sync-vault"]]
 
 
@@ -164,7 +168,7 @@ def test_failed_form4_document_publishes_nothing_and_stays_retryable(env):   # C
     code, row = env["run"](AS_OF, document_fails=True)
     assert code == 1 and row[0] == "failed"
     assert steps(row) == [("ingest form4 --strict", "failed"), ("ingest prices --strict", "not run"),
-                          ("sync-vault", "not run")]
+                          ("ingest facts-daily", "not run"), ("sync-vault", "not run")]
     assert "1 Form 4 filings failed" in json.loads(row[1])[0]["message"]
     assert vault_files(env["vault"]) == before                    # dashboard and notes untouched
     health = (env["vault"] / "Reports" / "Health.md").read_text()
@@ -254,7 +258,7 @@ def test_provider_failure_publishes_nothing_and_keeps_the_stored_closes(env, cap
     code, row = env["run"](AS_OF)
     assert code == 1 and row[0] == "failed"
     assert steps(row) == [("ingest form4 --strict", "ok"), ("ingest prices --strict", "failed"),
-                          ("sync-vault", "not run")]
+                          ("ingest facts-daily", "not run"), ("sync-vault", "not run")]
     assert "1 companies failed their price refresh" in json.loads(row[1])[1]["message"]
     assert vault_files(env["vault"]) == before
     con = connect(str(env["db"]))
@@ -321,7 +325,7 @@ def test_provider_outage_stops_the_strict_daily_early_and_releases_the_lock(env)
     code, row = env["run"](AS_OF)
     assert code == 1 and env["yahoo"].calls == prices.OUTAGE_BATCHES     # not all 6 batches
     assert steps(row) == [("ingest form4 --strict", "ok"), ("ingest prices --strict", "failed"),
-                          ("sync-vault", "not run")]
+                          ("ingest facts-daily", "not run"), ("sync-vault", "not run")]
     assert "3 not attempted" in json.loads(row[1])[1]["message"]
     assert vault_files(env["vault"]) == before
     con = connect(str(env["db"]))

@@ -11,7 +11,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import duckdb
 
@@ -45,6 +45,28 @@ class FetchStats:
     seconds: float = 0.0
 
 
+_LINE_DATE = re.compile(r"\s(\d{4}-\d{2}-\d{2})\s+edgar/\S+\s*$", re.M)
+
+
+def is_form_index(text: str) -> bool:
+    return bool(_HEADER.search(text))
+
+
+def newest_filed(text: str) -> date | None:
+    """The newest Date Filed on any line of a form.idx, whatever the form: how far these bytes reach.
+    When they were fetched proves nothing about that (shortlist fix 5, Codex C1)."""
+    return max((date.fromisoformat(m) for m in _LINE_DATE.findall(text)), default=None)
+
+
+def covered_until(quarter: str, text: str) -> datetime:
+    """The index lists the filings before this moment: the day after its newest line, or the
+    quarter's start when it has none."""
+    newest = newest_filed(text)
+    if newest is None:
+        return datetime(int(quarter[:4]), 3 * int(quarter[-1]) - 2, 1)
+    return datetime.combine(newest + timedelta(days=1), datetime.min.time())
+
+
 def parse_form_index(text: str, forms: frozenset[str]) -> list[tuple[str, int, str, date, str]]:
     """(accn, cik, form_type, filed, path) for the lines of a form.idx whose type is in forms."""
     out = []
@@ -60,8 +82,10 @@ def parse_form_index(text: str, forms: frozenset[str]) -> list[tuple[str, int, s
 
 def load_index(con: duckdb.DuckDBPyConnection, src: Source, quarter: str, text: str,
                now: datetime | None = None) -> int:
-    """Replace one quarter's lines. `now` is when the index was read: filings made from that day
-    on are not in it, so counts are unknown from then until the quarter is read again.
+    """Replace one quarter's lines. The quarter is covered up to the day after the newest line of
+    any form in these bytes, never later than `now` (when it was read): the fetch clock proves
+    nothing about how far a stale snapshot reaches (Codex #61 C1). Bytes with no line cover none of
+    the quarter. Counts are unknown past that until the quarter is read again.
     A body that is not a form.idx (an HTML error page served with 200) raises before anything is
     changed: read as 0 lines, it would delete the quarter and pass false zeros (review M12-B8)."""
     if not _HEADER.search(text):
@@ -73,7 +97,7 @@ def load_index(con: duckdb.DuckDBPyConnection, src: Source, quarter: str, text: 
         if rows:                        # a quarter can list none of the forms
             con.executemany(f"INSERT OR IGNORE INTO {src.prefix}_index VALUES (?, ?, ?, ?, ?, ?)", rows)
         con.execute(f"INSERT OR REPLACE INTO {src.prefix}_quarters VALUES (?, ?, ?)",
-                    [quarter, len(rows), now or datetime.now()])
+                    [quarter, len(rows), min(covered_until(quarter, text), now or datetime.now())])
         con.commit()
     except BaseException:
         con.rollback()
@@ -82,7 +106,18 @@ def load_index(con: duckdb.DuckDBPyConnection, src: Source, quarter: str, text: 
 
 
 def indexed_quarters(con: duckdb.DuckDBPyConnection, src: Source) -> set[str]:
-    return {r[0] for r in con.execute(f"SELECT quarter FROM {src.prefix}_quarters").fetchall()}
+    """Quarters read through their end: no EDGAR business day (a weekday not in edgar_holidays)
+    from the coverage bound to the quarter's last day. The bounded ingest skips these and reads
+    every other quarter again, a stale or partial snapshot included (Codex, #61 C1 follow-up)."""
+    return {r[0] for r in con.execute(f"""
+        SELECT quarter FROM (
+            SELECT quarter, CAST(indexed_at AS DATE) AS read_on,
+                   CAST(make_date(CAST(left(quarter, 4) AS INTEGER), 3 * CAST(right(quarter, 1) AS INTEGER) - 2, 1)
+                        + INTERVAL 3 MONTH - INTERVAL 1 DAY AS DATE) AS q_end
+            FROM {src.prefix}_quarters) q
+        WHERE NOT EXISTS (SELECT 1 FROM (SELECT CAST(unnest(generate_series(
+                              CAST(q.read_on AS TIMESTAMP), CAST(q.q_end AS TIMESTAMP), INTERVAL 1 DAY)) AS DATE) AS d)
+                          WHERE isodow(d) < 6 AND d NOT IN (SELECT day FROM edgar_holidays))""").fetchall()}
 
 
 def pending_filings(con: duckdb.DuckDBPyConnection, src: Source,

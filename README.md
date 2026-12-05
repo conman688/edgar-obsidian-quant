@@ -47,7 +47,8 @@ uv run python -m src.cli screen --as-of 2026-11-02            # default filters
 uv run python -m src.cli screen --min-drawdown 0.3 --max-ev-ebit 10 --trace
 ```
 
-Ranks priced, non-financial companies on four filters: trailing FCF > 0 (operating cash flow less
+Ranks priced, non-financial companies (an issuer with no SIC code that reports investment-company
+figures, such as a BDC's NAV per share, counts as financial) on four filters: trailing FCF > 0 (operating cash flow less
 capex and capitalized software), EV/EBIT < 6, net
 debt <= 25% of market cap, and a cluster buy by insiders known within 90 days. A drawdown rule
 (`--min-drawdown 0.5`: at least 50% below the 52-week high) is available but off by default;
@@ -55,6 +56,11 @@ the backtest found it worked only after 2020. Every input is point-in-time. Each
 
 - `shortlist`: passes every filter on clean data. Ranked by EV/EBIT, cheapest first.
 - `quarantine`: no filter fails, but an input is missing or suspect (`issues`). Never ranked.
+- The insider filter fails only when Form 4 is complete for its 90-day window (`form4_known`): every
+  quarter read after the dates it covers, through the day before the screen date, and no indexed
+  filing of a priced company left unloaded in the window. Otherwise it is unknown and the row is
+  quarantined with the issue `form4_unknown`; a cluster buy found still passes. A Form 4 skipped
+  for having no ownership XML was never read, so it does not count as proof of no buy.
 - `fail`: some filter fails on inputs with no issue (`failed_filters` says which). A filter that
   fails only on a suspect input of its own (a stale share count under the debt filter, a mixed
   capex bridge under FCF) is not a verified failure: it is listed in `suspect_failed_filters`, and
@@ -68,10 +74,12 @@ unknown, never priced from the older leg), `capex_scope_unclear` (`PaymentsToAcq
 reported in the last year, other than equal to the capex line for the same period: some filers tag software or acquisitions
 with it, so it is never capex, but the FCF scope is unknown), `mixed_ebit_tags` / `mixed_fcf_tags` (a TTM bridge mixing
 ladder tags), `debt_sources_disagree` (total and current + noncurrent differ by over 10%;
-the larger is used), `stale_debt` also when a debt line over 5% of debt, reported in the
+the larger is used), `debt_scope_unproved` (debt read through `DebtAndCapitalLeaseObligations`,
+`LongTermNotesPayable` or `NotesPayableCurrent`, whose scope a filer may not match: UPBD's is
+its facilities only; it blocks a pass, never a failure, since a partial read is a lower bound), `stale_debt` also when a debt line over 5% of debt, reported in the
 last 400 days, is missing from the newest balance sheet, `share_jump` (>40% share change in a
 year: missed split or M&A), `foreign_filer` (20-F/40-F: ADS price vs ordinary shares),
-`stale_price`, `ticker_change` (the last year's prices were priced under more than one ticker, which may be two securities; journal and backtest returns across a ticker change are unknown), `held_source_action` (a source dividend or split dated before a renamed symbol's first close, where history was already stored, is held in `price_actions_held` instead of being stored: it cannot be tied to either security; returns across it are unknown). Flags, shown but not blocking: `multi_class_risk` (no cover-page share
+`implausible_shares` (under 1,000 shares or a market cap under $1M: a typo or stub count), `one_class_shares` (market cap from a balance-sheet count, not the cover count: one class of a multi-class filer can price the company far too low), `multi_class_unverified` (M11 2b: the latest 10-K or 10-Q tags cover counts per share class, and neither proved case applies, so no market cap is computed; the counts are shown as `cover_classes` for manual review), `nonpositive_ev` (EV at or below zero, which would pass EV/EBIT trivially), `priced_security_not_common` (the priced symbol is preferred stock, notes or warrants on the company's own cover page: `ingest securities`, manual), `priced_security_conflict` (the cover lists the priced symbol as two kinds of security), `stale_price`, `price_feed_stale` (the newest close of any company is older than the expected session: the latest weekday on or before the screen date that is not an NYSE holiday, from `src/db/calendar.py`), `ticker_change` (the last year's prices were priced under more than one ticker, which may be two securities; journal and backtest returns across a ticker change are unknown), `held_source_action` (a source dividend or split dated before a renamed symbol's first close, where history was already stored, is held in `price_actions_held` instead of being stored: it cannot be tied to either security; returns across it are unknown). Flags, shown but not blocking: `multi_class_risk` (no cover-page share
 count, so a class count or nothing), `ebit_is_pretax` (pre-tax income stands in for EBIT).
 
 The terminal shows the shortlist and quarantine; `--trace` prints the tag, period and
@@ -116,7 +124,10 @@ Safeguards and limits:
   return across it is left out.
 - Survivorship: free prices exist only for companies listed today. On an average date 57% of
   active non-financial filers have no price (mostly later delisted), so results are an upper bound.
-- SIC codes (the financial exclusion) and tickers are today's, not as of each date.
+- Tickers are today's. SIC codes (the financial exclusion) are today's by default. `--sic as_of`
+  reads the FSN `sub` SIC known each month, dated by its zip's publication (none before
+  2020-12-22, SEC's oldest Last-Modified); `--sic as_filed` dates the same readings by their
+  filing. In both, a company with no reading yet is excluded and counted each month.
 
 ## Obsidian vault
 
@@ -183,6 +194,45 @@ acquisitions and impairments of the latest fiscal year, the debt maturity schedu
 `debt_wall` (due within 2 years above cash), `acquisitive` (10% of market cap),
 `impairment` (5% of market cap). Flags are for checking by hand; they do not change the screen.
 
+Company-specific capex (M11 Phase 2d): companyfacts carries no filer taxonomy, so a capex total a
+filer tags only with its own element is missing. `extension_facts` holds reviewed rows only
+(`EXTENSION_FACT_SEED` in `src/db/schema.py`, loaded on connect), and the capex concept reads them
+beside `xbrl_facts`, from each row's filing date. Today: LPG's
+`lpg:PaymentsForVesselsUnderConstruction` for the FY to 2026-03-31 and the YTDs to 2025-09-30 and
+2026-09-30, the four filing/period pairs whose cash-flow statements show it as the only capex
+outflow of a complete investing section (evidence in `tests/fixtures/m11/extension`). A later
+filing adds nothing until it is reviewed the same way.
+
+`fetch-text` also reads cover shares per class (M11 Phase 2b) for each quarantined name whose
+share issue has the Phase 1 reason `no_cover_count`: `index.json`, then the filing's one
+`*_htm.xml`, from the latest 10-K or 10-Q filed by the date (ledger `quarantine_checks`, family
+`m11_cover`; facts in `cover_shares`). Each `dei:EntityCommonStockSharesOutstanding` in a
+`StatementClassOfStockAxis` context is a class count. A class count that cannot be used (another
+dimension beside the class, no instant, a value that is not a count of zero or more) makes the read
+`invalid`: final, never read by the screen, so the name stays `missing_shares`. A read counts only for the latest 10-K or
+10-Q filed by the date, and only with counts dated by then and within a week of the filing. The
+screen computes a market cap from it only when one class is counted (a class with 0 shares adds
+nothing) and the filing tags one symbol, the priced ticker, in no class context or that class's
+own (a symbol in a class context keeps that class, whatever other dimensions it has). Pricing every class at its own close waits for secondary tickers. Otherwise the name gets
+`multi_class_unverified`. A resolution counts from the next screen (one week of lag in the weekly
+job). A document read once in a run is not fetched again by another reader in that run.
+
+`fetch-text` also tries to confirm debt is zero (M11 Phase 2c) for each quarantined name whose
+`missing_debt` or `stale_debt` has the Phase 1 reason `none_found` or `tag_candidates`. It reads the
+latest 10-K or 10-Q filed by the date: `index.json`, `FilingSummary.xml` (the one consolidated
+balance-sheet report), that R page and the instance. The ledger is `quarantine_checks`, family
+`m11_balance_sheet`; proofs go in `debt_zero`. Debt is 0 only when the page has a column dated the
+screen's `bs_date`. Every liability row of that column, from `Assets` to the `Liabilities` total,
+must be a us-gaap element on a fixed non-debt list (payables, accruals, compensation, taxes,
+deferred revenue, operating leases, dividends payable). The rows must reconcile to `Liabilities`,
+and each subtotal's rows to it, within 0.5 x 10^(-decimals) per fact. Any other row keeps the
+quarantine and is named in the ledger as a candidate: "other liabilities", "accrued and other" (by
+element, or by a label with "other" on a listed element), an extension element or a debt-like
+element. So does a row the page shows in that column with no fact there, and a fact not in the
+page's currency. So do a fact only in a dimensioned context and a fact
+with no `decimals`. The screen uses a proof only for that filing and column; a newer 10-K or 10-Q
+ends it. It never replaces debt reported at `bs_date`.
+
 `fetch-text` also reads each of those 10-Ks' related-party note
 (`us-gaap:RelatedPartyTransactionsDisclosureTextBlock`) from its XBRL instance: `index.json`
 to find the one `*_htm.xml`, then the instance (section `fn_related_party`, its own ledger). Only
@@ -227,7 +277,8 @@ Without the file, notes say the lists are not installed.
 
 ```bash
 uv run --env-file .env python -m src.cli run weekly    # backup, ingest all, screen, fetch-text, sync-vault
-uv run --env-file .env python -m src.cli run daily     # Form 4, prices (both strict), then sync-vault
+uv run --env-file .env python -m src.cli run daily     # Form 4, prices (both strict), facts-daily, then sync-vault
+uv run --env-file .env python -m src.cli run forward   # M13 step 6, only on a forward month-end
 uv run --env-file .env python -m src.cli backup        # the backup step alone
 uv run python -m src.cli schedule                      # launchd files in data/launchd (not installed)
 ```
@@ -266,9 +317,27 @@ any other file, and never creates the folder. If the folder is missing (drive un
 the database's own disk, or the disk has too little room, the backup is skipped and the health
 report says so. The rest of the run goes ahead.
 
-Scheduling: `schedule` writes two launchd agents: weekly on Saturday at 07:00, daily on weekdays
-at 21:00. Both run under `caffeinate`, and a run missed while the Mac sleeps starts when it
-wakes. Install them with the `launchctl bootstrap` commands that `schedule` prints. Logs go to
+Daily facts (M12 item 11, `ingest facts-daily`, a step of `run daily` before sync-vault): the EDGAR
+daily form index of each open business day lists the periodic filings (the loader's forms); each
+company with a filing not yet loaded gets one companyfacts API request, and only those accessions
+are loaded, never replacing one. A day stays open until read on a later run; what a 10-minute
+budget or 3 consecutive SEC refusals leave undone stays pending (`facts_pending`) and is a health
+warning, and the step never stops the publish. The weekly bulk still loads everything; it replaces
+a daily-loaded accession only when its Last-Modified is later than that accession's last trusted
+instant (`loaded_filings.ordered_at`), and a refused replacement is a warning (`facts_refused`).
+
+Scheduling: `schedule` writes three launchd agents: weekly on Saturday at 07:00, daily on weekdays
+at 21:00, forward every day at 22:30 (a month-end can fall on a weekend). All run under
+`caffeinate`, and a run missed while the Mac sleeps starts when it wakes. `run forward` does nothing
+except on a forward month-end (M13 step 6, from 2026-12-31). There it reads the month-end's market
+session: the latest weekday on or before it that is not an NYSE holiday (Friday for a Sunday
+month-end). It needs that session's daily run, the last since then, finished ok, and closes dated
+that session. Then it copies the live file under the run lock (refusing a file with a `.wal`) to a
+`.part` file, checks the copy, and renames it to `data/m13-forward/edgar-<date>.duckdb`, read-only.
+It records the month-end from the copy as `m13-forward` does, in `reports/forward/<date>.json`. A
+record that failed after the copy is finished from that copy by a second run the same day; an
+existing record is never replaced. A record is written only on its day, so a forward run that starts
+after midnight records nothing. Install them with the `launchctl bootstrap` commands that `schedule` prints. Logs go to
 `data/logs/`. The jobs run the code checked out in this folder: keep `main` checked out here and
 do branch work in a separate worktree. GitHub Actions runs the tests on every push (`.github/workflows/tests.yml`).
 
@@ -313,6 +382,8 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/obsidian/writer.py` | Atomic note writer, AUTO-block merge (comments kept), CIK-keyed person registry |
 | `src/ingestion/filing_text.py` | `fetch-text`: 10-K primary document to text, Item 1A cut, `filing_sections` ledger |
 | `src/ingestion/related_party.py` | `fetch-text` (M10): 10-K XBRL instance, current related-party block, `fn_related_party` rows |
+| `src/ingestion/debt_zero.py` | `fetch-text` (M11 2c): debt confirmed zero from the balance-sheet R page and instance, `m11_balance_sheet` ledger, `debt_zero` proofs |
+| `src/ingestion/cover_shares.py` | `fetch-text` (M11 2b): cover shares per class for quarantined `no_cover_count` names, `quarantine_checks` ledger, `cover_shares` rows |
 | `src/redline.py` | Risk Factors and related-party redline: sentences, number/date masking, new and removed sentences |
 | `src/tone.py` | Loughran-McDonald word lists (current words only) and word-share tone |
 | `src/forensics.py` | Buybacks, acquisitions, impairments, debt maturities of the latest fiscal year; flags |
@@ -328,8 +399,13 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `tests/test_m2_review.py` | Price refresh windows, corporate actions, failure status, filing replacement |
 | `tests/test_form4_sources.py` | Data set vs XML parity on a real filing, ledger, amendments, identical lots |
 | `tests/test_m4_screen.py` | Debt source by date, stale items, EBIT/capex ladders, typo dates, screen status and trace |
+| `tests/test_shortlist_coverage.py` | Form 4 coverage makes a no-buy insider failure verified or unknown; a stopped price feed is told apart from one quiet stock |
+| `tests/test_shortlist_security.py` | Cover-page security identity: title and symbol paired by context; preferred, notes or warrants priced as the company are an issue; unknown stays unknown |
+| `tests/test_shortlist_universe.py` | No-SIC investment companies (BDCs) leave the screen, point-in-time; a SIC code decides otherwise |
 | `tests/test_shortlist_gate_trust.py` | A failure resting on a suspect input quarantines; a verified failure stays a fail |
+| `tests/test_shortlist_debt.py` | Debt ladder tags (UPBD, SMID), no tag is missing not zero (CRMD), dropped lines stay stale (AN), no double count of paper (AR) |
 | `tests/test_shortlist_capex_fcf.py` | FCF deducts capitalized software; generic asset purchases and older capex legs are never used as current capex |
+| `tests/test_shortlist_share_ev.py` | Implausible share counts, one-class balance-sheet counts and EV at or below zero quarantine |
 | `tests/test_m6_vault.py` | Frontmatter comments survive, idempotent sync, hand edits, renamed notes, one note per insider, name order |
 | `tests/test_m7_text.py` | Self-diff and number-only checks, extraction, fetch ledger, PIT redline, forensics, note |
 | `tests/test_m9_ops.py` | Backup checks and retention, run log and health warnings, run lock, killed Form 4 fetch resumes, launchd files |
@@ -351,9 +427,15 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 - Insider sells (M12) = the same row rules with code `S`, disposed `D`; discretionary only when
   outside a 10b5-1 plan and not routine (same month in each of the 3 prior years). They and
   `signals` are informational: they never change a filter, status, rank or the shortlist.
+- Quarantine checks (M11 Phase 1): `issue_checks` gives each quarantined row one reason per issue
+  from stored facts only, joined after ranking, so it changes no filter, status, rank, issue list
+  or the shortlist. Form and filing date come from `xbrl_facts` by accession (`filed <= as_of`), never
+  from `loaded_filings`; a loaded filing with no usable facts makes filing-dependent answers `unknown`.
 - 8-K events (M12) are known from their SEC filing date (`filed <= as_of`), never the acceptance
   time. Items are SEC's raw string, matched as whole tokens; the legacy numbers used before
   2004-08-23 are not mapped to the current ones.
+- S-3 and 424B filings (M13 item 2) are known from their filing date. `shelf_activity` and
+  `prospectus_activity` are informational signals for one in the last 90 days, from the form only.
 - NT 10-K / NT 10-Q notices (M12) are known from their filing date. Their report date is SEC
   metadata that can name the wrong period, so it is stored but never read: the screen does not
   infer whether the late report came. Counts are NULL until a snapshot's notices are loaded, and

@@ -17,22 +17,34 @@ import duckdb
 Policy = Literal["as_first_reported", "as_last_known", "leaky_period_end"]
 
 
-def _resolve_sql(policy: Policy, concept_filter: str) -> str:
-    first = policy != "as_last_known"
-    order = "f.filed ASC" if first else "f.filed DESC"
-    known = "f.period_end <= $as_of" if policy == "leaky_period_end" else "f.filed <= $as_of"
-    return f"""
-    SELECT f.cik, f.period_start, f.period_end, f.period_days, f.period_kind, f.fy, f.fp,
-           f.value, f.taxonomy, f.tag, f.unit, f.accn, f.filed, m.priority, f.form, m.concept
-    FROM xbrl_facts f
-    JOIN concept_map m
-      ON {concept_filter} AND m.taxonomy = f.taxonomy AND m.tag = f.tag AND m.unit = f.unit
-    WHERE {known}
+def admissible_sql(policy: Policy, a: str = "f") -> str:
+    """The facts the resolver may read on $as_of under the policy (alias `a`). Binds $as_of. Ends in
+    a line comment: follow it with a newline."""
+    known = f"{a}.period_end <= $as_of" if policy == "leaky_period_end" else f"{a}.filed <= $as_of"
+    return f"""{known}
       -- No period ends after the filing that reports it. Typos (2034 cover dates) would
       -- otherwise win every "latest period" pick for years; a week covers cover pages
       -- dated a day or two after filing.
-      AND f.period_end <= f.filed + INTERVAL 7 DAY
-      AND f.period_end <= $as_of               -- nor after the screen date (negative ages)
+      AND {a}.period_end <= {a}.filed + INTERVAL 7 DAY
+      AND {a}.period_end <= $as_of               -- nor after the screen date (negative ages)"""
+
+
+# Every fact the resolver may read: companyfacts' xbrl_facts and the reviewed company-specific rows
+# of extension_facts (M11 2d), which only a concept_map row for their filer's taxonomy can select.
+# The one source for concept lookups, valuation and the issuer lineage view (Codex P2-3 C1, C2).
+FACTS = "(SELECT * FROM xbrl_facts UNION ALL BY NAME SELECT * EXCLUDE (namespace) FROM extension_facts)"
+
+
+def _resolve_sql(policy: Policy, concept_filter: str, facts: str = FACTS) -> str:
+    first = policy != "as_last_known"
+    order = "f.filed ASC" if first else "f.filed DESC"
+    return f"""
+    SELECT f.cik, f.period_start, f.period_end, f.period_days, f.period_kind, f.fy, f.fp,
+           f.value, f.taxonomy, f.tag, f.unit, f.accn, f.filed, m.priority, f.form, m.concept
+    FROM {facts} f
+    JOIN concept_map m
+      ON {concept_filter} AND m.taxonomy = f.taxonomy AND m.tag = f.tag AND m.unit = f.unit
+    WHERE {admissible_sql(policy)}
     QUALIFY row_number() OVER (
         PARTITION BY m.concept, f.cik, f.period_kind, f.period_start, f.period_end
         -- The policy picks the filing; the tag ladder only breaks ties within it. Priority
@@ -51,16 +63,17 @@ def concept_sql(policy: Policy) -> str:
     return _resolve_sql(policy, "m.concept = $concept")
 
 
-def concepts_sql(policy: Policy, concepts: tuple[str, ...]) -> str:
+def concepts_sql(policy: Policy, concepts: tuple[str, ...], facts: str = FACTS) -> str:
     """concept_sql for several concepts in one scan of xbrl_facts; binds only $as_of.
 
     Rows carry a `concept` column. Each pass over the 100M-row facts table costs seconds,
-    so callers that need many concepts resolve them all at once and filter after.
+    so callers that need many concepts resolve them all at once and filter after. `facts` is the
+    table or subquery read (the backtest's lineage view, M13 item 3); default FACTS.
     """
     for c in concepts:
         if not c.replace("_", "").isalnum():
             raise ValueError(c)
-    return _resolve_sql(policy, f"m.concept IN ({', '.join(repr(c) for c in concepts)})")
+    return _resolve_sql(policy, f"m.concept IN ({', '.join(repr(c) for c in concepts)})", facts)
 
 
 def concept(

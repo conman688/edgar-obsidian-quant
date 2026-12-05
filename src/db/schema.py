@@ -13,6 +13,7 @@ Invariants:
 """
 from __future__ import annotations
 
+from datetime import date
 from typing import Callable
 
 import duckdb
@@ -611,6 +612,256 @@ CREATE TABLE IF NOT EXISTS going_concern_readings (
 );
 CREATE INDEX IF NOT EXISTS going_concern_cik ON going_concern (cik, filed);
 """),
+    (18, """
+-- Shortlist fix 5: when each Form 4 quarter was read, so "no cluster buy" is a verified failure only
+-- when the window is covered (index_known_sql). A data set covers its whole quarter; an index read
+-- on a day lists the filings before it.
+CREATE TABLE IF NOT EXISTS form4_quarters (
+    quarter     VARCHAR   PRIMARY KEY,      -- '2026q3'
+    source      VARCHAR   NOT NULL,         -- 'dataset' | 'index'
+    indexed_at  TIMESTAMP NOT NULL          -- the index lists the filings before this day: the day
+                                            -- after its newest line (any form), not the fetch time
+);
+-- NYSE full-day holidays (src/db/calendar.py), synced at connect: the expected session for a date.
+CREATE TABLE IF NOT EXISTS market_holidays (day DATE PRIMARY KEY);
+-- Weekdays EDGAR is closed (federal holidays), synced at connect: an index need not list them.
+CREATE TABLE IF NOT EXISTS edgar_holidays (day DATE PRIMARY KEY);
+-- Backfill: data sets from the ledger (their load time); index quarters from their newest listed
+-- filing, plus a day: the index was read no earlier than that (conservative).
+INSERT OR IGNORE INTO form4_quarters
+SELECT split_part(split_part(accn, ':', 2), '@', 1), 'dataset', max(updated_at)
+FROM ledger WHERE stage = 'form4_dataset' AND status = 'done' GROUP BY 1;
+INSERT OR IGNORE INTO form4_quarters
+SELECT quarter, 'index', CAST(max(filed) + INTERVAL 1 DAY AS TIMESTAMP) FROM form4_index GROUP BY quarter;
+"""),
+    (19, """
+-- Shortlist fix 6b: each listed symbol's security, from the filing's own cover page
+-- (src/ingestion/securities.py). Known from the filing date.
+CREATE TABLE IF NOT EXISTS security_reads (
+    cik      INTEGER   NOT NULL,
+    accn     VARCHAR   NOT NULL,
+    filed    DATE      NOT NULL,
+    status   VARCHAR   NOT NULL,     -- 'ok' | 'incomplete' | 'not_found' | 'error'
+    error    VARCHAR,
+    read_at  TIMESTAMP NOT NULL,
+    parser   INTEGER   NOT NULL,     -- securities.PARSER: an older read is read again
+    PRIMARY KEY (cik, accn)
+);
+CREATE TABLE IF NOT EXISTS security_covers (
+    cik      INTEGER NOT NULL,
+    accn     VARCHAR NOT NULL,
+    symbol   VARCHAR NOT NULL,       -- dei:TradingSymbol as filed
+    title    VARCHAR NOT NULL,       -- dei:Security12bTitle in the same context
+    kind     VARCHAR NOT NULL,       -- 'common' | 'preferred' | 'other' | 'unknown' | 'conflict'
+    PRIMARY KEY (cik, accn, symbol)
+);
+"""),
+    (20, """
+-- 13D/G and Form 144 quarters indexed before the coverage fix carry the fetch time, which proves
+-- nothing about how far the bytes reached (Codex, #61 C1 follow-up). Lower each to a conservative
+-- bound from its own stored lines: the day after the newest, or the quarter's start when there is
+-- none, never later than the old stamp. Index rows and loaded filings are kept; the bounded ingest
+-- re-reads every quarter whose bound stops short of its end (form_index.indexed_quarters).
+UPDATE sched13_quarters q SET indexed_at = least(q.indexed_at, coalesce(
+    (SELECT CAST(max(i.filed) + INTERVAL 1 DAY AS TIMESTAMP) FROM sched13_index i WHERE i.quarter = q.quarter),
+    CAST(make_date(CAST(left(q.quarter, 4) AS INTEGER), 3 * CAST(right(q.quarter, 1) AS INTEGER) - 2, 1) AS TIMESTAMP)));
+UPDATE form144_quarters q SET indexed_at = least(q.indexed_at, coalesce(
+    (SELECT CAST(max(i.filed) + INTERVAL 1 DAY AS TIMESTAMP) FROM form144_index i WHERE i.quarter = q.quarter),
+    CAST(make_date(CAST(left(q.quarter, 4) AS INTEGER), 3 * CAST(right(q.quarter, 1) AS INTEGER) - 2, 1) AS TIMESTAMP)));
+"""),
+    (21, """
+-- M13 item 2: S-3 shelf registrations and Rule 424(b) prospectuses from submissions.zip, loaded
+-- beside the NT notices under a ledger stage of their own. Known at the filing date. The snapshot's
+-- date comes from filings_nt_snapshots (the same bytes), counted only where this stage loaded them.
+CREATE TABLE IF NOT EXISTS filings_offering (
+    accn         VARCHAR   NOT NULL,
+    cik          INTEGER   NOT NULL,
+    form         VARCHAR   NOT NULL,     -- 'S-3' | 'S-3/A' | 'S-3ASR' | '424B1' ... '424B8'
+    filed        DATE      NOT NULL,
+    accepted     TIMESTAMP,
+    report_date  DATE,
+    items        VARCHAR,                -- always NULL: the 8-K row layout, shared by the loader
+    primary_doc  VARCHAR,
+    PRIMARY KEY (accn, cik)
+);
+-- The issuers whose company file, with every page it declares, the offering stage read in each
+-- snapshot: only these have counts through that snapshot's date (review C1).
+CREATE TABLE IF NOT EXISTS filings_offering_read (
+    sha256  VARCHAR NOT NULL,
+    cik     INTEGER NOT NULL,
+    PRIMARY KEY (sha256, cik)
+);
+"""),
+    (22, """
+-- M13 item 3, part A: SIC as of the filing date, from the FSN `sub` table (SEC: the Commission's
+-- assignment as of the filing date). One reading per submission per publication of zip bytes, public
+-- from the later of the filing date and those bytes' Last-Modified (UTC date), as going-concern
+-- readings. The backtest reads, per company, its newest submission with a reading public by as_of.
+CREATE TABLE IF NOT EXISTS filing_sic (
+    adsh          VARCHAR   NOT NULL,
+    cik           INTEGER   NOT NULL,
+    sic           INTEGER   NOT NULL,       -- only 1-9999: a blank or 0000 reading is not stored
+    form          VARCHAR   NOT NULL,
+    filed         DATE      NOT NULL,
+    sha256        VARCHAR   NOT NULL,       -- the zip bytes read
+    published_at  TIMESTAMP NOT NULL,       -- SEC's Last-Modified for those bytes (UTC); load time if none
+    fsn_file      VARCHAR   NOT NULL,
+    known_at      DATE      NOT NULL,
+    PRIMARY KEY (adsh, sha256, published_at)
+);
+CREATE INDEX IF NOT EXISTS filing_sic_cik ON filing_sic (cik, filed);
+-- Which zip bytes have their SIC readings loaded, and by which version. Separate from fsn_files, so
+-- adding SIC never re-reads or re-dates going-concern readings.
+CREATE TABLE IF NOT EXISTS fsn_sic_files (
+    name          VARCHAR   NOT NULL,
+    sha256        VARCHAR   NOT NULL,
+    published_at  TIMESTAMP NOT NULL,       -- the publication of those bytes the readings carry
+    parser        INTEGER   NOT NULL,
+    rows          INTEGER   NOT NULL,       -- SIC readings in those bytes
+    loaded_at     TIMESTAMP NOT NULL,
+    PRIMARY KEY (name, sha256, published_at)
+);
+"""),
+    (23, """
+-- M13 item 3, part B: issuer lineage, synced from LINEAGE_SEED (src/db/lineage.py) on connect.
+-- One row per predecessor/successor pair, with the succession and cover evidence; one row per
+-- class pair with the successor's symbol. Applied by the backtest only, from active_from.
+CREATE TABLE IF NOT EXISTS issuer_lineage (
+    predecessor_cik     INTEGER NOT NULL,
+    successor_cik       INTEGER NOT NULL,
+    effective           DATE,
+    succession_accn     VARCHAR,           -- 8-K12B / 8-K12G3 under Rule 12g-3(a)
+    succession_form     VARCHAR,
+    succession_filed    DATE,
+    succession_locator  VARCHAR,
+    succession_quote    VARCHAR,
+    cover_accn          VARCHAR,           -- the successor's cover evidence for the priced class
+    cover_filed         DATE,
+    cover_locator       VARCHAR,
+    cover_quote         VARCHAR,
+    share_ratio         DOUBLE,
+    PRIMARY KEY (predecessor_cik, successor_cik)
+);
+CREATE TABLE IF NOT EXISTS issuer_lineage_classes (
+    predecessor_cik     INTEGER NOT NULL,
+    successor_cik       INTEGER NOT NULL,
+    predecessor_class   VARCHAR,
+    successor_class     VARCHAR,
+    symbol              VARCHAR NOT NULL,
+    PRIMARY KEY (predecessor_cik, successor_cik, symbol)
+);
+"""),
+    (24, """
+-- M11 Phase 2 (P2-1): the fetch ledger of the quarantine families, one row per filing and family
+-- (m11_cover now; m11_balance_sheet in P2-2), and 2b's cover facts per class. A filing is complete
+-- for a family when its row is ok or not_found at the family's current parser; error is retried.
+CREATE TABLE IF NOT EXISTS quarantine_checks (
+    cik         INTEGER NOT NULL,
+    accn        VARCHAR NOT NULL,
+    family      VARCHAR NOT NULL,
+    filed       DATE    NOT NULL,          -- the filing's date: a read is visible from it on
+    parser      INTEGER NOT NULL,
+    status      VARCHAR NOT NULL,          -- ok | not_found | error
+    error       VARCHAR,
+    checked_at  TIMESTAMP NOT NULL,
+    PRIMARY KEY (cik, accn, family)
+);
+-- One row per dei fact in a context of the filer: fact 'shares' (EntityCommonStockSharesOutstanding
+-- with a StatementClassOfStockAxis member, its only dimension) or 'symbol' (TradingSymbol; member
+-- NULL when its context has no class member). Duplicate contexts stay as rows, so a disagreement
+-- is visible to the screen.
+CREATE TABLE IF NOT EXISTS cover_shares (
+    cik         INTEGER NOT NULL,
+    accn        VARCHAR NOT NULL,
+    filed       DATE    NOT NULL,
+    fact        VARCHAR NOT NULL,
+    member      VARCHAR,
+    shares      DOUBLE,
+    symbol      VARCHAR,
+    dei_date    DATE,
+    decimals    VARCHAR
+);
+"""),
+    (25, """
+-- M11 Phase 2 (P2-2): 2c debt confirmed zero. One row per proved filing (quarantine_checks family
+-- m11_balance_sheet, status ok): the balance-sheet column it proves (bs_date), the method and the
+-- rows used, as JSON (element, value, decimals, role). The screen reads it only for the latest 10-K
+-- or 10-Q filed by as_of and its own bs_date (src/ingestion/debt_zero.py).
+CREATE TABLE IF NOT EXISTS debt_zero (
+    cik         INTEGER NOT NULL,
+    accn        VARCHAR NOT NULL,
+    filed       DATE    NOT NULL,
+    bs_date     DATE    NOT NULL,
+    method      VARCHAR NOT NULL,
+    rows_json   VARCHAR NOT NULL,
+    PRIMARY KEY (cik, accn)
+);
+"""),
+
+    (26, """
+-- M11 Phase 2d (P2-3): company-specific capex totals, one row per reviewed (issuer, accession,
+-- expanded name, period). The columns of xbrl_facts plus the element's namespace URI; rows come
+-- only from EXTENSION_FACT_SEED (sync_extension_facts). 25 is P2-2's debt_zero.
+CREATE TABLE IF NOT EXISTS extension_facts (
+    cik           INTEGER NOT NULL,
+    taxonomy      VARCHAR NOT NULL,          -- the filer's prefix, e.g. 'lpg'
+    namespace     VARCHAR NOT NULL,          -- the element's namespace URI in that filing
+    tag           VARCHAR NOT NULL,
+    unit          VARCHAR NOT NULL,
+    period_start  DATE    NOT NULL,
+    period_end    DATE    NOT NULL,
+    period_days   INTEGER NOT NULL,
+    period_kind   VARCHAR NOT NULL,
+    fy            INTEGER,
+    fp            VARCHAR,
+    form          VARCHAR NOT NULL,
+    accn          VARCHAR NOT NULL,
+    filed         DATE    NOT NULL,
+    frame         VARCHAR,
+    value         DOUBLE  NOT NULL
+);
+"""),
+
+    (27, """
+-- M12 item 11: the daily facts refresh (plan reports/m12-11-facts-refresh-plan-2026-12-03.md).
+-- loaded_filings: who loaded an accession and its ordering history. source 'api' (daily path) or
+-- 'bulk' (a trusted weekly bulk since); NULL for every row loaded before this and by undated
+-- bulks. ordered_at: the last trusted instant (UTC) of the accession's facts; NULL = no history.
+ALTER TABLE loaded_filings ADD COLUMN source VARCHAR;
+ALTER TABLE loaded_filings ADD COLUMN source_sha256 VARCHAR;
+ALTER TABLE loaded_filings ADD COLUMN ordered_at TIMESTAMP;
+-- One row per business day whose EDGAR daily form index was read: open (read on its own day),
+-- closed (read on a later run), error (missing or unreadable: read again), absent (no index after
+-- a week: a holiday or SEC gap; the weekly bulk covers it).
+CREATE TABLE IF NOT EXISTS facts_index_days (
+    day         DATE PRIMARY KEY,
+    status      VARCHAR   NOT NULL,
+    fetched_at  TIMESTAMP NOT NULL,
+    n_filings   INTEGER,
+    error       VARCHAR
+);
+-- Accessions found in a daily index and not yet loaded; removed once loaded (by either path).
+CREATE TABLE IF NOT EXISTS facts_pending (
+    cik            INTEGER NOT NULL,
+    accn           VARCHAR NOT NULL,
+    form           VARCHAR NOT NULL,
+    filed          DATE    NOT NULL,
+    discovered_on  DATE    NOT NULL,
+    attempts       INTEGER NOT NULL DEFAULT 0,
+    last_error     VARCHAR,
+    PRIMARY KEY (cik, accn)
+);
+-- A bulk that was not trusted for a row with ordering history and would have changed it.
+CREATE TABLE IF NOT EXISTS facts_refused (
+    cik           INTEGER   NOT NULL,
+    accn          VARCHAR   NOT NULL,
+    ordered_at    TIMESTAMP,
+    prior_sha256  VARCHAR,                    -- the accepted payload the refusal protected (Codex C7)
+    bulk_sha256   VARCHAR,
+    bulk_instant  TIMESTAMP,
+    seen_at       TIMESTAMP NOT NULL
+);
+"""),
 
 ]
 
@@ -667,13 +918,17 @@ CONCEPT_SEED: list[tuple[str, str, str, str, int]] = [
     ("st_investments", "us-gaap", "MarketableSecuritiesCurrent", "USD", 2),
     ("debt_total", "us-gaap", "DebtLongtermAndShorttermCombinedAmount", "USD", 1),
     ("debt_total", "us-gaap", "LongTermDebt", "USD", 2),
+    # A debt plus finance-lease total (UPBD); last, so a filer's own total tag wins (shortlist fix 4).
+    ("debt_total", "us-gaap", "DebtAndCapitalLeaseObligations", "USD", 3),
     # Balance-sheet debt lines. Many 10-Qs (KO, HD, PM, VZ) tag only the *AndCapitalLease*
     # pair; DebtCurrent already includes short-term borrowings, the others do not.
     ("debt_noncurrent", "us-gaap", "LongTermDebtNoncurrent", "USD", 1),
     ("debt_noncurrent", "us-gaap", "LongTermDebtAndCapitalLeaseObligations", "USD", 2),
+    ("debt_noncurrent", "us-gaap", "LongTermNotesPayable", "USD", 3),        # small filers (SMID)
     ("debt_current", "us-gaap", "LongTermDebtCurrent", "USD", 1),
     ("debt_current", "us-gaap", "LongTermDebtAndCapitalLeaseObligationsCurrent", "USD", 2),
     ("debt_current", "us-gaap", "DebtCurrent", "USD", 3),
+    ("debt_current", "us-gaap", "NotesPayableCurrent", "USD", 4),
     ("short_term_debt", "us-gaap", "ShortTermBorrowings", "USD", 1),
     ("short_term_debt", "us-gaap", "CommercialPaper", "USD", 2),
     ("cfo", "us-gaap", "NetCashProvidedByUsedInOperatingActivities", "USD", 1),
@@ -687,6 +942,9 @@ CONCEPT_SEED: list[tuple[str, str, str, str, int]] = [
     ("capex", "us-gaap", "PaymentsForCapitalImprovements", "USD", 5),
     ("capex", "us-gaap", "PaymentsToExploreAndDevelopOilAndGasProperties", "USD", 6),
     ("capex", "us-gaap", "PaymentsToAcquireOilAndGasPropertyAndEquipment", "USD", 7),
+    # M11 2d (P2-3): a company-specific capex total. Its facts are only the reviewed rows of
+    # EXTENSION_FACT_SEED; companyfacts never carries a filer's own taxonomy.
+    ("capex", "lpg", "PaymentsForVesselsUnderConstruction", "USD", 8),
     # Capitalized software: a cash-flow line disjoint from PP&E purchases, deducted from FCF
     # (shortlist review S1: NTWK). Never added to a PaymentsToAcquireProductiveAssets total.
     ("capsw", "us-gaap", "PaymentsToDevelopSoftware", "USD", 1),
@@ -743,6 +1001,45 @@ def migrate(con: duckdb.DuckDBPyConnection,
     return done
 
 
+# M11 2d (P2-3): each row a reviewed filing/period pair (LINE 2026-12-03; evidence in
+# tests/fixtures/m11/extension and tests/test_m11_extension_capex.py). In every one the filing's
+# consolidated cash-flow statement shows the line as the only capex outflow of a complete investing
+# section, and its calculation makes it a -1 child of the investing total. LPG's label: "Payments for
+# vessels under construction and other capital expenditures for vessels". The prior YTD is kept from
+# both filings, so each policy's pick has its value. A new filing is added only after the same review.
+# (cik, taxonomy, namespace, tag, unit, period_start, period_end, fy, fp, form, accn, filed, value)
+_D = date.fromisoformat
+EXTENSION_FACT_SEED: list[tuple] = [
+    (1596993, "lpg", "http://dorianlpg.com/20260331", "PaymentsForVesselsUnderConstruction", "USD",
+     _D("2025-04-01"), _D("2026-03-31"), 2026, "FY", "10-K", "0001596993-26-000025", _D("2026-05-27"), 93_843_962.0),
+    (1596993, "lpg", "http://dorianlpg.com/20250930", "PaymentsForVesselsUnderConstruction", "USD",
+     _D("2025-04-01"), _D("2025-09-30"), 2026, "Q2", "10-Q", "0001596993-25-000049", _D("2025-11-06"), 16_312_969.0),
+    (1596993, "lpg", "http://dorianlpg.com/20260930", "PaymentsForVesselsUnderConstruction", "USD",
+     _D("2025-04-01"), _D("2025-09-30"), 2027, "Q2", "10-Q", "0001596993-26-000052", _D("2026-11-05"), 16_312_969.0),
+    (1596993, "lpg", "http://dorianlpg.com/20260930", "PaymentsForVesselsUnderConstruction", "USD",
+     _D("2026-04-01"), _D("2026-09-30"), 2027, "Q2", "10-Q", "0001596993-26-000052", _D("2026-11-05"), 57_256_911.0),
+]
+
+
+def sync_extension_facts(con: duckdb.DuckDBPyConnection) -> None:
+    """Make extension_facts equal EXTENSION_FACT_SEED, with period_days and period_kind derived as
+    companyfacts derives them (inclusive durations)."""
+    from src.ingestion.companyfacts import period_kind
+    rows = [(cik, tax, ns, tag, unit, start, end, (end - start).days + 1, period_kind((end - start).days + 1),
+             fy, fp, form, accn, filed, None, value)
+            for cik, tax, ns, tag, unit, start, end, fy, fp, form, accn, filed, value in EXTENSION_FACT_SEED]
+    if {tuple(r) for r in con.execute("SELECT * FROM extension_facts").fetchall()} == set(rows):
+        return
+    con.begin()
+    try:
+        con.execute("DELETE FROM extension_facts")
+        con.executemany("INSERT INTO extension_facts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+
+
 def sync_concept_map(con: duckdb.DuckDBPyConnection) -> None:
     """Make concept_map equal CONCEPT_SEED. The seed in code is the source of truth,
     so changed priorities and removed tags reach existing databases too."""
@@ -759,6 +1056,28 @@ def sync_concept_map(con: duckdb.DuckDBPyConnection) -> None:
         raise
 
 
+def sync_market_holidays(con: duckdb.DuckDBPyConnection) -> None:
+    """Make market_holidays and edgar_holidays equal the rule-based calendars (src/db/calendar.py)."""
+    from src.db.calendar import edgar_closed, holidays
+    for table, days in (("market_holidays", holidays()), ("edgar_holidays", edgar_closed())):
+        _sync_days(con, table, set(days))
+
+
+def _sync_days(con: duckdb.DuckDBPyConnection, table: str, want: set) -> None:
+    if {r[0] for r in con.execute(f"SELECT day FROM {table}").fetchall()} == want:
+        return
+    con.begin()
+    try:
+        con.execute(f"DELETE FROM {table}")
+        # One set-based statement: a row-by-row executemany here cost ~0.08 s on every fresh
+        # connect, which the test suite does hundreds of times (Codex, #61 CI timing).
+        con.execute(f"INSERT INTO {table} SELECT unnest(?::DATE[])", [sorted(want)])
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+
+
 def connect(path: str = str(config.DB_PATH)) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(path, config={
         "memory_limit": config.DB_MEMORY_LIMIT,
@@ -768,4 +1087,8 @@ def connect(path: str = str(config.DB_PATH)) -> duckdb.DuckDBPyConnection:
     migrate(con)
     con.execute(MACROS)
     sync_concept_map(con)
+    sync_extension_facts(con)
+    sync_market_holidays(con)
+    from src.db.lineage import sync_lineage
+    sync_lineage(con)
     return con

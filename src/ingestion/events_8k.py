@@ -1,6 +1,8 @@
 """M12-A2: Forms 8-K and 8-K/A from submissions.zip, the snapshot `ingest companies` downloads.
 M12-B9: NT 10-K and NT 10-Q late-filing notices from the same snapshot, in `filings_nt`, under a
 ledger stage of their own (a snapshot whose 8-Ks are loaded still loads its notices).
+M13 item 2: S-3 and 424B filings from the same snapshot, in `filings_offering`, under a stage of
+their own as well.
 
 Each company file lists its newest filings under `filings.recent` and older ones in paged
 files (`filings.files`, CIK##########-submissions-001.json ...) inside the same zip; both are
@@ -29,6 +31,11 @@ STAGE = "filings_8k"
 FORMS = ("8-K", "8-K/A")
 NT_STAGE = "filings_nt"
 NT_FORMS = ("NT 10-K", "NT 10-K/A", "NT 10-Q", "NT 10-Q/A")
+# M13 item 2: shelf registrations and Rule 424(b) prospectuses (not 424A, S-1, S-8 or S-3D/S-3MEF).
+OFFERING_STAGE = "filings_offering"
+SHELF_FORMS = ("S-3", "S-3/A", "S-3ASR")
+PROSPECTUS_FORMS = tuple(f"424B{i}" for i in range(1, 9))
+OFFERING_FORMS = SHELF_FORMS + PROSPECTUS_FORMS
 # The archive's horizon: the newest day by which this many company files had filed (review C2).
 # One filer's stray date cannot move it; the live 2026-11-28 archive has 1,466 at its newest day.
 DATING_QUORUM = 20
@@ -133,6 +140,17 @@ def load_nt_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str,
     return _load_zip(con, path, sha256, NT_STAGE, "filings_nt", NT_FORMS, published)
 
 
+def load_offering_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str) -> int:
+    """Insert the snapshot's S-3 and 424B filings not stored yet (M13 item 2). The snapshot's
+    date comes from its NT stage (filings_nt_snapshots, same sha256). Each issuer read is recorded
+    (filings_offering_read): only those have counts through the snapshot's date (review C1)."""
+    return _load_zip(con, path, sha256, OFFERING_STAGE, "filings_offering", OFFERING_FORMS)
+
+
+def offering_is_loaded(con: duckdb.DuckDBPyConnection, sha256: str | None) -> bool:
+    return bool(sha256) and ledger.is_done(con, key(sha256), OFFERING_STAGE, SCHEMA_VERSION)
+
+
 def _filing_day(v) -> date | None:
     try:
         return date.fromisoformat(v[:10]) if isinstance(v, str) and v else None
@@ -152,7 +170,7 @@ def _horizon(newest_by_company: Counter) -> date | None:
 
 def _load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, stage: str, table: str,
               keep: tuple[str, ...], published: datetime | None = None) -> int:
-    assert table in ("filings_8k", "filings_nt"), table
+    assert table in ("filings_8k", "filings_nt", "filings_offering"), table
     date_only = False
     if ledger.is_done(con, key(sha256), stage, SCHEMA_VERSION):
         # Notices already stored. A snapshot first loaded without provenance is dated now if
@@ -162,6 +180,7 @@ def _load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, stage: st
         date_only = True
     inserted = 0
     newest = Counter()                  # NT only: each company file's newest filing day
+    read: list[int] = []                # offering only: issuers read in full (review C1)
     batch: list[tuple] = []
 
     def flush() -> None:
@@ -200,9 +219,12 @@ def _load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, stage: st
                     if f.get("name") not in names:
                         raise IncompleteSnapshot(f"{name} declares {f.get('name')}, which is not in {path.name}")
                     batch.extend(rows_from(cik, json.loads(z.read(f["name"])), keep))
+                read.append(cik)
                 if len(batch) >= BATCH:
                     flush()
         flush()
+        if table == "filings_offering" and read:
+            con.executemany("INSERT OR IGNORE INTO filings_offering_read VALUES (?, ?)", [(sha256, c) for c in read])
         horizon = _horizon(newest) if table == "filings_nt" else None
         if horizon and published:
             day = min(horizon, published.astimezone(EASTERN).date())

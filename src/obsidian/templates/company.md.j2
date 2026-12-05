@@ -4,7 +4,14 @@ Status on {{ c.as_of }}: **{{ c.status }}**{% if c.rank %}, rank {{ c.rank }}{% 
 {% if c.issues %}Issues (why it is not ranked): {{ c.issues | join(", ") }}.
 {% endif %}{% if c.flags %}Check by hand: {{ c.flags | join(", ") }}.
 {% endif %}{% if c.failed_filters %}Failed filters: {{ c.failed_filters | join(", ") }}.
-{% endif %}
+{% endif %}{% if c.issue_checks %}
+## Quarantine check
+
+From the stored facts on {{ c.as_of }} (informational: it changes no status).
+
+{% for k in c.issue_checks %}- {{ k.issue }}: **{{ k.reason }}**. {{ k.detail }}.
+{% for x in k.candidates or [] %}  - {{ x.kind }}: `{{ x.tag }}` {{ x.value | usd }}, {{ x.accn }}, {{ x.period_end }}
+{% endfor %}{% endfor %}{% endif %}
 
 | | |
 |---|---|
@@ -82,6 +89,8 @@ Red-flag items from Forms 8-K and 8-K/A filed by {{ c.as_of }}: 4.02, 4.01, 2.06
 {% if c.nt_count_2y is none %}The count of late-filing notices (NT 10-K, NT 10-Q) is unknown: no dated SEC list is loaded.{% if c.nt_last_filed %} The latest loaded, an {{ c.nt_last_form }}, was filed {{ c.nt_last_filed }}.{% endif %}
 {% elif c.nt_count_2y %}Late-filing notices (NT 10-K, NT 10-Q) filed in the 2 years to {{ c.nt_known_through }}: {{ c.nt_count_2y }}, the latest an {{ c.nt_last_form }} filed {{ c.nt_last_filed }}.{% if c.nt_known_through < c.as_of %} SEC's list is complete through {{ c.nt_known_through }}.{% endif %}
 {% else %}No late-filing notice (NT 10-K, NT 10-Q) in the 2 years to {{ c.nt_known_through }}{% if c.nt_last_filed %}; the latest, an {{ c.nt_last_form }}, was filed {{ c.nt_last_filed }}{% endif %}.{% if c.nt_known_through < c.as_of %} SEC's list is complete through {{ c.nt_known_through }}.{% endif %}
+{% endif %}{% if c.shelf_90d is none %}S-3 and 424B filings in the last 90 days: unknown, no dated SEC list of them is loaded.{% if c.offering_last_filed %} The latest loaded, a {{ c.offering_last_form }}, was filed {{ c.offering_last_filed }}.{% endif %}
+{% else %}S-3 filings in the 90 days to {{ c.offering_known_through }}: {{ c.shelf_90d }}; 424B prospectuses: {{ c.prospectus_90d }}{% if c.offering_last_filed %}; the latest, a {{ c.offering_last_form }}, was filed {{ c.offering_last_filed }}{% endif %}. Forms only: they do not say what is offered or who sells.
 {% endif %}
 
 {% if events_8k %}| Filed | Form | Items | Filing |
