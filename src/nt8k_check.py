@@ -55,12 +55,16 @@ def _quarter_checks(con: duckdb.DuckDBPyConnection, read: set[str]) -> dict:
     q_loaded = _QUARTER.format(d="l.filed")
     rows = con.execute(f"""
         WITH priced AS (SELECT DISTINCT cik, {q_price} AS quarter FROM prices),
-             idx AS (SELECT quarter, accn, cik, filed, {_SRC} AS src FROM nt8k_index),
+             -- n_dates: the pair's distinct listed dates over every quarter read. A pair listed
+             -- with two dates is a conflict everywhere, as in the pick label (Codex C1).
+             idx AS (SELECT *, count(DISTINCT filed) OVER (PARTITION BY accn, cik, src) AS n_dates
+                     FROM (SELECT quarter, accn, cik, filed, {_SRC} AS src FROM nt8k_index)),
              loaded AS ({_LOADED}),
              i AS (SELECT idx.* FROM idx JOIN priced USING (cik, quarter)),
              listed AS (SELECT i.quarter, i.src, count(*) AS listed,
-                               count(*) FILTER (WHERE l.filed = i.filed) AS matched,
-                               count(*) FILTER (WHERE l.filed <> i.filed) AS conflicts
+                               count(*) FILTER (WHERE l.filed = i.filed AND i.n_dates = 1) AS matched,
+                               count(*) FILTER (WHERE l.filed <> i.filed OR (l.filed = i.filed AND i.n_dates > 1))
+                                   AS conflicts
                         FROM i LEFT JOIN loaded l USING (accn, cik, src) GROUP BY 1, 2),
              unlisted AS (SELECT {q_loaded} AS quarter, l.src, count(*) AS unlisted
                           FROM loaded l JOIN priced p ON p.cik = l.cik AND p.quarter = {q_loaded}

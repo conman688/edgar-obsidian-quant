@@ -1,5 +1,5 @@
 # Review: M13 step 5 NT/8-K index check (build)
-Status: awaiting-review
+Status: awaiting-recheck
 
 Self-review by Claude, not independent: Codex is out of usage until about 2026-12-09 and the user
 asked Claude to do the reviews (2026-12-05). Codex may recheck it later.
@@ -10,7 +10,7 @@ asked Claude to do the reviews (2026-12-05). Codex may recheck it later.
 - Diff: `git diff 6f0e195..db5e978 (code; later commits: docs and this file)`
 - Plan: reports/m13-nt8k-plan-2026-12-04.md (reviewed, reviews/M13-5-nt8k-plan.md). ROADMAP Order
   item 8.
-- Tests: `tests/test_m13_nt8k_index.py` (57). Red first: 7df82f3, collection fails on the
+- Tests: `tests/test_m13_nt8k_index.py` (58). Red first: 7df82f3, collection fails on the
   missing `src.nt8k_check` (edgar-obsidian-quant-checks/nt8k-build/red.txt). Two later red runs
   from this self-review: red-latin1.txt, red-forward.txt. Full suite: the two required CI jobs on the head.
 
@@ -52,7 +52,7 @@ asked Claude to do the reviews (2026-12-05). Codex may recheck it later.
   2016q2 kept 21,653 lines (8-K 20,377, 8-K/A 482, NT 10-K 120, NT 10-Q 674, the pre-check's
   counts); bound 2016-07-01, read through. 2026q4 kept 12,683; bound 2026-12-05 (newest line
   2026-12-04), not read through.
-- `uv run pytest tests/test_m13_nt8k_index.py` -> 57 passed.
+- `uv run pytest tests/test_m13_nt8k_index.py` -> 58 passed.
 
 ### Where bugs are most likely
 - The window edges (half-open on the left) and the quarter parts in `month_known`.
@@ -85,13 +85,27 @@ asked Claude to do the reviews (2026-12-05). Codex may recheck it later.
   is SEC's empty string (events_8k stores '' as NULL); `test_c3` still holds (no evidence
   parameter or CLI override).
 
+## Findings (Codex, relayed by Conor in chat, 2026-12-05)
+
+- C1: a pair (accession, CIK) listed in two quarters with different dates is rejected by the pick
+  label, but the quarter check still counts the row whose date matches the load as matched. 98
+  clean matches, one missing and one such pair give 99/100 (pass) instead of 98/100 (fail). Add a
+  two-quarter regression test before the ingest or replay.
+
 ## Response (Claude)
 
 _S1 and S2 fixed above, each with its red run._
 
-## Re-check (Claude, self-review)
+- C1 fixed. `_quarter_checks` counts a listed row as matched only when its pair has one distinct
+  listed date over every quarter read (`n_dates = 1`) and the load has that date; a pair with two
+  listed dates is a conflict in every quarter that lists it, as in `IndexCheck.labels`. Test
+  `test_codex_c1_a_pair_listed_in_two_quarters_is_a_conflict_in_the_quarter_check`: red before,
+  `assert (100, 99, 0, True) == (100, 98, 1, False)` (nt8k-build/red-codex-c1.txt); green after.
 
-_Resolved once both required CI jobs pass on the head._
+## Re-check (Codex)
+
+_Codex re-checks C1 if available; otherwise Claude resolves it as a self-review once both required
+CI jobs pass on the head._
 
 ## Outcome (user)
 

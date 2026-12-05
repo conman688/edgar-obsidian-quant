@@ -495,3 +495,17 @@ def test_step_6_forward_never_reads_the_index(db, monkeypatch):
     monkeypatch.setattr(nt8k_check, "load", boom)
     rec = m13.forward(db, AS_OF, [], commit="c", db_sha256="s")
     assert rec["labels"][str(CIK)]["late_filing"] is None and rec["labels"][str(CIK)]["8k_red_flag"] is None
+
+
+def test_codex_c1_a_pair_listed_in_two_quarters_is_a_conflict_in_the_quarter_check(db):
+    """Codex C1 (2026-12-05): a pair listed in 2024q3 and again in 2024q4 with another date is a
+    conflict, as in the pick label, even in the quarter whose date matches the load. 98 matched,
+    1 missing, 1 such pair: 98 of 100, a fail (99 of 100 before the fix)."""
+    lines = priced_8ks(db, "2024q3", date(2024, 7, 1), 99, 98)        # 98 matched, 1 missing
+    twice = "0000320193-24-000999"
+    lines.append(idx_line("8-K", "OTHER CO", OTHER, date(2024, 9, 30), twice))
+    db.execute("INSERT INTO filings_8k VALUES (?, ?, '8-K', DATE '2024-09-30', NULL, NULL, '2.02', NULL)", [twice, OTHER])
+    read(db, "2024q3", lines)
+    read(db, "2024q4", [idx_line("8-K", "OTHER CO", OTHER, date(2024, 10, 1), twice)])
+    c = nt8k_check.load(db).checks[("8k_red_flag", "2024q3")]
+    assert (c["listed"], c["matched"], c["conflicts"], c["pass"]) == (100, 98, 1, False)
