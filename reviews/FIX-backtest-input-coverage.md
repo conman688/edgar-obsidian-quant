@@ -76,6 +76,17 @@ Round 1 re-check of `c16ad105c214ddda5c8a25bfd9b91e1b20bbcd2c`.
   above. `git diff --check` passed. Merge still needs current main integrated once after #89,
   the integration delta checked, and required GitHub CI green on the exact final head.
 
+### Integration re-check after #89
+
+The exact integration `a5f6af868c00bc297967be6bf816235f2e43823d` has parents
+`35ca0afbae517a134aecda839134fee636141c11` and current main
+`5d2e550e9cbe3f548cf9fc2ec432cd2c1bfb4d79`. Its tree matches an independently
+recreated clean merge. Only the roadmap and #89 review came from main. The fingerprint
+implementation, new tests and #90 review are byte-identical to the resolved branch.
+Four focused cache and coverage tests passed on the integration. The exact head
+remains resolved and contains main. Both required CI checks still must pass on the
+resulting head before merge.
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
