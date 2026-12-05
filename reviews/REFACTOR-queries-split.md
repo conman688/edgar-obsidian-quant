@@ -1,5 +1,5 @@
 # Review: split src/db/queries.py into modules, no change in behaviour
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -67,7 +67,16 @@ diffs share no paths. I used no live database or backup copy.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Round 1 re-check of `6d33be931ea0b3092f268a63d1dd61052f59ef71`.
+
+- C1 agree. The renamed module is byte-identical. I verified a normal dotted
+  `src.db.queries.fundamentals` import returns the module and the package's `valuation`
+  remains the identical callable it defines. Both new package tests passed. The generated
+  default screen SQL and all 18 metrics SQL modes still match d788b6e byte for byte.
+  `git diff --check` is clean. The saved red log records one failure on the original
+  split, and the focused green log records 211 passes. Merge still needs current main
+  integrated once after #90, the integration delta checked, and required CI green on
+  the exact final head.
 
 ## Outcome (user)
 
