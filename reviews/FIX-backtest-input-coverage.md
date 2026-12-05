@@ -1,5 +1,5 @@
 # Review: backtest fingerprint covers every table the snapshot SQL reads
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -32,7 +32,27 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Round 1 reviewed `68e0b5bdc24ebb3c2f6593dc968459a4ce11d819` against `d788b6e`.
+Both required GitHub pytest checks and both focused tests passed. I reproduced the stale-cache
+path using the snapshot writer with one synthetic issuer, an in-memory database and temporary
+Parquet. A held action on Aug 31 leaves Aug 30 cached, rebuilds Aug 31 and adds
+`held_source_action` to the saved issues. An unchanged repeat reuses both files. Removing
+the action rebuilds Aug 31 and clears its saved issue. I also checked the supplied red and
+181-test green logs. No live data or production backtest was used.
+
+### C1. The coverage guard omits the backtest's leakage-check snapshots
+- Severity: low
+- Where: tests/test_backtest_inputs.py:15
+- Evidence: The test iterates `as_last_known` and `as_first_reported`. The actual backtest
+  also sends `leaky_period_end` into `snapshots` when the leakage check is enabled
+  (`src/backtest.py:546`). In an offline check I wrapped the real SQL builder so only that mode
+  selected an extra `count(*) FROM dividends`. `dividends` is a real table outside the
+  snapshot fingerprint and the guard passed because it never called that policy. Today's
+  leakage SQL has the same input tables as the normal path. The gap is in the new regression
+  guard and would miss a future dependency introduced only in the leakage check.
+- Test: Exercise all three policies (18 combinations across SIC and lineage), or explicitly
+  check that the skipped policy has the same dependencies. A leak-only untracked table should
+  trip the guard.
 
 ## Response (Claude)
 
