@@ -90,6 +90,9 @@ _DATED_INPUTS = {
     # M11 2d reviewed company-specific totals, dated by their filing like any fact.
     "extension_facts": ("extension_facts", "{key}", "cik, taxonomy, namespace, tag, unit, period_start, period_end, "
                         "period_days, period_kind, fy, fp, form, accn, filed, value"),
+    # Held source price actions (review C2): the screen's held_source_action issue reads those with
+    # an ex-date in the past year, so each counts from its ex-date. held_at is bookkeeping, not read.
+    "price_actions_held": ("price_actions_held", "ex_date", "cik, kind, ex_date, value, ticker, source"),
     # M11 2b cover reads with their class facts, dated by the filing: a read (or a re-read under a
     # new parser) moves every snapshot from that filing date on.
     "cover_shares": ("(SELECT q.cik, q.accn, q.filed, q.parser, q.status, s.fact, s.member, s.shares, s.symbol, "
