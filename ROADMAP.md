@@ -1198,7 +1198,8 @@ Progress (2026-12-04):
 - Item 3 replay report (2026-12-05): `reports/m13-3-replay-2026-12-05.md`.
   - Point-in-time mode `sic_as_filed+lineage`: default E 15.5% (-1.2% to 42.6%), H 51.3%; `today`
     on the same copy: 16.3% (-0.3% to 43.3%), the M13 run exactly. The default picks are the same in every
-    month; the difference is the benchmark. No mode or variant excludes zero. Lineage changes nothing.
+    month; the difference is the benchmark. No E interval excludes zero; `loose` on the common window
+    has H wholly below 50% in every mode. Lineage changes nothing.
   - Finding: prices are fetched only for companies non-financial by today's SIC
     (`src/ingestion/prices.py:62`), so the dated SIC modes can remove picks but never add one
     (e.g. Porch, 6321 today, has no prices). Not fixed; not measured; the user's call.
