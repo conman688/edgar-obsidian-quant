@@ -1,5 +1,5 @@
 # Review: ROADMAP progress to 2026-12-04
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -20,7 +20,52 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Round 1 reviewed `53628a79a1408f76771e677d436d2d37e449fb40` against `d788b6e`.
+Both required GitHub pytest jobs passed on the reviewed head. The first-parent merge history
+confirms all cited PR numbers. I cross-checked the saved M11 measurements, the Dec 3 Dashboard,
+the facts API equivalence result, the factor manifest output, the refused replay log and the
+forward schedule handoff. `git diff --check` passed.
+
+### C1. M12 reports #66 as both deployed and undeployed
+- Severity: low
+- Where: ROADMAP.md:422,1280
+- Evidence: The M12 note says #66 is not deployed. The order list says the opposite. The scheduled
+  checkout and remote main both held d788b6e, which contains #66 merge 3945995. the Dec 2 deployment
+  deployment handoff and the subsequent Form 144 load establish that the fix was already deployed.
+- Check: `git merge-base --is-ancestor 3945995 d788b6e` succeeds. Use the same deployment status
+  in both roadmap sections.
+
+### C2. Form 144 status omits the completed live history load
+- Severity: low
+- Where: ROADMAP.md:421,1294
+- Evidence: Both references say ingest 144 has no yes yet. LINE's Dec 2 16:08 MST entry records a
+  completed initial Form 144 history load (101,732 filings, zero failures). The Dec 4 13:24 MST
+  approval only covers 13F and 13D/G, so a new Form 144 load is outside that approval.
+- Check: Record the completed load separately from the scope of the upcoming Saturday run.
+
+### C3. Two merge dates use a different day from the Mountain-time timeline
+- Severity: low
+- Where: ROADMAP.md:904,1298
+- Evidence: GitHub puts #71 at 2026-12-02 04:23:45 UTC (Dec 1 21:23 MST) and #83 at
+  2026-12-04 03:46:41 UTC (Dec 3 20:46 MST). LINE confirms both Mountain dates. If Dec 2 on
+  the Phase 1 line refers to deployment, label that event explicitly.
+- Check: Compare the two GitHub merged_at timestamps in America/Denver and use the same timeline
+  as the surrounding update.
+
+### C4. The order list treats the approved query split as awaiting a decision
+- Severity: low
+- Where: ROADMAP.md:1287
+- Evidence: The Dec 4 14:37 MST handoff records that Conor chose the query split. PR #91 is open
+  and in review. Grouping it with the two optional proposals leaves the current order stale.
+- Check: Mark the split as chosen and queued. Leave the two optional proposals deferred.
+
+### C5. The API equivalence statement omits the comparison boundary
+- Severity: low
+- Where: ROADMAP.md:851
+- Evidence: The #88 review and the equivalence script compare every stored column except `frame`.
+  The saved output confirms 13,617 rows on both paths and zero differences in that projection.
+  The roadmap says the paths loaded the same rows without the qualification.
+- Check: Retain the row count and qualify the comparison as excluding `frame`.
 
 ## Response (Claude)
 
