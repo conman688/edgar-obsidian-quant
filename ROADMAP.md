@@ -421,6 +421,17 @@ facts-daily`, a step of `run daily` before sync-vault (see item 11). Its first l
 2026-12-05 after the weekly run, with Conor's yes. `ingest 144`: the first history load finished
 2026-12-02 (101,732 filings, 0 failed); a catch-up run follows 13dg on Saturday (Conor's yes,
 2026-12-04 13:44 MST).
+
+Progress (2026-12-06): the weekend loads are done, all on live.
+- `ingest 13f` (2026-12-05 08:02-08:08, rc 0): 415 FTD files, 54 windows, 4,485,565 CUSIP-symbol
+  pairs.
+- `ingest 13dg` (2026-12-05, 43,603 s, rc 0): 75,476 filings loaded, 95 skipped, 320 failed, all on
+  SEC 502/504. After #99 (5xx retry, deployed 2026-12-06), two retries loaded 313 and then 6 more;
+  1 more skipped (no schedule document). sched13_filings: 75,795 done, 96 skipped, 0 failed. The
+  retries end rc 1 only because SEC serves 2012q2-q4 header only (see `## Order`, item 8).
+- `ingest 144` catch-up (2026-12-05, rc 0): 499 loaded, 1 failed on SEC 504; that one loaded on
+  2026-12-06. form144_filings: 102,232 done, 0 failed.
+- `ingest nt8k-index` (2026-12-05 20:38-20:42, rc 0): 64 quarters, 1,169,255 lines.
 - Follow-up to item 7 (13D/G) and item 8 (Form 144), #66 (merged 2026-12-01 as 3945995,
   deployed):
   - index coverage now comes from the bytes' newest line, not the fetch clock;
@@ -1289,7 +1300,7 @@ M13 after shortlist fixes 2-6
 
 M1 and M3 can run in parallel. M5 (backtest) should finish before trusting M4's defaults.
 
-Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-04):
+Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
 
 1. Done: #69, #70 and #66 merged; all are in the deployed checkout (d788b6e on 2026-12-04).
 2. Done: M11 Phase 1 (#71).
@@ -1302,7 +1313,9 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-04):
 8. Chosen 2026-12-04, after the replay report: the NT/8-K completeness check (M13 step 5 for
    `late_filing` and `8k_red_flag`). Built in #96; header-only index bodies refused in #97. Loaded
    on live 2026-12-05 (step 4). Step 5 (new copy and re-run, approved 2026-12-05) waits for SEC to
-   restore 2012q2-q4, then item 10's "before step 5" fixes.
+   restore 2012q2-q4, then item 10's "before step 5" fixes. SEC's 2012q2 form.gz was still 214 bytes
+   (header only) on 2026-12-06 08:03 MST. When restored: `ingest nt8k-index` and `ingest 13dg`,
+   check the quarter table, item 10 fixes 5 and 6, then step 5.
 9. Optional (user, 2026-12-05): a survivorship correction for the backtest. The user decides after
    reading the M13 item 3 replay report. Not built.
    - Why: the price layer lacks most delisted names (gap 57.2% in the M13 run). The picks and the
@@ -1329,19 +1342,27 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-04):
      exits at the last close), and the gap's denominator (`backtest.py:399-418`) counts OTC-only
      and never-listed filers: report it on float of $75M or more, per year.
 10. Review fixes (2026-12-05 Opus subagent review, assessed by Claude; review doc
-    https://claude.ai/artifact/1H7Juu8swVJnBHKZXJxcTj). Each is a test-first PR. Not built.
-    - Before 2026-12-31 (step 6's first forward record; a month-end missed is lost):
-      1. `run forward` fails at once when another run holds the lock (`ops.run_lock`, LOCK_NB, via
-         `cli._forward_copy`): a daily still running at 22:30, or jobs started together after a
-         sleep, lose the record. Wait on the lock, bounded (about 60 minutes).
-      2. `SecClient._send` (`sec.py:62`) retries only 403, 429 and 503. The 320 13dg failures of
+    https://claude.ai/artifact/1H7Juu8swVJnBHKZXJxcTj). Each is a test-first PR. Fixes 1-4 are done;
+    the rest are not built.
+    - Before 2026-12-31 (step 6's first forward record; a month-end missed is lost). Done: #99,
+      self-reviewed (reviews/M13-7-before-month-end.md; Codex re-check when back), merged and
+      deployed 2026-12-06 as c66d0c3. The 13dg and 144 retries after it are in M12's 2026-12-06
+      progress.
+      1. Done (#99: `run_lock` waits up to `FORWARD_LOCK_WAIT`, 60 min). `run forward` failed at
+         once when another run held the lock (`ops.run_lock`, LOCK_NB, via `cli._forward_copy`): a
+         daily still running at 22:30, or jobs started together after a sleep, lose the record. Wait
+         on the lock, bounded (about 60 minutes).
+      2. Done (#99: 500, 502, 504 retried; a last-attempt 5xx is an HTTPError, not `Throttled`).
+         `SecClient._send` (`sec.py:62`) retried only 403, 429 and 503. The 320 13dg failures of
          2026-12-05 were 502 (143) and 504 (177). Retry 500, 502 and 504; then `ingest 13dg` again.
          The same error in the daily's Form 4 step fails a strict daily, and so a month-end record.
-      3. `form4_sources.parse_form_index` uses `str.splitlines()`: a `\x85` byte in a name splits a
-         line and raises, failing the daily. Use `form_index.index_lines` (as #96 did for 13dg/144).
-      4. A Form 4 body without ownership XML is a permanent skip (`form4_sources.py:255-259`), so an
+      3. Done (#99). `form4_sources.parse_form_index` used `str.splitlines()`: a `\x85` byte in a
+         name splits a line and raises, failing the daily. Use `form_index.index_lines` (as #96 did
+         for 13dg/144).
+      4. Done (#99: `form_index.is_submission`; live xml rows were 18,028 done, 0 skipped). A Form 4
+         body without ownership XML was a permanent skip (`form4_sources.py:255-259`), so an
          HTML error page served with 200 is never retried. Check the body is the submission (as `form_index._is_submission` does) and mark
-         anything else failed. `tests/test_form4_sources.py:90-91` asserts the current behaviour.
+         anything else failed. `tests/test_form4_sources.py:90-91` asserted the old behaviour.
     - Before the step 5 re-run:
       5. NT/8-K gate: a quarter with 0 listed pairs passes the 99% check however many loaded pairs
          are unlisted (`nt8k_check._quarter_checks`; 2012q2-q4 had 13,390 unlisted 8-Ks). Also
@@ -1383,9 +1404,8 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-04):
 
 Each needs the user's yes separately, at any point in the order:
 - deploying merged work (standing yes since 2026-12-03 for reviewed merges);
-- live data loads: `fetch-factors` done 2026-12-04; `ingest 13f` history and `ingest 13dg` approved
-  2026-12-04, set for Saturday 2026-12-05 after the weekly; `ingest 144` history loaded 2026-12-02,
-  catch-up approved 2026-12-04 for the same Saturday window, after 13dg;
+- live data loads: `fetch-factors` done 2026-12-04; `ingest 13f`, `ingest 13dg`, the `ingest 144`
+  catch-up and `ingest nt8k-index` done 2026-12-05, with the 5xx retries on 2026-12-06;
 - a monthly schedule for M13's forward record: done (#85, installed 2026-12-04);
 - whether the screen stays a 2-3 name watchlist or the "about 20 names" outcome is revisited.
 
