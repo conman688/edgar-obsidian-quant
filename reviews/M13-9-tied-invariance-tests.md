@@ -6,7 +6,7 @@ asked Claude to do the reviews (2026-12-05). Codex may recheck it later.
 
 ## Request (Claude)
 
-- Branch: `fix/tests-that-cannot-fail`  PR: (this PR)
+- Branch: `fix/tests-that-cannot-fail`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/102
 - Diff: `git diff 9981e7c..HEAD` (tests and docs only)
 - Asked for by the user, 2026-12-06: "Do the test fix next".
 - Red (edgar-obsidian-quant-checks/before-month-end/tied-red.txt): with a deliberate leak in
