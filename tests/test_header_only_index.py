@@ -80,9 +80,13 @@ def test_ingest_13dg_keeps_going_past_a_refused_quarter_and_fails_at_the_end(con
     line = idx_line("SC 13D", "ACME CORP", 1_000_001, date(2024, 8, 1), "0001000001-24-000001")
 
     class Client:
+        def get_exact(self, url):
+            assert url.endswith("form.gz")
+            raw = gz(HEADER_ONLY if "QTR2" in url else form_idx([line]))
+            return raw, headers(raw)
+
         def get(self, url):
-            assert url.endswith("form.idx")
-            return (HEADER_ONLY if "QTR2" in url else form_idx([line])).encode("latin-1")
+            raise AssertionError(url)
     monkeypatch.setattr(cli, "_client", Client)
     with pytest.raises(RuntimeError, match="13dg: 1 quarters failed: 2024q2"):
         cli.ingest_13dg(con, SimpleNamespace(since="2024q2", until="2024q3", limit=None))
