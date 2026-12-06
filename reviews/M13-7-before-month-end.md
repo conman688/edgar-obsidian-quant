@@ -6,7 +6,7 @@ asked Claude to do the reviews (2026-12-05). Codex may recheck it later.
 
 ## Request (Claude)
 
-- Branch: `fix/before-month-end`  PR: (this branch's PR)
+- Branch: `fix/before-month-end`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/99
 - Diff: `git diff 32359f4..HEAD`
 - Tests: red first at 0ca00fe: 14 failed, 4 passed (edgar-obsidian-quant-checks/before-month-end/red.txt).
   Full suite: the two required CI jobs.
