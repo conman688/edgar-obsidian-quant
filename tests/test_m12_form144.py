@@ -21,7 +21,8 @@ from src.ingestion import form144 as f144
 from src.obsidian.sync import sync_vault
 from src.obsidian.writer import split_note
 from tests.test_failure_modes import CIK
-from tests.test_m4_screen import AS_OF, add_buy, add_company, cheap_company, screen_rows
+from tests.test_m4_screen import (AS_OF, add_buy, add_company, cheap_company, screen_rows, add_tied,
+                                  assert_screen_unchanged, screen_list)
 from src.ingestion import sched13
 from tests.test_m12_13dg import FakeGet, form_idx, idx_line, quarter_end, quarter_of
 from tests.test_m12_insider_sells import add_txn
@@ -286,12 +287,12 @@ def test_form144_data_never_changes_status_rank_or_shortlist():
         c = connect(":memory:")
         add_company(c, CIK, "ACME", cheap_company())
         add_buy(c, CIK, "b1")
+        add_tied(c)
         if with_144:
             load(c, dict([notice(N1, date(2024, 8, 30), "120000")]))
-        return {t: (r["status"], r["rank"], r["failed_filters"], r["issues"], r["flags"],
-                    [x for x in r["signals"] if x != "form144_pending"])
-                for t, r in screen_rows(c).items()}
-    assert build(True) == build(False)
+        return screen_list(c, lambda r: (r["status"], r["failed_filters"], r["issues"], r["flags"],
+                    [x for x in r["signals"] if x != "form144_pending"]))
+    assert_screen_unchanged(build)
 
 
 # --- vault and CLI ----------------------------------------------------------------------

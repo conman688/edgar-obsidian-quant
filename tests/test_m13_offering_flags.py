@@ -18,7 +18,8 @@ from src.ingestion import reference
 from src.ingestion.events_8k import load_nt_zip, load_offering_zip
 from src.screen import Filters, metrics_sql, rank_sql
 from tests.test_failure_modes import CIK
-from tests.test_m4_screen import AS_OF, add_buy, add_company, cheap_company, screen_rows
+from tests.test_m4_screen import (AS_OF, TIED_RANKS, add_buy, add_company, add_tied, cheap_company, screen_list,
+                                  screen_rows)
 from tests.test_m12_8k_events import SHA, make_zip
 from tests.test_m12_nt import dating, published_on
 
@@ -126,14 +127,17 @@ def test_an_old_snapshot_counts_only_through_its_own_date(con, tmp_path):
 
 def test_offering_data_never_changes_status_rank_or_shortlist(con, tmp_path):
     add_buy(con, CIK, "f4-acme")
+    add_tied(con)
     add_company(con, 2000, "OTHER", cheap_company(debt=False))
     add_buy(con, 2000, "f4-other")
-    keys = ("ticker", "status", "rank", "issues", "failed_filters", "flags")
+    keys = ("cik", "ticker", "status", "rank", "issues", "failed_filters", "flags")
     ranked = con.sql(rank_sql(Filters(), f"({metrics_sql()})"), params={"as_of": AS_OF})
     before = [tuple(d[k] for k in keys) for d in (dict(zip(ranked.columns, t)) for t in ranked.fetchall())]
     load(con, tmp_path, recent=[f("s1", "S-3", "2024-08-01"), f("p5", "424B5", "2024-08-20")])
-    after = [tuple(r[k] for k in keys) for r in screen_rows(con).values()]
-    assert after == before and screen_rows(con)["ACME"]["status"] == "shortlist"
+    after = screen_list(con, lambda r: tuple(r[k] for k in keys))
+    assert [row[2:] for row in after] == before and screen_rows(con)["ACME"]["status"] == "shortlist"
+    tied = [row[3] for row in before if row[0] in {cik for cik, _ in TIED_RANKS}]
+    assert tied == list(range(tied[0], tied[0] + 3))                 # ACME between its two ties
 
 
 # --- where it appears -----------------------------------------------------------------

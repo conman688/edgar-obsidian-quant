@@ -25,7 +25,8 @@ from src.ingestion import sched13 as s13
 from src.obsidian.sync import sync_vault
 from src.obsidian.writer import split_note
 from tests.test_failure_modes import CIK
-from tests.test_m4_screen import AS_OF, add_buy, add_company, cheap_company, screen_rows
+from tests.test_m4_screen import (AS_OF, add_buy, add_company, cheap_company, screen_rows, add_tied,
+                                  assert_screen_unchanged, screen_list)
 
 FILER, FILER2 = 1649553, 315066
 
@@ -408,12 +409,12 @@ def test_13dg_data_never_changes_status_rank_or_shortlist():
         c = connect(":memory:")
         add_company(c, CIK, "ACME", cheap_company())
         add_buy(c, CIK, "b1")
+        add_tied(c)
         if with_13dg:
             load(c, stakes_docs())
-        return {t: (r["status"], r["rank"], r["failed_filters"], r["issues"], r["flags"],
-                    [x for x in r["signals"] if x != "new_13d"])
-                for t, r in screen_rows(c).items()}
-    assert build(True) == build(False)
+        return screen_list(c, lambda r: (r["status"], r["failed_filters"], r["issues"], r["flags"],
+                    [x for x in r["signals"] if x != "new_13d"]))
+    assert_screen_unchanged(build)
 
 
 # --- vault and CLI ----------------------------------------------------------------------

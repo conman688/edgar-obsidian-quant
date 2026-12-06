@@ -1396,7 +1396,10 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
           13F CUSIP mapping reads sightings after as_of (`holders.py:56`); missing impairment or
           acquisitions read as 0 in forensics (`forensics.py:84-85`, vault only); the live screen
           reads a cluster completed on as_of as a verified fail (`screen.py:101`, one-day delay).
-    - Tests that cannot fail: the nine "never changes status, rank or shortlist" tests use one
+    - Tests that cannot fail. Done (#102; `SecClient._send`'s status tests came with #99): the nine
+      tests, and M10's, add two companies tied with ACME (`add_tied`) and compare the ordered
+      (cik, rank) list; `screen_rows` fails on a duplicated ticker; the prices fixture's
+      unpriced company is listed. Before: the nine "never changes status, rank or shortlist" tests use one
       company (rank is always 1); use two or more tied companies and assert the ordered
       (cik, rank) list. `screen_rows` keys by ticker, hiding duplicated rows. The prices fixture
       puts a delisted company in `tickers`, which SEC's list never holds. `SecClient._send`'s

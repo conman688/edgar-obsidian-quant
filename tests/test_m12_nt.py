@@ -18,7 +18,8 @@ from src.ingestion.events_8k import load_8k_zip, load_nt_zip, load_offering_zip
 from src.obsidian.sync import sync_vault
 from src.obsidian.writer import split_note
 from tests.test_failure_modes import CIK
-from tests.test_m4_screen import AS_OF, add_buy, add_company, cheap_company, screen_rows
+from tests.test_m4_screen import (AS_OF, add_buy, add_company, cheap_company, screen_rows, add_tied,
+                                  assert_screen_unchanged, screen_list)
 from tests.test_m12_8k_events import SHA, ev, make_zip
 
 
@@ -156,12 +157,12 @@ def test_nt_data_never_changes_status_rank_or_shortlist(tmp_path):
         c = connect(":memory:")
         add_company(c, CIK, "ACME", cheap_company())
         add_buy(c, CIK, "b1")
+        add_tied(c)
         if with_nt:
             load(c, tmp_path, [nt("n1", "2024-08-15")])
-        return {t: (r["status"], r["rank"], r["failed_filters"], r["issues"], r["flags"],
-                    [x for x in r["signals"] if x != "late_filing"])
-                for t, r in screen_rows(c).items()}
-    assert build(True) == build(False)
+        return screen_list(c, lambda r: (r["status"], r["failed_filters"], r["issues"], r["flags"],
+                    [x for x in r["signals"] if x != "late_filing"]))
+    assert_screen_unchanged(build)
 
 
 # --- vault --------------------------------------------------------------------------
