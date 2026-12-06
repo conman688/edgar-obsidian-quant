@@ -22,7 +22,8 @@ from src.ingestion import form13f as f13
 from src.obsidian.sync import sync_vault
 from src.obsidian.writer import split_note
 from tests.test_failure_modes import CIK
-from tests.test_m4_screen import AS_OF, add_buy, add_company, cheap_company, screen_rows
+from tests.test_m4_screen import (AS_OF, add_buy, add_company, cheap_company, screen_rows, add_tied,
+                                  assert_screen_unchanged, screen_list)
 
 SUB_HEAD = "ACCESSION_NUMBER\tFILING_DATE\tSUBMISSIONTYPE\tCIK\tPERIODOFREPORT"
 COVER_HEAD = ("ACCESSION_NUMBER\tREPORTCALENDARORQUARTER\tISAMENDMENT\tAMENDMENTNO\tAMENDMENTTYPE\tCONFDENIEDEXPIRED\t"
@@ -619,11 +620,11 @@ def test_13f_data_never_changes_status_rank_or_shortlist(tmp_path):
         c = connect(":memory:")
         add_company(c, CIK, "ACME", cheap_company())
         add_buy(c, CIK, "b1")
+        add_tied(c)
         if with_13f:
             load(c, d)
-        return {t: (r["status"], r["rank"], r["failed_filters"], r["issues"], r["flags"], r["signals"])
-                for t, r in screen_rows(c).items()}
-    assert build(True, tmp_path / "a") == build(False, tmp_path / "b")
+        return screen_list(c, lambda r: (r["status"], r["failed_filters"], r["issues"], r["flags"], r["signals"]))
+    assert_screen_unchanged(lambda w: build(w, tmp_path / ("a" if w else "b")))
 
 
 # --- vault and CLI --------------------------------------------------------------------
