@@ -27,7 +27,6 @@ from src.ingestion.form4_insider import COLUMNS, parse_form4
 
 SCHEMA_VERSION = 1
 DATASETS_PAGE = "https://www.sec.gov/data-research/sec-markets-data/insider-transactions-data-sets"
-INDEX_URL = "https://www.sec.gov/Archives/edgar/full-index/{year}/QTR{n}/form.idx"
 FILING_URL = "https://www.sec.gov/Archives/{path}"
 DATASET_FILES = ("SUBMISSION.tsv", "REPORTINGOWNER.tsv", "NONDERIV_TRANS.tsv", "NONDERIV_HOLDING.tsv",
                  "FOOTNOTES.tsv")

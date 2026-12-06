@@ -16,6 +16,7 @@ Live facts (SEC, 2026-11-27, project User-Agent; ROADMAP item 7):
 """
 from datetime import date, datetime, timedelta
 
+import gzip
 import pytest
 
 from src.db import queries
@@ -442,7 +443,12 @@ def test_ingest_13dg_is_a_manual_job_outside_the_schedule(con, monkeypatch, caps
 
     class Client:
         def get(self, url):
-            return idx.encode("latin-1") if url.endswith("form.idx") else FakeGet(docs)(url)
+            return FakeGet(docs)(url)
+
+        def get_exact(self, url):
+            assert url.endswith("/2024/QTR3/form.gz"), url
+            raw = gzip.compress(idx.encode("latin-1"))
+            return raw, {"Content-Length": str(len(raw))}
     monkeypatch.setattr(cli, "_client", Client)
     cli.ingest_13dg(con, SimpleNamespace(since="2024q3", until="2024q3", limit=None))
     out = capsys.readouterr().out

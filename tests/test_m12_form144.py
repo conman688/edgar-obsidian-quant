@@ -334,21 +334,26 @@ def test_an_indexed_window_without_notices_says_none(con, tmp_path):
 def test_ingest_144_is_a_manual_job_from_2023q2(con, monkeypatch, capsys):
     from types import SimpleNamespace
     from src import cli
-    accn, (form, filed, raw, seller) = notice(N1, date(2024, 8, 20))
-    idx = form_idx([idx_line("144", "ACME Corp", CIK, filed, accn)])
+    from tests.test_m13_nt8k_index import gz, headers
+    accn, (form, filed, raw, seller) = notice(N1, date(2023, 8, 20))
+    idx = {"QTR2": form_idx([idx_line("4", "OTHER Corp", 1, date(2023, 5, 1), "0000000001-23-000001")]),
+           "QTR3": form_idx([idx_line("144", "ACME Corp", CIK, filed, accn)])}
     urls = []
 
     class Client:
         def get(self, url):
+            return FakeGet({accn: raw})(url)
+
+        def get_exact(self, url):
             urls.append(url)
-            return idx.encode("latin-1") if url.endswith("form.idx") else FakeGet({accn: raw})(url)
+            body = gz(idx[url.split("/")[-2]])
+            return body, headers(body)
     monkeypatch.setattr(cli, "_client", Client)
     cli.ingest_144(con, SimpleNamespace(since=None, until="2023q3", limit=None))
-    assert [u for u in urls if u.endswith("form.idx")] == [
-        "https://www.sec.gov/Archives/edgar/full-index/2023/QTR2/form.idx",
-        "https://www.sec.gov/Archives/edgar/full-index/2023/QTR3/form.idx"]
+    assert urls == ["https://www.sec.gov/Archives/edgar/full-index/2023/QTR2/form.gz",
+                    "https://www.sec.gov/Archives/edgar/full-index/2023/QTR3/form.gz"]
     out = capsys.readouterr().out
-    assert "144 2023q2: index, 1 lines" in out and "144: 1 filings loaded, 0 skipped, 0 failed" in out
+    assert "144 2023q3: index, 1 lines" in out and "144: 1 filings loaded, 0 skipped, 0 failed" in out
     assert cli.INGEST_JOBS["144"] == [cli.ingest_144]
     assert cli.ingest_144 not in cli.INGEST_JOBS["all"]
     assert all("144" not in step for steps in cli.RUN_STEPS.values() for step in steps)
