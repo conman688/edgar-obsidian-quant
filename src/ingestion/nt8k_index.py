@@ -22,13 +22,14 @@ import gzip
 import hashlib
 import re
 import zlib
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 
 import duckdb
 
 from src.db.queries.events import NT_NOTICE_FORMS
 from src.ingestion import form_index
+from src.ingestion.form_index import quarter_bounds
 
 FIRST_QUARTER = "2011q1"
 GZ_URL = "https://www.sec.gov/Archives/edgar/full-index/{year}/QTR{n}/form.gz"
@@ -41,12 +42,6 @@ _PATH = re.compile(r"edgar/data/\d+/[0-9-]+\.txt")
 
 class BadIndex(ValueError):
     """A body not proved to be the quarter's whole form.idx: nothing is written."""
-
-
-def quarter_bounds(quarter: str) -> tuple[date, date]:
-    start = date(int(quarter[:4]), 3 * int(quarter[-1]) - 2, 1)
-    after = date(start.year + 1, 1, 1) if start.month == 10 else date(start.year, start.month + 3, 1)
-    return start, after - timedelta(days=1)
 
 
 def verified_text(quarter: str, raw: bytes, headers: dict) -> str:
@@ -93,8 +88,13 @@ def load_quarter(con: duckdb.DuckDBPyConnection, quarter: str, raw: bytes, heade
                  fetched_at: datetime) -> int:
     """Replace one quarter's evidence with a whole body, in one transaction; the lines kept.
     indexed_at is the coverage bound (plan part 1, Codex C5): the day after the newest line of
-    any form, never later than the fetch."""
+    any form, never later than the fetch. A header-only body for a quarter that has ended raises
+    BadIndex (form_index.check_lists_filings)."""
     text = verified_text(quarter, raw, headers)
+    try:
+        form_index.check_lists_filings(quarter, text, fetched_at)
+    except ValueError as e:
+        raise BadIndex(str(e)) from e
     rows = [(quarter, accn, cik, form, filed) for accn, cik, form, filed, _ in
             form_index.parse_form_index(text, frozenset(SOURCE_OF))]
     bound = min(form_index.covered_until(quarter, text), fetched_at)

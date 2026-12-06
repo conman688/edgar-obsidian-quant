@@ -265,23 +265,33 @@ def ingest_13f(con, args) -> None:
 
 def _ingest_indexed(con, args, mod, label: str, first: str) -> None:
     """Index each quarter from --since (default `first`) not read yet, plus the recent ones (they
-    still grow), then fetch every listed filing naming a priced company (form_index)."""
+    still grow), then fetch every listed filing naming a priced company (form_index). A quarter
+    whose body is refused keeps its earlier lines; the others and the fetch go on, and the run
+    fails at the end (SEC served 2012q2-q4 header only on 2026-12-05)."""
     today = date.today()
     current = form4_sources.quarter_of(today)
     recent = set(form4_sources.quarters(form4_sources.quarter_of(today - timedelta(days=95)), current))
     have = mod.indexed_quarters(con)
-    client = _client()
+    client, failed = _client(), []
     for q in form4_sources.quarters(args.since or first, args.until or current):
         if q in have and q not in recent:
             continue
         text = client.get(form_index.INDEX_URL.format(year=q[:4], n=q[-1])).decode("latin-1")
-        print(f"{label} {q}: index, {mod.load_index(con, q, text):,} lines")
+        try:
+            n = mod.load_index(con, q, text)
+        except ValueError as e:
+            failed.append(q)
+            print(f"{label} {q}: FAILED, earlier lines kept: {e}"[:400], flush=True)
+            continue
+        print(f"{label} {q}: index, {n:,} lines")
 
     def progress(s: form_index.FetchStats) -> None:
         print(f"  {s.done + s.skipped + s.failed:,}/{s.pending:,} filings", flush=True)
 
     s = mod.fetch_filings(con, client.get, args.limit, progress=progress)
     print(f"{label}: {s.done:,} filings loaded, {s.skipped:,} skipped, {s.failed:,} failed in {s.seconds:,.0f}s")
+    if failed:
+        raise RuntimeError(f"{label}: {len(failed)} quarters failed: {', '.join(failed)}")
 
 
 def ingest_13dg(con, args) -> None:
