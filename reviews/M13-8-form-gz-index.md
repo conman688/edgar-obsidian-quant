@@ -6,7 +6,7 @@ asked Claude to do the reviews (2026-12-05). Codex may recheck it later.
 
 ## Request (Claude)
 
-- Branch: `fix/form-gz-verified`  PR: (this PR)
+- Branch: `fix/form-gz-verified`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/101
 - Diff: `git diff c66d0c3..HEAD`
 - Tests: red first on c66d0c3: 3 failed (edgar-obsidian-quant-checks/before-month-end/fix6-red.txt).
   Touched files locally: 184 passed. Full suite: the two required CI jobs.

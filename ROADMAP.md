@@ -1347,7 +1347,7 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-04):
          are unlisted (`nt8k_check._quarter_checks`; 2012q2-q4 had 13,390 unlisted 8-Ks). Also
          fail a quarter when unlisted pairs exceed 1% of listed plus unlisted. A stricter gate is a
          plan change: a dated amendment to reports/m13-nt8k-plan-2026-12-04.md first.
-      6. Done for 13dg, 144 and Form 4 (#PR: `cli._quarter_index`, form.gz by `get_exact` and
+      6. Done for 13dg, 144 and Form 4 (#101: `cli._quarter_index`, form.gz by `get_exact` and
          `verified_text`); `short_interest.py` not changed. 13dg, 144 and Form 4 read form.idx with
          content decoding: the gzip trailer was not checked.
          A transfer cut short fails on Content-Length (urllib3 2.8 enforces it), so the remaining
