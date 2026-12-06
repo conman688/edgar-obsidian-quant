@@ -645,6 +645,9 @@ RUN_STEPS = {"weekly": [["ingest", "all"], ["screen"], ["fetch-text"], ["sync-va
 # M13 step 6 on a schedule: `run forward` (every day at 22:30, after the daily) records a forward
 # month-end from a copy of that day. Records go where `m13-forward` writes them by hand.
 FORWARD_REPORTS = "reports"
+# How long `run forward` (22:30) waits for a run that holds the lock, such as a daily still running:
+# a month-end not recorded on the day is lost, and the wait still leaves the copy and record to 23:30.
+FORWARD_LOCK_WAIT = 60 * 60
 
 
 def _forward_not_ready(con, today: date) -> str | None:
@@ -677,7 +680,7 @@ def _forward_copy(today: date) -> Path:
     part = copy.with_name(f".{copy.name}.part")
     caps = {"memory_limit": config.DB_MEMORY_LIMIT, "threads": config.DB_THREADS}
     try:
-        with ops.run_lock(config.DATA_DIR / ".run.lock"):
+        with ops.run_lock(config.DATA_DIR / ".run.lock", wait=FORWARD_LOCK_WAIT):
             if copy.exists():
                 return copy
             part.unlink(missing_ok=True)                          # a copy cut short earlier

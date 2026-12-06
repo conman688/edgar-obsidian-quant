@@ -170,7 +170,7 @@ def pending_filings(con: duckdb.DuckDBPyConnection, src: Source,
     """).fetchall()
 
 
-def _is_submission(raw: bytes, accn: str) -> bool:
+def is_submission(raw: bytes, accn: str) -> bool:
     """Whether a body is the whole submission of `accn`: an SEC header naming that accession,
     and the closing </SEC-DOCUMENT> (a body cut short would read as "no XML"; review M12-B8 C1).
     Filings to about 2010 wrap it in a "-----BEGIN PRIVACY-ENHANCED MESSAGE-----" envelope,
@@ -194,7 +194,7 @@ def fetch_filings(con: duckdb.DuckDBPyConnection, src: Source, get: Callable[[st
             now = datetime.now()
             try:
                 raw = get(FILING_URL.format(path=path))
-                if not _is_submission(raw, accn):
+                if not is_submission(raw, accn):
                     # A 200 body that is not this filing (an upstream HTML error page): a skip
                     # would be permanent and read as a known 0, so it fails and is retried.
                     raise ValueError(f"{accn}: the response is not the SEC submission")
