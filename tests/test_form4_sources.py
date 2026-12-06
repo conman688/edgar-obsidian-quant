@@ -69,6 +69,12 @@ INDEX = """Form Type   Company Name                                             
 """
 
 
+def submission(accn: str, body: bytes) -> bytes:
+    """A whole SEC submission of `accn` around `body` (form_index.is_submission)."""
+    return (f"<SEC-DOCUMENT>{accn}.txt : 20260702\n<SEC-HEADER>\nACCESSION NUMBER:\t\t{accn}\n"
+            "</SEC-HEADER>\n").encode() + body + b"\n</SEC-DOCUMENT>\n"
+
+
 def universe_con():
     con = connect(":memory:")
     con.execute("INSERT INTO price_status VALUES (2488, 'AMD', 'ok', NULL, NULL, NULL, now())")
@@ -83,12 +89,12 @@ def test_index_parse_and_xml_fetch_with_retry_and_replay():
     def flaky(url):
         if "000999" in url:
             raise RuntimeError("timeout")
-        return b"<SEC-DOCUMENT>\n<XML>\n" + AMD_XML.split(b"\n", 1)[1] + b"\n</XML>\n</SEC-DOCUMENT>"
+        return submission(AMD_ACCN, b"<XML>\n" + AMD_XML.split(b"\n", 1)[1] + b"\n</XML>")
 
     s = fs.fetch_filings(con, flaky)
     assert (s.pending, s.done, s.failed, s.rows) == (2, 1, 1, 3)
     assert [p[0] for p in fs.pending_filings(con)] == ["0000002488-26-000999"]   # failure retried next run
-    s = fs.fetch_filings(con, lambda url: b"<SEC-DOCUMENT>plain text filing</SEC-DOCUMENT>")
+    s = fs.fetch_filings(con, lambda url: submission("0000002488-26-000999", b"plain text filing"))
     assert (s.skipped, fs.pending_filings(con)) == (1, [])                         # replay: nothing left
     assert fs.fetch_filings(con, flaky).pending == 0
 
@@ -170,3 +176,31 @@ def test_data_sets_before_2023_have_no_10b5_1_column(tmp_path):
     assert fs.load_dataset(con, z, "2012q1", "sha-old", tmp_path / "work") == 3
     # No checkbox: only a plan footnote can mark the trade; it is never coerced to FALSE.
     assert {r[0] for r in con.execute("SELECT is_10b5_1 FROM form4_transactions").fetchall()} <= {True, None}
+
+
+# ROADMAP item 10 (2026-12-05 review): Form 4 index lines split on \n only; a body that is not the
+# submission fails (retried next run) instead of a permanent "no ownership XML" skip.
+
+def test_index_line_with_a_latin1_read_utf8_name_is_kept():
+    """'\u00c5' in UTF-8 is c3 85; read as latin-1 that holds \\x85, which str.splitlines() splits on."""
+    name = "SK\u00c5NE HOLDING AB".encode().decode("latin-1")
+    line = f"4                {name:<62}2488        2026-07-02  edgar/data/2488/{AMD_ACCN}.txt"
+    got = fs.parse_form_index(INDEX.format(a=AMD_ACCN) + line + "\n")
+    assert (AMD_ACCN, 2488, "4", date(2026, 7, 2), f"edgar/data/2488/{AMD_ACCN}.txt") in got
+    assert len(got) == 5
+
+
+@pytest.mark.parametrize("body", [
+    b"<html><body>Temporary upstream error</body></html>",
+    b"<SEC-DOCUMENT>plain text filing</SEC-DOCUMENT>",                     # names no accession
+    submission("0000002488-26-000555", b"another filing's body"),
+    submission(AMD_ACCN, b"cut short")[:-30],                             # no closing tag
+])
+def test_a_body_that_is_not_the_submission_fails_and_is_retried(body):
+    con = universe_con()
+    fs.load_index(con, "2026q3", INDEX.format(a=AMD_ACCN))
+    s = fs.fetch_filings(con, lambda url: body if AMD_ACCN in url else submission("0000002488-26-000999", b"x"))
+    assert (s.failed, s.skipped) == (1, 1)
+    assert [p[0] for p in fs.pending_filings(con)] == [AMD_ACCN]
+    assert "not the SEC submission" in con.execute(
+        "SELECT error FROM form4_filings WHERE accn = ?", [AMD_ACCN]).fetchone()[0]

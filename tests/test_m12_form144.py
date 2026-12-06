@@ -441,13 +441,13 @@ def test_a_form4_sale_dated_after_its_filing_never_hides_a_notice(con):
 
 def test_a_submission_in_a_privacy_enhanced_envelope_is_accepted(con):
     """Filings to about 2010 (legacy 13D from 2001) open with a PEM envelope before <SEC-DOCUMENT>."""
-    from src.ingestion.form_index import _is_submission
+    from src.ingestion.form_index import is_submission
     accn, (_, _, raw, _) = notice(N1, date(2024, 8, 20))
     pem = (b"-----BEGIN PRIVACY-ENHANCED MESSAGE-----\nProc-Type: 2001,MIC-CLEAR\n"
            b"Originator-Name: webmaster@www.sec.gov\nMIC-Info: RSA-MD5,RSA,\n QeqX84wOOySvjCnBg92B4Q==\n\n")
-    assert _is_submission(pem + raw, N1)
-    assert not _is_submission(pem + raw, N2)                          # another filing's body
-    assert not _is_submission(b"<html>Temporary upstream error</html>", N1)
+    assert is_submission(pem + raw, N1)
+    assert not is_submission(pem + raw, N2)                          # another filing's body
+    assert not is_submission(b"<html>Temporary upstream error</html>", N1)
 
 
 @pytest.mark.parametrize("bad", ["NaN", "Infinity", "10000000000000000",
