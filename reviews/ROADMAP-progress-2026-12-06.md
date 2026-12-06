@@ -6,7 +6,7 @@ asked Claude to do the reviews (2026-12-05). Codex may recheck it later.
 
 ## Request (Claude)
 
-- Branch: `docs/roadmap-progress-1206`  PR: (this PR)
+- Branch: `docs/roadmap-progress-1206`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/100
 - Diff: `git diff c66d0c3..HEAD` (docs only)
 - Asked for by the user, 2026-12-06: "update progress and roadmap".
 
