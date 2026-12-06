@@ -58,9 +58,14 @@ asked Claude to do the reviews (2026-12-05). Codex may recheck it later.
 - Checked, no finding: `Throttled` is still raised only after 403/429/503 on every attempt
   (facts_daily's stop rule unchanged).
 
+- S1 (found by CI on bece5bb, 5 failed of 1,271): my new Form 4 test read a column `error` (it is
+  `message`), and `test_m9_ops`'s crash-resume child served a body with no accession header, which
+  the new check rightly fails. I had read only test_daily_publish's failures from the local run.
+  Both tests fixed; the four touched files pass locally (129).
+
 ## Response (Claude)
 
-No open finding.
+S1 fixed. No open finding.
 
 ## Re-check (Codex)
 

@@ -232,7 +232,9 @@ def get(url):
     with open(log, "a") as f:
         f.write(url + "\n")
     time.sleep(float(sys.argv[4]))
-    return b"<SEC-DOCUMENT>\n<XML>\n" + xml.split(b"\n", 1)[1] + b"\n</XML>\n</SEC-DOCUMENT>"
+    accn = url.rsplit("/", 1)[1].removesuffix(".txt")       # a whole submission (form_index.is_submission)
+    return (f"<SEC-DOCUMENT>\n<SEC-HEADER>\nACCESSION NUMBER: {accn}\n</SEC-HEADER>\n<XML>\n".encode()
+            + xml.split(b"\n", 1)[1] + b"\n</XML>\n</SEC-DOCUMENT>")
 fs.fetch_filings(con, get, batch_size=5)
 """
 

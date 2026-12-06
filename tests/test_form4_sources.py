@@ -203,4 +203,4 @@ def test_a_body_that_is_not_the_submission_fails_and_is_retried(body):
     assert (s.failed, s.skipped) == (1, 1)
     assert [p[0] for p in fs.pending_filings(con)] == [AMD_ACCN]
     assert "not the SEC submission" in con.execute(
-        "SELECT error FROM form4_filings WHERE accn = ?", [AMD_ACCN]).fetchone()[0]
+        "SELECT message FROM form4_filings WHERE accn = ?", [AMD_ACCN]).fetchone()[0]
