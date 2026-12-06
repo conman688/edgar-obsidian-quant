@@ -196,9 +196,12 @@ def load_index(con: duckdb.DuckDBPyConnection, quarter: str, text: str, now: dat
     """Replace one quarter's Form 4 lines. A body that is not a form.idx (an error page served with
     200) raises before anything changes. Coverage (shortlist fix 5): the index lists the filings
     before the day after its newest line of any form, never later than `now`; bytes with no line
-    cover nothing of the quarter (Codex C1: a stale snapshot fetched today is not today's index)."""
+    cover nothing of the quarter (Codex C1: a stale snapshot fetched today is not today's index).
+    A header-only body for a quarter that has ended raises too (form_index.check_lists_filings)."""
     if not form_index.is_form_index(text):
         raise ValueError(f"form4 {quarter}: the response is not an EDGAR form.idx")
+    now = now or datetime.now()
+    form_index.check_lists_filings(quarter, text, now)
     rows = [(quarter, *r) for r in parse_form_index(text)]
     through = form_index.covered_until(quarter, text)
     con.begin()
@@ -209,7 +212,7 @@ def load_index(con: duckdb.DuckDBPyConnection, quarter: str, text: str, now: dat
         # A quarter already covered by its data set keeps that.
         con.execute("""INSERT INTO form4_quarters VALUES (?, 'index', ?)
                        ON CONFLICT (quarter) DO UPDATE SET indexed_at = excluded.indexed_at
-                       WHERE form4_quarters.source = 'index'""", [quarter, min(through, now or datetime.now())])
+                       WHERE form4_quarters.source = 'index'""", [quarter, min(through, now)])
         con.commit()
     except BaseException:
         con.rollback()

@@ -4,7 +4,7 @@ The statistics must reproduce Codex's independent oracle exactly
 (tests/fixtures/m13/bootstrap_expected.json, from edgar-obsidian-quant-checks/
 m13-offline-review-2026-12-01/bootstrap_oracle.py, sha256 5456392a...)."""
 import json
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -409,7 +409,9 @@ def test_c10_new_13d_stays_unproved_on_this_head(con, tmp_path):
     from tests.test_m12_13dg import form_idx
     add_company(con, CIK, "ACME", cheap_company())
     add_buy(con, CIK, "b1")
-    s13.load_index(con, "2024q3", form_idx([]))                 # 2024q3 only, and empty bytes
+    # 2024q3 only, empty bytes, read while it ran (an ended quarter's empty body is refused,
+    # tests/test_header_only_index.py)
+    s13.load_index(con, "2024q3", form_idx([]), now=datetime(2024, 9, 3, 12))
     # With #66 the 13D coverage itself reads the whole stake window, so this is unknown too. The
     # runner keeps new_13d unproved until a dated note puts it back in (pre-run note, C10).
     from src.db.queries import stakes_coverage_sql

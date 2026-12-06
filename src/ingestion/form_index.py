@@ -58,6 +58,24 @@ def newest_filed(text: str) -> date | None:
     return max((date.fromisoformat(m) for m in _LINE_DATE.findall(text)), default=None)
 
 
+def quarter_bounds(quarter: str) -> tuple[date, date]:
+    """A quarter's first and last day."""
+    start = date(int(quarter[:4]), 3 * int(quarter[-1]) - 2, 1)
+    after = date(start.year + 1, 1, 1) if start.month == 10 else date(start.year, start.month + 3, 1)
+    return start, after - timedelta(days=1)
+
+
+def check_lists_filings(quarter: str, text: str, now: datetime) -> None:
+    """Raise when a form.idx lists no filing (of any form) for a quarter that ended before `now`.
+    EDGAR takes thousands of filings a day, so that body is not the quarter's index: SEC served
+    2012q2-q4 header only from its 2026-12-05 regeneration, and read as 0 lines it deleted those
+    quarters' rows. A quarter still running may list none yet."""
+    end = quarter_bounds(quarter)[1]
+    if newest_filed(text) is None and end < now.date():
+        raise ValueError(f"{quarter}: the form.idx lists no filing, and the quarter ended {end}: "
+                         "not its index; nothing changed")
+
+
 def covered_until(quarter: str, text: str) -> datetime:
     """The index lists the filings before this moment: the day after its newest line, or the
     quarter's start when it has none."""
@@ -96,9 +114,12 @@ def load_index(con: duckdb.DuckDBPyConnection, src: Source, quarter: str, text: 
     nothing about how far a stale snapshot reaches (Codex #61 C1). Bytes with no line cover none of
     the quarter. Counts are unknown past that until the quarter is read again.
     A body that is not a form.idx (an HTML error page served with 200) raises before anything is
-    changed: read as 0 lines, it would delete the quarter and pass false zeros (review M12-B8)."""
+    changed: read as 0 lines, it would delete the quarter and pass false zeros (review M12-B8). So
+    does a header-only body for a quarter that has ended (check_lists_filings)."""
     if not _HEADER.search(text):
         raise ValueError(f"{src.prefix} {quarter}: the response is not an EDGAR form.idx")
+    now = now or datetime.now()
+    check_lists_filings(quarter, text, now)
     rows = [(quarter, *r) for r in parse_form_index(text, src.forms)]
     con.begin()
     try:
@@ -106,7 +127,7 @@ def load_index(con: duckdb.DuckDBPyConnection, src: Source, quarter: str, text: 
         if rows:                        # a quarter can list none of the forms
             con.executemany(f"INSERT OR IGNORE INTO {src.prefix}_index VALUES (?, ?, ?, ?, ?, ?)", rows)
         con.execute(f"INSERT OR REPLACE INTO {src.prefix}_quarters VALUES (?, ?, ?)",
-                    [quarter, len(rows), min(covered_until(quarter, text), now or datetime.now())])
+                    [quarter, len(rows), min(covered_until(quarter, text), now)])
         con.commit()
     except BaseException:
         con.rollback()
