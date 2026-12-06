@@ -875,7 +875,11 @@ Phase B: medium effort (after Phase A)
    - Status: PR #103, self-review `reviews/M12-12-insider-stake.md`.
    - Spot checks: AMZN Bezos 8.2%, NVDA Huang 3.4%, ORCL Ellison 38.3%, GIII Goldfarb 12.1%.
    - Gaps: Form 3 is not loaded (A1b), so a holder who has not traded since the IPO is unknown.
-   - Next, only with a pre-registration: the stake as an M13 candidate signal on the value screen.
+     Skipped (user, 2026-12-06). Of the 686 live rows with no holder, 527 are foreign filers,
+     which never file Forms 3 or 4. That leaves at most 159 rows, all failing the screen.
+   - Next: `low_insider_stake` as a sixth M13 step-5 signal, pre-registered in
+     `reports/m13-stake-plan-2026-12-06.md`. It is first known 2013-10-31 on today's Form 4.
+     One load of 2008q4-2011q3 (needs Conor's yes) puts it and `cluster_sell` on every month.
 
 Phase C: optional, low value for this screener
 - FINRA Reg SHO daily short-sale volume (from 2018-08; volume, not open positions).
