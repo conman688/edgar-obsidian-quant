@@ -1380,7 +1380,9 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
          are unlisted (`nt8k_check._quarter_checks`; 2012q2-q4 had 13,390 unlisted 8-Ks). Also
          fail a quarter when unlisted pairs exceed 1% of listed plus unlisted. A stricter gate is a
          plan change: a dated amendment to reports/m13-nt8k-plan-2026-12-04.md first.
-      6. 13dg, 144 and Form 4 read form.idx with content decoding: the gzip trailer is not checked.
+      6. Done for 13dg, 144 and Form 4 (#101: `cli._quarter_index`, form.gz by `get_exact` and
+         `verified_text`); `short_interest.py` not changed. 13dg, 144 and Form 4 read form.idx with
+         content decoding: the gzip trailer was not checked.
          A transfer cut short fails on Content-Length (urllib3 2.8 enforces it), so the remaining
          gap is a short body SEC itself sends; form.idx is sorted by form, so early forms still
          reach the quarter's end and later forms would read as a known 0. Fetch form.gz with
@@ -1406,7 +1408,10 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
           13F CUSIP mapping reads sightings after as_of (`holders.py:56`); missing impairment or
           acquisitions read as 0 in forensics (`forensics.py:84-85`, vault only); the live screen
           reads a cluster completed on as_of as a verified fail (`screen.py:101`, one-day delay).
-    - Tests that cannot fail: the nine "never changes status, rank or shortlist" tests use one
+    - Tests that cannot fail. Done (#102; `SecClient._send`'s status tests came with #99): the nine
+      tests, and M10's, add two companies tied with ACME (`add_tied`) and compare the ordered
+      (cik, rank) list; `screen_rows` fails on a duplicated ticker; the prices fixture's
+      unpriced company is listed. Before: the nine "never changes status, rank or shortlist" tests use one
       company (rank is always 1); use two or more tied companies and assert the ordered
       (cik, rank) list. `screen_rows` keys by ticker, hiding duplicated rows. The prices fixture
       puts a delisted company in `tickers`, which SEC's list never holds. `SecClient._send`'s

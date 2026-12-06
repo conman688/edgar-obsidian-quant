@@ -21,7 +21,8 @@ from src.ingestion import form144 as f144
 from src.obsidian.sync import sync_vault
 from src.obsidian.writer import split_note
 from tests.test_failure_modes import CIK
-from tests.test_m4_screen import AS_OF, add_buy, add_company, cheap_company, screen_rows
+from tests.test_m4_screen import (AS_OF, add_buy, add_company, cheap_company, screen_rows, add_tied,
+                                  assert_screen_unchanged, screen_list)
 from src.ingestion import sched13
 from tests.test_m12_13dg import FakeGet, form_idx, idx_line, quarter_end, quarter_of
 from tests.test_m12_insider_sells import add_txn
@@ -286,12 +287,12 @@ def test_form144_data_never_changes_status_rank_or_shortlist():
         c = connect(":memory:")
         add_company(c, CIK, "ACME", cheap_company())
         add_buy(c, CIK, "b1")
+        add_tied(c)
         if with_144:
             load(c, dict([notice(N1, date(2024, 8, 30), "120000")]))
-        return {t: (r["status"], r["rank"], r["failed_filters"], r["issues"], r["flags"],
-                    [x for x in r["signals"] if x != "form144_pending"])
-                for t, r in screen_rows(c).items()}
-    assert build(True) == build(False)
+        return screen_list(c, lambda r: (r["status"], r["failed_filters"], r["issues"], r["flags"],
+                    [x for x in r["signals"] if x != "form144_pending"]))
+    assert_screen_unchanged(build)
 
 
 # --- vault and CLI ----------------------------------------------------------------------
@@ -333,21 +334,26 @@ def test_an_indexed_window_without_notices_says_none(con, tmp_path):
 def test_ingest_144_is_a_manual_job_from_2023q2(con, monkeypatch, capsys):
     from types import SimpleNamespace
     from src import cli
-    accn, (form, filed, raw, seller) = notice(N1, date(2024, 8, 20))
-    idx = form_idx([idx_line("144", "ACME Corp", CIK, filed, accn)])
+    from tests.test_m13_nt8k_index import gz, headers
+    accn, (form, filed, raw, seller) = notice(N1, date(2023, 8, 20))
+    idx = {"QTR2": form_idx([idx_line("4", "OTHER Corp", 1, date(2023, 5, 1), "0000000001-23-000001")]),
+           "QTR3": form_idx([idx_line("144", "ACME Corp", CIK, filed, accn)])}
     urls = []
 
     class Client:
         def get(self, url):
+            return FakeGet({accn: raw})(url)
+
+        def get_exact(self, url):
             urls.append(url)
-            return idx.encode("latin-1") if url.endswith("form.idx") else FakeGet({accn: raw})(url)
+            body = gz(idx[url.split("/")[-2]])
+            return body, headers(body)
     monkeypatch.setattr(cli, "_client", Client)
     cli.ingest_144(con, SimpleNamespace(since=None, until="2023q3", limit=None))
-    assert [u for u in urls if u.endswith("form.idx")] == [
-        "https://www.sec.gov/Archives/edgar/full-index/2023/QTR2/form.idx",
-        "https://www.sec.gov/Archives/edgar/full-index/2023/QTR3/form.idx"]
+    assert urls == ["https://www.sec.gov/Archives/edgar/full-index/2023/QTR2/form.gz",
+                    "https://www.sec.gov/Archives/edgar/full-index/2023/QTR3/form.gz"]
     out = capsys.readouterr().out
-    assert "144 2023q2: index, 1 lines" in out and "144: 1 filings loaded, 0 skipped, 0 failed" in out
+    assert "144 2023q3: index, 1 lines" in out and "144: 1 filings loaded, 0 skipped, 0 failed" in out
     assert cli.INGEST_JOBS["144"] == [cli.ingest_144]
     assert cli.ingest_144 not in cli.INGEST_JOBS["all"]
     assert all("144" not in step for steps in cli.RUN_STEPS.values() for step in steps)

@@ -187,6 +187,15 @@ def ingest_prices(con, args) -> None:
                  "(retried next run)")
 
 
+def _quarter_index(client, quarter: str) -> str:
+    """The quarter's form.idx, read from form.gz as sent and proved whole (Content-Length, the gzip
+    trailer, every line parsing and dated in the quarter), or nt8k_index.BadIndex (a ValueError).
+    form.idx read with content decoding checks no trailer, and it is sorted by form: a body cut
+    short would read the later forms as a known 0."""
+    raw, headers = nt8k_index.fetch(client, quarter)
+    return nt8k_index.verified_text(quarter, raw, headers)
+
+
 def ingest_form4(con, args) -> None:
     """Bulk data sets for quarters SEC has published, per-filing XML for the rest."""
     today = date.today()
@@ -204,8 +213,7 @@ def ingest_form4(con, args) -> None:
             print(f"form4 {q}: data set, {n or 0:,} rows")
             _finish(path, delete, args.keep_raw)
         else:
-            year, n = q[:4], q[-1]
-            text = client.get(form4_sources.INDEX_URL.format(year=year, n=n)).decode("latin-1")
+            text = _quarter_index(client, q)
             print(f"form4 {q}: index, {form4_sources.load_index(con, q, text):,} Form 4 lines")
 
     def progress(s: form4_sources.FetchStats) -> None:
@@ -276,9 +284,8 @@ def _ingest_indexed(con, args, mod, label: str, first: str) -> None:
     for q in form4_sources.quarters(args.since or first, args.until or current):
         if q in have and q not in recent:
             continue
-        text = client.get(form_index.INDEX_URL.format(year=q[:4], n=q[-1])).decode("latin-1")
         try:
-            n = mod.load_index(con, q, text)
+            n = mod.load_index(con, q, _quarter_index(client, q))
         except ValueError as e:
             failed.append(q)
             print(f"{label} {q}: FAILED, earlier lines kept: {e}"[:400], flush=True)

@@ -15,7 +15,7 @@ from src.ingestion.filing_text import fetch_sections, html_text
 from src.ingestion.related_party import PARSER, SECTION, fetch_related_party, select_block
 from src.redline import related_party_redline
 from tests.test_failure_modes import CIK
-from tests.test_m4_screen import AS_OF, add_buy, add_company, cheap_company
+from tests.test_m4_screen import AS_OF, TIED_RANKS, add_buy, add_company, add_tied, cheap_company
 from tests.test_m7_text import RISKS_2023, SUBS, FakeSec, doc_url, submissions, tenk_html
 
 ELSEWHERE = "related-party note found only for another period or entity; not compared"
@@ -468,7 +468,9 @@ def test_stale_10k_is_marked_in_the_note(vcon, tmp_path):
 def test_screen_and_notes_status_rank_are_identical_with_and_without_m10_data(vcon, tmp_path):
     from src.obsidian.sync import sync_vault
     from src.screen import screen
+    add_tied(vcon)
     before = screen(vcon, AS_OF).to_arrow_table().to_pylist()
+    assert [(r["cik"], r["rank"]) for r in before] == TIED_RANKS
     sync_vault(vcon, tmp_path / "a", AS_OF)
     put(vcon, "0001234-23-000010", date(2023, 3, 1), date(2022, 12, 31), "ok", text_of(SHORT))
     put(vcon, "0001234-24-000010", date(2024, 3, 1), date(2023, 12, 31), "ambiguous", "conflict")

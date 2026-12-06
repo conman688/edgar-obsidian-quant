@@ -20,7 +20,8 @@ from src.ingestion import going_concern as gc
 from src.obsidian.sync import sync_vault
 from src.obsidian.writer import split_note
 from tests.test_failure_modes import CIK
-from tests.test_m4_screen import AS_OF, add_buy, add_company, cheap_company, screen_rows
+from tests.test_m4_screen import (AS_OF, add_buy, add_company, cheap_company, screen_rows, add_tied,
+                                  assert_screen_unchanged, screen_list)
 
 SUB_COLS = ("adsh cik name sic countryba stprba cityba zipba bas1 bas2 baph countryma stprma cityma zipma mas1 "
             "mas2 countryinc stprinc ein former changed afs wksi fye form period fy fp filed accepted prevrpt "
@@ -329,12 +330,12 @@ def test_going_concern_never_changes_status_rank_or_shortlist(tmp_path):
         c = connect(":memory:")
         add_company(c, CIK, "ACME", cheap_company())
         add_buy(c, CIK, "b1")
+        add_tied(c)
         if with_gc:
             load_window(c, tmp_path, [tenk("a1", "2024-03-01", GC_TEXT)])
-        return {t: (r["status"], r["rank"], r["failed_filters"], r["issues"], r["flags"],
-                    [x for x in r["signals"] if x != "going_concern"])
-                for t, r in screen_rows(c).items()}
-    assert build(True) == build(False)
+        return screen_list(c, lambda r: (r["status"], r["failed_filters"], r["issues"], r["flags"],
+                    [x for x in r["signals"] if x != "going_concern"]))
+    assert_screen_unchanged(build)
 
 
 # --- vault --------------------------------------------------------------------------

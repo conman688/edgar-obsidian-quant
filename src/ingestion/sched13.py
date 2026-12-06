@@ -20,7 +20,7 @@ import duckdb
 
 from src.ingestion import form_index
 from src.ingestion.form13f import valid_cusip
-from src.ingestion.form_index import FILING_URL, FORM_WIDTH, INDEX_URL, FetchStats  # noqa: F401
+from src.ingestion.form_index import FILING_URL, FORM_WIDTH, FetchStats  # noqa: F401
 from src.ingestion.related_party import _refuse_dtd
 
 SCHEMA_VERSION = 1

@@ -15,7 +15,6 @@ from datetime import date, datetime, timedelta
 
 import duckdb
 
-INDEX_URL = "https://www.sec.gov/Archives/edgar/full-index/{year}/QTR{n}/form.idx"
 FILING_URL = "https://www.sec.gov/Archives/{path}"
 FORM_WIDTH = 17                         # the form type is the first 17 characters of a line
 PREFIXES = ("sched13", "form144")       # table names are built from these only

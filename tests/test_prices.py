@@ -43,13 +43,15 @@ def test_to_raw_compounds_multiple_splits():
 
 
 def seed(con):
+    # `tickers` is SEC's current list, so it never holds a delisted name: NODATA is a listed company
+    # the price source has no rows for.
     con.executemany("INSERT INTO tickers VALUES (?, ?, ?, ?, DATE '2026-11-01')", [
         (1, "GOOGL", "Alphabet", "Nasdaq"), (1, "GOOG", "Alphabet", "Nasdaq"),
         (2, "NVDA", "Nvidia", "Nasdaq"), (3, "JPM", "JPMorgan", "NYSE"),
-        (4, "GONE", "Delisted Co", "NYSE"), (5, "OTCX", "Pink Co", "OTC")])
+        (4, "NODATA", "Unpriced Co", "NYSE"), (5, "OTCX", "Pink Co", "OTC")])
     con.executemany("INSERT INTO companies VALUES (?, ?, ?, NULL, NULL, NULL, NULL, [], ?, ?, FALSE)", [
         (1, "Alphabet", 7370, ["GOOGL", "GOOG"], False), (2, "Nvidia", 3674, ["NVDA"], False),
-        (3, "JPMorgan", 6021, ["JPM"], True), (4, "Delisted Co", 3674, ["GONE"], False),
+        (3, "JPMorgan", 6021, ["JPM"], True), (4, "Unpriced Co", 3674, ["NODATA"], False),
         (5, "Pink Co", 3674, ["OTCX"], False)])
     con.executemany("INSERT INTO loaded_filings (cik, accn, n_facts) VALUES (?, ?, 1)", [(c, f"a{c}") for c in range(1, 6)])
 
@@ -66,9 +68,9 @@ class FakeYahoo:
 def test_universe_picks_primary_ticker_and_skips_financials_and_otc():
     con = connect(":memory:")
     seed(con)
-    assert [(c, t) for c, t, _ in prices.universe(con)] == [(4, "GONE"), (1, "GOOGL"), (2, "NVDA")]
+    assert [(c, t) for c, t, _ in prices.universe(con)] == [(1, "GOOGL"), (4, "NODATA"), (2, "NVDA")]
     assert [t for _, t, _ in prices.universe(con, exchanges=("NYSE", "Nasdaq", "OTC"))] == \
-        ["GONE", "GOOGL", "NVDA", "OTCX"]
+        ["GOOGL", "NODATA", "NVDA", "OTCX"]
     assert [t for _, t, _ in prices.universe(con, tickers=["goog", "jpm"])] == ["GOOG", "JPM"]  # explicit wins
 
 
@@ -78,7 +80,7 @@ def test_load_then_refresh_is_idempotent_and_tracks_coverage():
     googl = yahoo([("2026-10-28", 170.0, 1e6, 0.0, 0.0), ("2026-10-29", 171.0, 1e6, 0.0, 0.0)])
     fake = FakeYahoo({"NVDA": NVDA, "GOOGL": googl})
     s = prices.load(con, pause_s=0, download=fake)
-    assert (s.companies, s.priced, s.no_data, s.splits) == (3, 2, 1, 1) and s.missing == ["GONE"]
+    assert (s.companies, s.priced, s.no_data, s.splits) == (3, 2, 1, 1) and s.missing == ["NODATA"]
     assert fake.calls[0][1] == prices.HISTORY_START
     rows = lambda: con.execute("SELECT count(*) FROM prices").fetchall()[0][0]
     assert rows() == 6
@@ -95,7 +97,7 @@ def test_load_then_refresh_is_idempotent_and_tracks_coverage():
     assert con.execute("SELECT close_raw FROM prices WHERE cik = 1 ORDER BY price_date DESC LIMIT 1"
                        ).fetchall()[0][0] == 172.0
     status = dict(con.execute("SELECT ticker, status FROM price_status").fetchall())
-    assert status == {"GOOGL": "ok", "NVDA": "ok", "GONE": "no_data"}
+    assert status == {"GOOGL": "ok", "NVDA": "ok", "NODATA": "no_data"}
     first = con.execute("SELECT first_date FROM price_status WHERE cik = 2").fetchall()[0][0]
     assert first == date(2024, 6, 6)                       # refresh never moves first_date later
 
