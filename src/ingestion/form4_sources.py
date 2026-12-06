@@ -31,6 +31,7 @@ INDEX_URL = "https://www.sec.gov/Archives/edgar/full-index/{year}/QTR{n}/form.id
 FILING_URL = "https://www.sec.gov/Archives/{path}"
 DATASET_FILES = ("SUBMISSION.tsv", "REPORTINGOWNER.tsv", "NONDERIV_TRANS.tsv", "NONDERIV_HOLDING.tsv",
                  "FOOTNOTES.tsv")
+INDEX_FORMS = frozenset({"4", "4/A"})
 _OWNERSHIP_DOC = re.compile(rb"<ownershipDocument>.*?</ownershipDocument>", re.S)
 _FN_TRANS = ("SECURITY_TITLE_FN", "TRANS_DATE_FN", "DEEMED_EXECUTION_DATE_FN", "EQUITY_SWAP_TRANS_CD_FN",
              "TRANS_TIMELINESS_FN", "TRANS_SHARES_FN", "TRANS_PRICEPERSHARE_FN", "TRANS_ACQUIRED_DISP_CD_FN",
@@ -182,14 +183,7 @@ def load_dataset(con: duckdb.DuckDBPyConnection, zip_path: Path, quarter: str, s
 
 def parse_form_index(text: str) -> list[tuple[str, int, str, date, str]]:
     """(accn, filer_cik, form_type, filed, path) for Form 4 and 4/A lines of a form.idx."""
-    out = []
-    for line in text.splitlines():
-        if not (line.startswith("4 ") or line.startswith("4/A ")):
-            continue
-        head, cik, filed, path = line.rsplit(None, 3)
-        accn = path.rsplit("/", 1)[1].removesuffix(".txt")
-        out.append((accn, int(cik), head.split()[0], date.fromisoformat(filed), path))
-    return out
+    return form_index.parse_form_index(text, INDEX_FORMS)
 
 
 def load_index(con: duckdb.DuckDBPyConnection, quarter: str, text: str, now: datetime | None = None) -> int:
@@ -252,7 +246,12 @@ def fetch_filings(con: duckdb.DuckDBPyConnection, get: Callable[[str], bytes], l
         for accn, path, filed in todo[i:i + batch_size]:
             now = datetime.now()
             try:
-                m = _OWNERSHIP_DOC.search(get(FILING_URL.format(path=path)))
+                raw = get(FILING_URL.format(path=path))
+                if not form_index.is_submission(raw, accn):
+                    # A 200 body that is not this filing (an upstream error page, a cut body): a
+                    # skip would be permanent, so it fails and is retried next run.
+                    raise ValueError(f"{accn}: the response is not the SEC submission")
+                m = _OWNERSHIP_DOC.search(raw)
                 if not m:
                     ledger_rows.append((accn, None, None, filed, "xml", "skipped", "no ownership XML", now))
                     stats.skipped += 1

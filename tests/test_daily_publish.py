@@ -21,6 +21,7 @@ from src.ingestion.companyfacts import load_docs
 from src.obsidian.sync import sync_vault, write_journal
 from src.obsidian.writer import split_note
 from tests.test_failure_modes import CIK, fact, form4_xml
+from tests.test_form4_sources import submission
 from tests.test_m4_screen import AS_OF, GAAP, add_buy, add_company, cheap_company, doc_for
 from tests.test_prices import yahoo
 
@@ -29,7 +30,7 @@ NEW_PATH = f"edgar/data/{CIK}/{NEW_ACCN}.txt"
 # Every real form.idx starts with this header; a body without it is refused as an error page.
 IDX_HEAD = ("Form Type   Company Name                                                  CIK         Date Filed  File Name\n"
             + "-" * 140 + "\n")
-INDEX = IDX_HEAD + f"4          ACME Corp          {CIK}   2024-09-02  {NEW_PATH}\n"
+INDEX = IDX_HEAD + f"{'4':<17}ACME Corp          {CIK}   2024-09-02  {NEW_PATH}\n"   # form type: 17 wide
 LABOR_DAY = date(2024, 9, 2)           # NYSE closed: the provider has no row for it
 CLOSE_TODAY = 11.0                     # the close on each new trading day (stored: 12.0 on 2024-08-30)
 
@@ -63,13 +64,13 @@ class FakeSec:
             return INDEX.encode()
         if "full-index" in url:          # other quarters: one Form 4 of an issuer outside the universe
             q = url.split("/")[-3] + url.split("/")[-2]
-            return (IDX_HEAD + f"4          OTHER Corp          1   2023-01-03  edgar/data/1/0000000001-{q}.txt\n").encode()
+            return (IDX_HEAD + f"{'4':<17}OTHER Corp          1   2023-01-03  edgar/data/1/0000000001-{q}.txt\n").encode()
         assert url == form4_sources.FILING_URL.format(path=NEW_PATH), url
         if self.document_fails:
             raise ConnectionError("document fetch failed")
         xml = form4_xml(CIK * 10 + 1, "NEW BUYER", "Chief Financial Officer",
                         [("2024-08-30", "P", 5000, 12.0, "A", 9000, "D", "", False)], doc_flag=0)
-        return xml
+        return submission(NEW_ACCN, xml)              # SEC serves the whole .txt submission
 
 
 def fm(path: Path) -> dict:

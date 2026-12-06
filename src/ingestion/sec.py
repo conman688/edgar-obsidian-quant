@@ -16,6 +16,9 @@ DOWNLOAD_ATTEMPTS = 3
 # Failures while reading a streamed body: urllib3 read timeouts surface as ConnectionError,
 # a peer hanging up mid-file as ChunkedEncodingError.
 _BODY_ERRORS = (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError)
+# Server errors retried with the same back-off: the 2026-12-05 weekend 13dg load lost 320 filings
+# to one 502 or 504 each (177 504, 143 502). 503 is SEC's throttle and counted as such.
+_SERVER_ERRORS = (500, 502, 504)
 
 
 class TruncatedDownload(IOError):
@@ -38,7 +41,7 @@ class SecClient:
         self._lock = threading.Lock()
         self._next = 0.0
         self.throttled = 0          # 403/429/503 responses, for the health report
-        self.dropped = 0            # connections SEC closed or that timed out, also retried
+        self.dropped = 0            # connections SEC closed or timed out, and 500/502/504; retried
         self.timeout = 60           # seconds, for the connect and for each read
 
     def _send(self, url: str, headers: dict | None = None, stream: bool = False,
@@ -66,6 +69,16 @@ class SecClient:
                 if attempt < retries - 1:               # no wait when no attempt is left (M12-11 C6)
                     time.sleep(min(60, 2 ** attempt * 5))  # SEC 403 = throttled; back off hard
                 continue
+            if r.status_code in _SERVER_ERRORS and attempt < retries - 1:
+                # A gateway error at SEC's edge, not a refusal: retried like a dropped connection.
+                # On the last attempt it raises below as an HTTPError (one failed request), never
+                # Throttled, which stops a whole facts phase.
+                self.dropped += 1
+                r.close()
+                time.sleep(min(60, 2 ** attempt * 5))
+                continue
+            if r.status_code in _SERVER_ERRORS:
+                self.dropped += 1
             if r.status_code != 304:
                 r.raise_for_status()
             return r

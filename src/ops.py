@@ -152,15 +152,22 @@ class RunLocked(RuntimeError):
 
 
 @contextmanager
-def run_lock(path: Path):
-    """An exclusive lock for the length of a run. The OS frees it if the process dies."""
+def run_lock(path: Path, wait: float = 0):
+    """An exclusive lock for the length of a run. The OS frees it if the process dies. A held lock
+    is tried again every second for up to `wait` seconds, then refused (RunLocked)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     f = open(path, "a")
     try:
-        try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise RunLocked(f"another run holds {path}") from None
+        end = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= end:
+                    raise RunLocked(f"another run holds {path}"
+                                    + (f" after waiting {wait:.0f} s" if wait else "")) from None
+                time.sleep(min(1.0, max(0.0, end - time.monotonic())))
         yield
     finally:
         f.close()
@@ -251,7 +258,7 @@ def _warnings(con, today: date, counts: dict, before: dict, steps: list[dict], t
     if throttled:
         w.append(f"SEC throttled {throttled} requests (backed off and retried)")
     if dropped:
-        w.append(f"SEC dropped {dropped} connections (retried)")
+        w.append(f"SEC dropped {dropped} connections or answered 500/502/504 (retried)")
     if backup and backup["status"] != "ok":
         w.append(f"backup {backup['status']}: {backup['message']}")
     if backup and backup.get("warning"):
