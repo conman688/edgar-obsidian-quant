@@ -81,7 +81,7 @@ locks the database.
   within the `decimals` budget, in the page's one currency. A row the page shows in that column
   with no fact there keeps the quarantine. A newer 10-K or 10-Q ends the proof; it never replaces
   debt reported at `bs_date`, even when another line has dropped out.
-- M12 signals (`signals`, insider-sell columns) are informational: they never change a filter,
+- M12 signals (`signals`, insider-sell columns, `top_insider_stake`) are informational: they never change a filter,
   status, rank or the shortlist until a backtest variant positive in both halves is approved.
 - Factor files (M12-A5) are dated snapshots checked against their sha256 manifest. They explain
   backtest returns only. The strategy return for as_of M is matched to factor month M+1, and RF is

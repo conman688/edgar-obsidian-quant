@@ -864,6 +864,18 @@ Phase B: medium effort (after Phase A)
    Oct-Nov 2026); on 2026-11-24's 35 accessions the API path and the bulk loaded the same 13,617 rows, with no difference in any stored
    column except `frame`.
 
+12. **Largest insider stake (informational; user, 2026-12-06).** Taken from a review of a Motley
+   Fool "Double Down" promo, which buys founder-led growth winners. The full variant (founder stake,
+   12-1 momentum, revenue growth, small cap) was not built. It is mostly momentum, it works against
+   the value thesis, and with a 57% survivorship gap the backtest flatters winner strategies most.
+   The one piece that fits the thesis is kept: `top_insider_stake`, the officer or director holding
+   the most shares, from their newest Form 4 filing day. Built on `feat/insider-stake`.
+   - Live 2026-12-05: 3,478 of 4,164 rows have a holder and 2,127 a stake (324 at 10% or more);
+     566 are one share class and 760 have an untrusted share count; 3 are above 100%.
+   - Spot checks: AMZN Bezos 8.2%, NVDA Huang 3.4%, ORCL Ellison 38.3%, GIII Goldfarb 12.1%.
+   - Gaps: Form 3 is not loaded (A1b), so a holder who has not traded since the IPO is unknown.
+   - Next, only with a pre-registration: the stake as an M13 candidate signal on the value screen.
+
 Phase C: optional, low value for this screener
 - FINRA Reg SHO daily short-sale volume (from 2018-08; volume, not open positions).
 - CFTC COT positioning (market-level, never revised).

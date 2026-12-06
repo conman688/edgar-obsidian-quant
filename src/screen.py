@@ -33,7 +33,7 @@ from src.db.pit import FACTS, Policy
 from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, LATE_FILING_DAYS, STALE_DAYS, UNTRUSTED_SHARE_ISSUES,
                              index_known_sql,
                              cluster_buys_sql, events_8k_sql, form144_coverage_sql, form144_sql,
-                             going_concern_coverage_sql, going_concern_sql, insider_flow_sql,
+                             going_concern_coverage_sql, going_concern_sql, insider_flow_sql, insider_stake_sql,
                              institutional_sql, last_results_8k_sql, late_filings_coverage_sql,
                              late_filings_sql, offering_coverage_sql, offering_sql, OFFERING_DAYS,
                              share_trend_sql, short_interest_sql, stakes_coverage_sql,
@@ -232,6 +232,7 @@ def informational_sql(ranked: str, insider_window_days: int = 90, checks: bool =
     res AS ({last_results_8k_sql()}),
     si AS ({short_interest_sql()}),
     inst AS ({institutional_sql()}),
+    stk AS ({insider_stake_sql()}),
     st AS ({stakes_sql()}),
     cov AS ({stakes_coverage_sql()}),
     f144 AS ({form144_sql()}),
@@ -254,8 +255,16 @@ def informational_sql(ranked: str, insider_window_days: int = 90, checks: bool =
                inst.inst_shares * split_factor(r.cik, inst.inst_period) / split_factor(r.cik, r.price_date)
                    / nullif(r.mcap / nullif(r.close_raw, 0), 0) AS inst_ratio,
                inst.inst_period, inst.inst_known_at, inst.inst_title, inst.inst_holders, inst.inst_holders_new,
-               inst.inst_holders_exited
+               inst.inst_holders_exited,
+               -- Largest officer or director stake: shares on today's basis, put on the price
+               -- date's basis like short interest and 13F.
+               stk.shares_today / split_factor(r.cik, r.price_date)
+                   / nullif(r.mcap / nullif(r.close_raw, 0), 0) AS stake_ratio,
+               stk.share_class AS stake_share_class,
+               stk.owner_name AS top_insider_name, stk.title AS top_insider_title,
+               stk.filed AS top_insider_held_on, stk.owner_cik AS top_insider_cik
         FROM r LEFT JOIN si ON si.cik = r.cik LEFT JOIN inst ON inst.cik = r.cik
+        LEFT JOIN stk ON stk.issuer_cik = r.cik
     ),
     -- A share of shares outstanding only where the count can be trusted: not stale, jumped or
     -- a 20-F/40-F count, and not below the short position itself (cover counts of 1 or 1,000
@@ -271,12 +280,19 @@ def informational_sql(ranked: str, insider_window_days: int = 90, checks: bool =
                     WHEN regexp_matches(coalesce(inst_title, ''), '{INST_ADR_RE}') THEN 'adr'
                     WHEN regexp_matches(coalesce(inst_title, ''), '{INST_CLASS_RE}') THEN 'share_class'
                     WHEN list_has_any(issues, {list(UNTRUSTED_SHARE_ISSUES)}) THEN 'untrusted_shares'
-                    WHEN inst_ratio > 1 THEN 'above_100pct' END AS inst_pct_note
+                    WHEN inst_ratio > 1 THEN 'above_100pct' END AS inst_pct_note,
+               -- Why the stake is not a share of shares outstanding, as for 13F.
+               CASE WHEN top_insider_cik IS NULL THEN NULL
+                    WHEN stake_share_class THEN 'share_class'
+                    WHEN list_has_any(issues, {list(UNTRUSTED_SHARE_ISSUES)}) THEN 'untrusted_shares'
+                    WHEN stake_ratio > 1 THEN 'above_100pct' END AS top_insider_stake_note
         FROM x0
     ),
     x AS (
-        SELECT * EXCLUDE (inst_ratio),
-               CASE WHEN inst_pct_note IS NULL OR inst_pct_note = 'above_100pct' THEN inst_ratio END AS inst_pct
+        SELECT * EXCLUDE (inst_ratio, stake_ratio, stake_share_class),
+               CASE WHEN inst_pct_note IS NULL OR inst_pct_note = 'above_100pct' THEN inst_ratio END AS inst_pct,
+               CASE WHEN top_insider_stake_note IS NULL OR top_insider_stake_note = 'above_100pct'
+                    THEN stake_ratio END AS top_insider_stake
         FROM x1
     )
     SELECT r.*,

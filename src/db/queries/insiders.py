@@ -196,6 +196,64 @@ def cluster_buys_sql(window_days: int = 30, include_unknown_10b5_1: bool = False
     """
 
 
+# A holder with no Form 4 in this many days is presumed gone (officers and directors file at
+# least once a year for their grants); their last holding is not a current stake.
+STAKE_RECENT_DAYS = 730
+# Same pattern as the 13F share-class check (screen.INST_CLASS_RE): a class's shares are not a
+# share of the cover page's count of all shares.
+SHARE_CLASS_RE = r"\bCL(ASS)?\.?\s*[A-Z]\b"
+
+
+def insider_stake_sql() -> str:
+    """Per issuer, the officer or director holding the most non-derivative shares known at $as_of.
+    Binds $as_of. Informational only (AGENTS.md, M12 signals).
+
+    A holding is read from the owner's newest filing for the issuer (by period of report, so a
+    late 4/A for an old trade is not "newest"; filings sharing that period all count), never from
+    older filings: a Form 4 lists the accounts it reports, and an account closed since (a GRAT that
+    paid out) never files a final zero row. Within that day, the last row per account (direct,
+    or each indirect nature, per security title) is summed. Live check (2026-12-05): a last row
+    per account over all history put G-III's CEO at 82% (12% on the newest filing) and doubled
+    Bezos when the title's spacing changed.
+
+    `shares_today` is on today's split basis (split_factor after the holding's date), so holders
+    filed before and after a split compare. `share_class`: a title naming a class (Class A, CL B).
+    Holders with no filing in STAKE_RECENT_DAYS are left out; 10%-owners that are neither officer
+    nor director are left out. Ties go to the lower owner_cik.
+    """
+    return f"""
+    WITH f AS (
+        SELECT *, least(coalesce(txn_date, filed), filed) AS held_on   -- a later trade date is a typo
+        FROM form4_effective($as_of, p_since := $as_of - INTERVAL {STAKE_RECENT_DAYS} DAY)
+        WHERE NOT is_derivative AND shares_owned_following IS NOT NULL
+          AND isfinite(shares_owned_following) AND shares_owned_following >= 0
+        -- The newest filing by period of report, not by filed date: a 4/A filed today for an
+        -- old trade reports the old holding.
+        QUALIFY coalesce(period_of_report, held_on) = max(coalesce(period_of_report, held_on))
+                OVER (PARTITION BY issuer_cik, owner_cik)
+    ),
+    acct AS (
+        SELECT * FROM f
+        QUALIFY row_number() OVER (
+            PARTITION BY issuer_cik, owner_cik, ownership_form, nature_of_ownership,
+                         upper(trim(coalesce(security_title, '')))
+            ORDER BY held_on DESC, filed DESC, accn DESC, line_no DESC) = 1
+    ),
+    owner AS (
+        SELECT issuer_cik, owner_cik, any_value(owner_name) AS owner_name,
+               bool_or(coalesce(is_officer, FALSE)) AS officer, bool_or(coalesce(is_director, FALSE)) AS director,
+               max(officer_title) AS officer_title, max(filed) AS filed,
+               sum(shares_owned_following * split_factor(issuer_cik, held_on)) AS shares_today,
+               bool_or(regexp_matches(upper(coalesce(security_title, '')), '{SHARE_CLASS_RE}')) AS share_class
+        FROM acct GROUP BY issuer_cik, owner_cik
+    )
+    SELECT issuer_cik, owner_cik, owner_name, filed, shares_today, share_class,
+           CASE WHEN officer THEN coalesce(nullif(trim(officer_title), ''), 'Officer') ELSE 'Director' END AS title
+    FROM owner WHERE officer OR director
+    QUALIFY row_number() OVER (PARTITION BY issuer_cik ORDER BY shares_today DESC, owner_cik) = 1
+    """
+
+
 def insider_holdings(con: duckdb.DuckDBPyConnection, as_of: date):
     """Current holdings per (issuer, owner): last row per account, summed across accounts.
 
