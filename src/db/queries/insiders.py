@@ -202,6 +202,12 @@ STAKE_RECENT_DAYS = 730
 # Same pattern as the 13F share-class check (screen.INST_CLASS_RE): a class's shares are not a
 # share of the cover page's count of all shares.
 SHARE_CLASS_RE = r"\bCL(ASS)?\.?\s*[A-Z]\b"
+# Securities some filers report in the non-derivative table that are not shares outstanding
+# (review C1; live 2026-12-05: 1,677 unit rows at 88 issuers in two years). "Restricted Stock" is
+# shares and is kept.
+NOT_SHARES_RE = (r"PREFERRED|RESTRICTED STOCK UNIT|\bRSUS?\b|\bUNITS?\b.*\b(PERFORMANCE|RESTRICTED)\b|"
+                 r"\b(PERFORMANCE|RESTRICTED|DEFERRED|PHANTOM) (STOCK |SHARE )?UNITS?\b|\bPSUS?\b|WARRANT|OPTION|"
+                 r"\bNOTES?\b|DEBENTURE|\bRIGHTS?\b")
 
 
 def insider_stake_sql() -> str:
@@ -218,6 +224,7 @@ def insider_stake_sql() -> str:
 
     `shares_today` is on today's split basis (split_factor after the holding's date), so holders
     filed before and after a split compare. `share_class`: a title naming a class (Class A, CL B).
+    Rows whose title is not shares (NOT_SHARES_RE: units, preferred, options) are left out.
     Holders with no filing in STAKE_RECENT_DAYS are left out; 10%-owners that are neither officer
     nor director are left out. Ties go to the lower owner_cik.
     """
@@ -227,6 +234,7 @@ def insider_stake_sql() -> str:
         FROM form4_effective($as_of, p_since := $as_of - INTERVAL {STAKE_RECENT_DAYS} DAY)
         WHERE NOT is_derivative AND shares_owned_following IS NOT NULL
           AND isfinite(shares_owned_following) AND shares_owned_following >= 0
+          AND NOT regexp_matches(upper(coalesce(security_title, '')), '{NOT_SHARES_RE}')
         -- The newest filing by period of report, not by filed date: a 4/A filed today for an
         -- old trade reports the old holding.
         QUALIFY coalesce(period_of_report, held_on) = max(coalesce(period_of_report, held_on))

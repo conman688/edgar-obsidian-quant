@@ -262,7 +262,7 @@ def informational_sql(ranked: str, insider_window_days: int = 90, checks: bool =
                    / nullif(r.mcap / nullif(r.close_raw, 0), 0) AS stake_ratio,
                stk.share_class AS stake_share_class,
                stk.owner_name AS top_insider_name, stk.title AS top_insider_title,
-               stk.filed AS top_insider_held_on, stk.owner_cik AS top_insider_cik
+               stk.filed AS top_insider_filed, stk.owner_cik AS top_insider_cik
         FROM r LEFT JOIN si ON si.cik = r.cik LEFT JOIN inst ON inst.cik = r.cik
         LEFT JOIN stk ON stk.issuer_cik = r.cik
     ),

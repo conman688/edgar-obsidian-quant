@@ -10,11 +10,11 @@ from datetime import date
 import pytest
 
 from src.db.schema import connect
-from src.screen import screen
 from src.obsidian.sync import sync_vault
 from src.obsidian.writer import split_note
 from tests.test_failure_modes import CIK
-from tests.test_m4_screen import AS_OF, DEI, add_buy, add_company, cheap_company, inst, screen_rows
+from tests.test_m4_screen import (AS_OF, DEI, add_buy, add_company, add_tied, assert_screen_unchanged,
+                                  cheap_company, inst, screen_list, screen_rows)
 
 CEO, DIRECTOR, FUND = 501, 502, 503
 
@@ -54,7 +54,7 @@ def test_the_stake_is_the_top_officers_direct_and_indirect_shares_over_outstandi
                                              (30_000, "I", "By Family Trust", COMMON, None)], name="SMITH JOHN")
     r = row(con)
     assert r["top_insider_stake"] == pytest.approx(0.15)
-    assert (r["top_insider_name"], r["top_insider_title"], r["top_insider_held_on"], r["top_insider_stake_note"]) == (
+    assert (r["top_insider_name"], r["top_insider_title"], r["top_insider_filed"], r["top_insider_stake_note"]) == (
         "SMITH JOHN", "Chief Executive Officer", date(2024, 6, 3), None)
 
 
@@ -102,7 +102,19 @@ def test_a_late_amendment_of_an_old_period_never_replaces_a_newer_filing(con):
     hold(con, "a1a", CEO, date(2024, 8, 20), [(310_000, "D", "", COMMON, date(2024, 1, 8))],
          form_type="4/A", period=date(2024, 1, 8))
     r = row(con)
-    assert r["top_insider_stake"] == pytest.approx(0.15) and r["top_insider_held_on"] == date(2024, 6, 3)
+    assert r["top_insider_stake"] == pytest.approx(0.15) and r["top_insider_filed"] == date(2024, 6, 3)
+
+
+@pytest.mark.parametrize("title, counted", [
+    ("Restricted Stock Units", False), ("RSUs", False), ("Performance Share Units", False),
+    ("Series A Preferred Stock", False), ("Stock Options", False), ("Warrants", False),
+    ("Restricted Stock", True), ("Series C Liberty Formula One Common Stock", True), ("Ordinary Shares", True)])
+def test_only_shares_count_never_units_preferred_or_options_in_table_one(con, title, counted):
+    """Review C1: filers put RSUs, preferred and options in the non-derivative table (live: 1,677
+    unit rows at 88 issuers in two years). They are not shares outstanding."""
+    hold(con, "a1", CEO, date(2024, 6, 3), [(100_000, "D", "", COMMON, date(2024, 6, 1)),
+                                             (500_000, "D", "", title, date(2024, 6, 1))])
+    assert row(con)["top_insider_stake"] == pytest.approx(0.60 if counted else 0.10)
 
 
 def test_a_ten_percent_owner_who_is_not_an_officer_or_director_is_left_out(con):
@@ -167,29 +179,19 @@ def test_more_shares_than_outstanding_are_shown_and_flagged(con):
 
 
 def test_holdings_never_change_status_rank_or_order():
-    """Two tied shortlisted companies (ties go to the lower CIK); the higher CIK gets the larger
-    stake, and a holder in two filings must not duplicate its row (ROADMAP, tests that cannot fail)."""
-    other = CIK + 1
-
+    """ACME between two tied companies (tests.test_m4_screen); a second holder must not
+    duplicate ACME's row."""
     def build(with_holdings):
         c = connect(":memory:")
-        for cik, ticker in ((CIK, "ACME"), (other, "BETA")):
-            add_company(c, cik, ticker, cheap_company())
-            add_buy(c, cik, f"b{cik}")
+        add_company(c, CIK, "ACME", cheap_company())
+        add_buy(c, CIK, "b1")
+        add_tied(c)
         if with_holdings:
-            hold(c, "a1", CEO, date(2024, 6, 3), [(10_000, "D", "", COMMON, date(2024, 6, 1))])
-            hold(c, "a2", CEO, date(2024, 6, 3), [(5_000, "I", "By LLC", COMMON, None)])
-            hold(c, "d1", DIRECTOR, date(2024, 6, 3), [(8_000, "D", "", COMMON, date(2024, 6, 1))],
+            hold(c, "a1", CEO, date(2024, 6, 3), [(400_000, "D", "", COMMON, date(2024, 6, 1))])
+            hold(c, "d1", DIRECTOR, date(2024, 6, 3), [(80_000, "D", "", COMMON, date(2024, 6, 1))],
                  officer=False, director=True)
-            c.execute("""INSERT INTO form4_transactions SELECT * REPLACE ('x' || accn AS accn, ? AS issuer_cik,
-                         shares_owned_following * 40 AS shares_owned_following) FROM form4_transactions
-                         WHERE accn IN ('a1', 'a2', 'd1')""", [other])
-        rel = screen(c, AS_OF)
-        return [(r["cik"], r["status"], r["rank"], r["failed_filters"], r["issues"], r["flags"], r["signals"])
-                for r in (dict(zip(rel.columns, t)) for t in rel.fetchall())]
-    with_h, without = build(True), build(False)
-    assert [(cik, status, rank) for cik, status, rank, *_ in without] == [(CIK, "shortlist", 1), (other, "shortlist", 2)]
-    assert with_h == without
+        return screen_list(c, lambda r: (r["status"], r["failed_filters"], r["issues"], r["flags"], r["signals"]))
+    assert_screen_unchanged(build)
 
 
 def test_company_note_shows_the_stake_and_a_resync_writes_nothing(con, tmp_path):

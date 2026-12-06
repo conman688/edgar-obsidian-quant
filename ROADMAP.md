@@ -870,8 +870,9 @@ Phase B: medium effort (after Phase A)
    the value thesis, and with a 57% survivorship gap the backtest flatters winner strategies most.
    The one piece that fits the thesis is kept: `top_insider_stake`, the officer or director holding
    the most shares, from their newest Form 4 filing day. Built on `feat/insider-stake`.
-   - Live 2026-12-05: 3,478 of 4,164 rows have a holder and 2,127 a stake (324 at 10% or more);
-     566 are one share class and 760 have an untrusted share count; 3 are above 100%.
+   - Live 2026-12-05: 3,472 of 4,164 rows have a holder and 2,124 a stake (324 at 10% or more);
+     567 are one share class and 756 have an untrusted share count; 3 are above 100%.
+   - Status: PR #103, self-review `reviews/M12-12-insider-stake.md`.
    - Spot checks: AMZN Bezos 8.2%, NVDA Huang 3.4%, ORCL Ellison 38.3%, GIII Goldfarb 12.1%.
    - Gaps: Form 3 is not loaded (A1b), so a holder who has not traded since the IPO is unknown.
    - Next, only with a pre-registration: the stake as an M13 candidate signal on the value screen.
