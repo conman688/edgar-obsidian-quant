@@ -32,11 +32,14 @@ import numpy as np
 
 from src import nt8k_check
 from src.backtest import VARIANTS
-from src.db.queries import EVENT_ITEMS, index_known_sql
+from src.db.queries import EVENT_ITEMS, STAKE_RECENT_DAYS, index_known_sql
 from src.screen import informational_sql, rank_sql
 
 BLOCK, DRAWS, SEED, ALPHA = 12, 10_000, 20261130, 0.05
-SIGNALS = ("going_concern", "late_filing", "8k_red_flag", "cluster_sell", "new_13d")
+SIGNALS = ("going_concern", "late_filing", "8k_red_flag", "cluster_sell", "new_13d", "low_insider_stake")
+# low_insider_stake (reports/m13-stake-plan-2026-12-06.md): the largest officer or director stake
+# below this share of shares outstanding is positive. Fixed by the plan, never tuned.
+LOW_STAKE = 0.10
 RED_FLAG_ITEMS = ("4.01", "4.02", "2.06", "3.01")
 RED_FLAGS = tuple(EVENT_ITEMS[i][0] for i in RED_FLAG_ITEMS)
 MIN_KNOWN_SHARE, MIN_POSITIVE_PICKS = 0.75, 5
@@ -176,6 +179,21 @@ def routine_known_sql(as_of: date, window_days: int = 90) -> str:
     return index_known_sql("form4", lookback, end_lag_days=1, missing_in_window=True)
 
 
+def stake_known_sql() -> str:
+    """Form 4 coverage for low_insider_stake (stake plan 2026-12-06): complete from as_of - 731
+    days through as_of - 1, the window `insider_stake_sql` reads, with no indexed filing of a
+    priced company left unloaded in it."""
+    return index_known_sql("form4", STAKE_RECENT_DAYS, end_lag_days=1, missing_in_window=True)
+
+
+def low_stake_label(stake: float | None, note: str | None, known: bool) -> bool | None:
+    """Positive below LOW_STAKE, negative from LOW_STAKE to 100%; unknown with Form 4 not complete
+    for the window, no holder, or any note (share_class, untrusted_shares, above_100pct)."""
+    if not known or stake is None or note is not None:
+        return None
+    return stake < LOW_STAKE
+
+
 def labels(con: duckdb.DuckDBPyConnection, ranked: str, as_of: date, insider_window_days: int = 90,
            index: "nt8k_check.IndexCheck | None" = None, use_index: bool = True) -> dict:
     """{cik: {signal: True | False | None}} for `ranked`'s shortlist on as_of. None is unknown.
@@ -186,10 +204,11 @@ def labels(con: duckdb.DuckDBPyConnection, ranked: str, as_of: date, insider_win
         WITH i AS ({informational_sql(f"SELECT * FROM {ranked} WHERE as_of = $as_of AND status = 'shortlist'",
                                       insider_window_days, checks=False)})
         SELECT cik, signals, going_concern, holders_13d IS NOT NULL AS has_13d,
-               ({routine_known_sql(as_of, insider_window_days)}) AS cluster_known
+               ({routine_known_sql(as_of, insider_window_days)}) AS cluster_known,
+               top_insider_stake, top_insider_stake_note, ({stake_known_sql()}) AS stake_known
         FROM i""", {"as_of": as_of}).fetchall()
     out = {}
-    for cik, sig, gc, has_13d, cluster_known in rows:
+    for cik, sig, gc, has_13d, cluster_known, stake, stake_note, stake_known in rows:
         sig = set(sig or [])
         out[cik] = {
             "going_concern": gc,
@@ -197,6 +216,7 @@ def labels(con: duckdb.DuckDBPyConnection, ranked: str, as_of: date, insider_win
             "8k_red_flag": True if sig & set(RED_FLAGS) else None,
             "cluster_sell": ("cluster_sell" in sig) if cluster_known else None,
             "new_13d": None,          # unproved on this head (Codex C10; see source_coverage)
+            "low_insider_stake": low_stake_label(stake, stake_note, stake_known),
         }
     if not use_index:
         return out
@@ -353,11 +373,12 @@ def source_coverage(con: duckdb.DuckDBPyConnection, dates: list[date],
     late_filing and 8k_red_flag are known by step 5's index check (src/nt8k_check.py), read from
     the database, never from a flag (Codex C3); with no quarter read they stay unproved."""
     from src.db.queries import going_concern_coverage_sql
-    known: dict[str, list[bool]] = {"going_concern": [], "cluster_sell": []}
+    known: dict[str, list[bool]] = {"going_concern": [], "cluster_sell": [], "low_insider_stake": []}
     for d in dates:
         p = {"as_of": d}
         known["going_concern"].append(bool(con.execute(f"SELECT fsn_through IS NOT NULL FROM ({going_concern_coverage_sql()})", p).fetchall()[0][0]))
         known["cluster_sell"].append(bool(con.execute(f"SELECT {routine_known_sql(d)}", p).fetchall()[0][0]))
+        known["low_insider_stake"].append(bool(con.execute(f"SELECT {stake_known_sql()}", p).fetchall()[0][0]))
     index = index if index is not None else nt8k_check.load(con)
     for s in nt8k_check.SOURCES:
         if index is not None:
