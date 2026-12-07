@@ -308,8 +308,10 @@ def test_a_10k_published_after_as_of_is_never_read(con, tmp_path):
     # The August file is published 2024-09-04, the day after AS_OF: its 10-K is not known yet.
     load_window(con, tmp_path, [neutral("a0", "2023-08-01"), tenk("a1", "2024-08-20", GC_TEXT)],
                 published={"2024_08_notes": "2024-09-04"})
+    # a1 was filed on EDGAR by AS_OF, so a0's reading no longer stands (fix 10): unknown, not False.
     r = row(con)
-    assert (r["going_concern"], r["gc_10k_accn"], r["fsn_through"]) == (False, "a0", date(2024, 7, 31))
+    assert (r["going_concern"], r["gc_10k_accn"], r["fsn_through"], r["gc_newer_10k_filed"]) == (
+        None, "a0", date(2024, 7, 31), date(2024, 8, 20))
     assert row(con, date(2024, 9, 4))["going_concern"] is True
 
 
@@ -666,3 +668,49 @@ def test_r3_c3_our_in_a_comma_list_counts_without_the_name():
     s = ("Substantial doubt exists about our, our parent, Parent Networks, and our ultimate parent, Topco, "
          "ability to continue as a going concern.")
     assert gc._subject(s, "ACME CORPORATION") == "issuer"
+
+
+# --- ROADMAP M13 item 10, fix 10: a newer 10-K filed by as_of, not read yet ------------------
+
+def tenk_fact(con, accn, filed, form="10-K", cik=CIK):
+    """A 10-K known from companyfacts (xbrl_facts) only: filed by as_of, not yet in a notes zip."""
+    con.execute("""INSERT INTO xbrl_facts VALUES (?, 'us-gaap', 'Revenues', 'USD', DATE '2023-07-01',
+                   DATE '2024-06-30', 365, 'annual', 2024, 'FY', ?, ?, ?, NULL, 1.0)""",
+                [cik, form, accn, date.fromisoformat(filed)])
+
+
+def test_a_newer_10k_filed_by_as_of_leaves_the_reading_unknown(con, tmp_path):
+    """Reviewer, verified live: 56 companies at 2026-10-31 showed an older 10-K's label (23 `gc`)
+    although a newer 10-K was filed. The notes zip covers to 2024-08-31; a 10-K filed 2024-09-02
+    is public by AS_OF, so the older reading is no longer the company's."""
+    load_window(con, tmp_path, [tenk("a1", "2023-09-01", GC_TEXT)])
+    tenk_fact(con, "a2", "2024-09-02")
+    r = row(con)
+    assert (r["going_concern"], r["gc_label"], r["gc_newer_10k_filed"]) == (None, None, date(2024, 9, 2))
+    assert (r["gc_10k_filed"], r["gc_10k_accn"]) == (date(2023, 9, 1), "a1")
+    assert "going_concern" not in r["signals"]
+
+
+@pytest.mark.parametrize("filed, form, newer", [
+    ("2024-09-04", "10-K", None),            # filed after AS_OF
+    ("2024-03-01", "10-K", None),            # the read 10-K's own day, or older
+    ("2024-09-02", "10-K/A", None),          # an amendment is not a new annual report
+    ("2024-09-02", "10-Q", None),
+    ("2024-09-02", "10-KT", date(2024, 9, 2))])
+def test_only_an_original_10k_or_10kt_filed_after_the_read_one_and_by_as_of_counts(con, tmp_path, filed, form, newer):
+    load_window(con, tmp_path, [tenk("a1", "2024-03-01", GC_TEXT)])
+    tenk_fact(con, "x1", filed, form=form)
+    r = row(con)
+    assert r["gc_newer_10k_filed"] == newer
+    assert r["going_concern"] is (None if newer else True)
+
+
+def test_the_note_says_a_newer_10k_is_not_read_yet(con, tmp_path):
+    add_buy(con, CIK, "b1")
+    load_window(con, tmp_path, [tenk("a1", "2023-09-01", GC_TEXT)])
+    tenk_fact(con, "a2", "2024-09-02")
+    sync_vault(con, tmp_path / "v", AS_OF)
+    note = (tmp_path / "v" / "Companies" / "ACME.md").read_text()
+    assert ("Going-concern reading unknown: the 10-K filed 2024-09-02 is not in SEC's Financial Statement and Notes "
+            "text yet; the newest one read, filed 2023-09-01, no longer stands.") in note
+    assert dict(split_note(note)[0])["going_concern"] is None
