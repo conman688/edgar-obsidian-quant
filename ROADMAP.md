@@ -1464,6 +1464,12 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
             an other-impairment line is read for 2,103 (816 before); `impairment` flags 351 (223
             before, 128 new, 0 lost); unknown 2,336 (2,817 before), 2,147 of them because
             GoodwillImpairmentLoss is not tagged; the screen is unchanged.
+            Acquisitions (`feat/acquisition-tags`, user 2026-12-07): the cash paid is also read
+            from PaymentsToAcquireBusinessesGross, then PaymentsToAcquireBusinessesAndInterestIn-
+            Affiliates, when net of cash is not tagged (never consideration transferred, which
+            includes shares). Live, read-only, 2026-12-04, of 3,518 fresh companies: not checked
+            2,205 (2,302 before); `acquisitive` flags 125 (107, 18 new, 0 lost). Most of the rest
+            likely made no acquisition, so tag nothing: not read as 0.
           - 13F CUSIP mapping: won't fix. The mapping is keyed on today's ticker (`price_status`),
             so it needs later sightings to tie a ticker to its old CUSIPs. Clamped to as_of, META at
             2021-12-31 would map to the Roundhill ETF's 53656F417 (seen as META from 2021-07-02)

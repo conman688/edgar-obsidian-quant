@@ -474,3 +474,36 @@ def test_the_note_names_the_largest_impairment_line(fcon, tmp_path):
     sync_vault(fcon, tmp_path, AS_OF)
     text = (tmp_path / "Companies" / "ACME.md").read_text()
     assert "| Other impairment, largest line | $400k (ImpairmentOfIntangibleAssetsExcludingGoodwill) |" in text
+
+
+# --- acquisitions: the cash paid, under any of its three us-gaap tags ---------------------
+
+def retag_acquisitions(con, lines: dict[str, float]) -> None:
+    """Replace FY2023's PaymentsToAcquireBusinessesNetOfCashAcquired (2M) with the given lines."""
+    for tag, v in lines.items():
+        con.execute("INSERT INTO xbrl_facts SELECT * REPLACE (? AS tag, ? AS value) FROM xbrl_facts "
+                    "WHERE tag = 'PaymentsToAcquireBusinessesNetOfCashAcquired'", [tag, v])
+    con.execute("DELETE FROM xbrl_facts WHERE tag = 'PaymentsToAcquireBusinessesNetOfCashAcquired'")
+
+
+@pytest.mark.parametrize("tag", ["PaymentsToAcquireBusinessesGross",
+                                 "PaymentsToAcquireBusinessesAndInterestInAffiliates"])
+def test_acquisitions_are_read_from_the_gross_or_affiliates_line_when_net_is_not_tagged(fcon, tag):
+    """Live (10-Ks filed 2025-06 to 2026-12): 130 filers tag only the gross line, 27 only the one
+    with affiliates; their acquisitive check was "not checked"."""
+    retag_acquisitions(fcon, {tag: 1_500_000})
+    f = forensics(fcon, [CIK], AS_OF)[CIK]
+    assert f["acquisitions"] == 1_500_000
+    assert "acquisitive" in assess(f, {"mcap": 12_000_000, "cash_like": 6_000_000})["flags"]
+
+
+def test_net_of_cash_acquired_wins_when_a_filing_tags_both(fcon):
+    fcon.execute("INSERT INTO xbrl_facts SELECT * REPLACE ('PaymentsToAcquireBusinessesGross' AS tag, 9e6 AS value) "
+                 "FROM xbrl_facts WHERE tag = 'PaymentsToAcquireBusinessesNetOfCashAcquired'")
+    assert forensics(fcon, [CIK], AS_OF)[CIK]["acquisitions"] == 2_000_000
+
+
+def test_consideration_transferred_is_not_cash_paid(fcon):
+    """BusinessCombinationConsiderationTransferred1 includes shares issued: not read."""
+    retag_acquisitions(fcon, {"BusinessCombinationConsiderationTransferred1": 5_000_000})
+    assert forensics(fcon, [CIK], AS_OF)[CIK]["acquisitions"] is None
