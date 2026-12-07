@@ -507,3 +507,44 @@ def test_consideration_transferred_is_not_cash_paid(fcon):
     """BusinessCombinationConsiderationTransferred1 includes shares issued: not read."""
     retag_acquisitions(fcon, {"BusinessCombinationConsiderationTransferred1": 5_000_000})
     assert forensics(fcon, [CIK], AS_OF)[CIK]["acquisitions"] is None
+
+
+# --- ROADMAP item 12: a ratio to market cap needs a market cap the screen trusts ---------------
+
+@pytest.mark.parametrize("issue", ["implausible_shares", "one_class_shares", "multi_class_unverified",
+                                   "stale_shares", "share_jump", "foreign_filer", "priced_security_not_common",
+                                   "price_break"])
+def test_an_untrusted_market_cap_leaves_the_ratio_checks_unknown(issue):
+    # FOXA, 2026-12-04: two counted classes, so the screen fell back to a 2019 count of 1 share; a
+    # $68 market cap made every acquisition and impairment line "large".
+    r = assess(_flows(acq=50, goodwill=60, other=0), {"mcap": 68, "cash_like": 10, "issues": [issue]})
+    assert (r["flags"], r["unknown"]) == ([], ["acquisitive", "impairment"])
+    assert r["mcap_untrusted"] == [issue]
+    assert r["buyback_yield"] is None and r["acquisitions_to_mcap"] is None
+
+
+def test_an_untrusted_market_cap_still_checks_the_debt_wall():
+    f = _flows(acq=50, goodwill=60, other=0) | {"debt_due": [100, 0, None, None, None, None]}
+    r = assess(f, {"mcap": None, "cash_like": 10, "issues": ["missing_shares"]})
+    assert (r["flags"], r["unknown"], r["due_soon"]) == (["debt_wall"], ["acquisitive", "impairment"], 100)
+
+
+@pytest.mark.parametrize("issue", ["stale_price", "price_feed_stale"])
+def test_an_old_quote_is_still_a_market_cap_of_the_right_security(issue):
+    r = assess(_flows(acq=150, goodwill=0, other=0), {"mcap": 1000, "cash_like": 10, "issues": [issue]})
+    assert (r["flags"], r["unknown"], r["mcap_untrusted"]) == (["acquisitive"], [], [])
+
+
+def test_the_note_says_the_market_cap_is_untrusted_not_that_nothing_was_tagged(fcon, tmp_path):
+    from src.obsidian.sync import sync_vault
+    from tests.test_m4_screen import add_buy
+    from tests.test_m6_vault import fm
+    add_buy(fcon, CIK, "0001234-24-000001")
+    fcon.execute("UPDATE xbrl_facts SET value = 500 WHERE tag = 'EntityCommonStockSharesOutstanding'")
+    sync_vault(fcon, tmp_path, AS_OF)
+    note = tmp_path / "Companies" / "ACME.md"
+    assert fm(note)["forensic_flags"] == ["debt_wall"]
+    assert fm(note)["forensic_unknown"] == ["acquisitive", "impairment"]
+    text = note.read_text()
+    assert "Not checked (market cap untrusted: implausible_shares): acquisitive, impairment." in text
+    assert "no value tagged" not in text

@@ -13,7 +13,7 @@ from src.db.schema import connect
 from src.obsidian.sync import sync_vault
 from src.obsidian.writer import split_note
 from tests.test_failure_modes import CIK
-from tests.test_m4_screen import (AS_OF, DEI, add_buy, add_company, add_tied, assert_screen_unchanged,
+from tests.test_m4_screen import (AS_OF, DEI, GAAP, add_buy, add_company, add_tied, assert_screen_unchanged,
                                   cheap_company, inst, screen_list, screen_rows)
 
 CEO, DIRECTOR, FUND = 501, 502, 503
@@ -161,6 +161,21 @@ def test_a_stake_is_not_a_share_of_an_untrusted_count():
     assert "stale_shares" in r["issues"]
     assert (r["top_insider_stake"], r["top_insider_stake_note"], r["top_insider_name"]) == (
         None, "untrusted_shares", "SMITH JOHN")
+
+
+@pytest.mark.parametrize("shares_tag, shares, issue", [
+    ((GAAP, "CommonStockSharesOutstanding"), 1_000_000, "one_class_shares"),   # a balance-sheet count of one class
+    ((DEI, "EntityCommonStockSharesOutstanding"), 500, "implausible_shares"),   # FOXA: a 2019 count of 1 share
+])
+def test_a_stake_is_not_a_share_of_a_count_the_screen_doubts(shares_tag, shares, issue):   # ROADMAP item 12
+    c = connect(":memory:")
+    tags = cheap_company(shares_tag=shares_tag)
+    tags[(*shares_tag, "shares")] = [inst("2024-07-25", shares)]
+    add_company(c, CIK, "ACME", tags)
+    hold(c, "a1", CEO, date(2024, 6, 3), [(150, "D", "", COMMON, date(2024, 6, 1))], name="SMITH JOHN")
+    r = row(c)
+    assert issue in r["issues"]
+    assert (r["top_insider_stake"], r["top_insider_stake_note"]) == (None, "untrusted_shares")
 
 
 @pytest.mark.parametrize("title, note", [("Class A Common Stock", "share_class"), ("CL B", "share_class"),

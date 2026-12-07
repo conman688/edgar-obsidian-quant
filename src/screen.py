@@ -120,12 +120,17 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known",
 # that fails on a suspect input is not a verified failure: the row is quarantined and the filter is
 # listed in suspect_failed_filters. A failure on a clean input stays a fail. penny_price is a rule,
 # not doubt about the data, so it suspects nothing. The insider filter has no data issue yet.
-_PRICE_ISSUES = ("stale_price", "price_feed_stale", "price_break", "ticker_change", "held_source_action")
+# An old quote is still the right security on the right basis; the others may not be (a break, a
+# switch of symbol, an unresolved split).
+_PRICE_AGE_ISSUES = ("stale_price", "price_feed_stale")
+_PRICE_ISSUES = _PRICE_AGE_ISSUES + ("price_break", "ticker_change", "held_source_action")
 # The quote is of another security, or of one the cover lists as two kinds (shortlist fix 6b):
 # every gate that reads the quote doubts it, drawdown included (Codex C6).
 _SECURITY_ISSUES = ("priced_security_not_common", "priced_security_conflict")
-_MCAP_ISSUES = _PRICE_ISSUES + _SECURITY_ISSUES + ("missing_shares", "stale_shares", "share_jump", "foreign_filer",
-                                                   "implausible_shares", "one_class_shares", "multi_class_unverified")
+_MCAP_ISSUES = _PRICE_ISSUES + _SECURITY_ISSUES + UNTRUSTED_SHARE_ISSUES
+# A market cap that may be off by any factor, not only out of date: forensics rates nothing against it
+# (ROADMAP item 12, FOXA's $68 market cap flagged every acquisition and impairment line).
+MCAP_UNTRUSTED_ISSUES = tuple(i for i in _MCAP_ISSUES if i not in _PRICE_AGE_ISSUES)
 _BALANCE_ISSUES = ("missing_cash", "stale_cash", "missing_debt", "stale_debt", "debt_sources_disagree",
                    "stale_balance_sheet")
 GATE_ISSUES = {

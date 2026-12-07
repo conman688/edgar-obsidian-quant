@@ -1498,6 +1498,15 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
     `acquisitive` and `impairment` flag on it. Find the cause (share classes or share count), count
     the companies it touches live and at past month-ends, then fix test-first. It feeds every
     valuation ratio, so the backtest.
+    Done (`fix/multiclass-mcap`, self-reviewed in reviews/R12-untrusted-mcap.md). Cause: FOXA tags
+    two cover classes, only FOXA is priced (`multi_class_unverified`), and valuation fell back to
+    a 2019 DEI count of 1 share ($68). Unverified classes now give no market cap, as README says;
+    one list of untrusted share issues feeds the gates, 13F/short/stake shares and forensics,
+    which no longer rates against an untrusted cap. Live, read-only: 15 rows at 2026-12-04 and 3
+    at 2026-10-31 lose the fallback, 0 at 2014-06-30, 2018-12-31 and 2022-06-30; status and rank
+    unchanged at all five, so no backtest pick moves. Forensics 2026-12-04: `impairment` 351 to
+    186, `acquisitive` 125 to 88 (all on fail or quarantine rows; `share_jump` behind 125).
+    Not built: pricing a second class (FOX) for the ROADMAP's second proved case.
 13. Triage the open PRs #52, #32, #31, #29, #26, #25, #15 against main (the M9 gate that held #25
     and #26 has passed; #25 looks superseded by M11): a recommendation each, the user decides.
 14. Optional: the goodwill impairment line stays "Not checked" for 2,147 of 3,518 companies with no

@@ -11,8 +11,11 @@ from datetime import date
 # M12-A3: short interest as a share of shares outstanding that counts as high, and how old the
 # newest cycle may be (3 cycles) before a company is treated as having none.
 HIGH_SHORT_INTEREST = 0.10
-# Screen issues that make the cover-page share count unusable as a denominator.
-UNTRUSTED_SHARE_ISSUES = ("stale_shares", "share_jump", "foreign_filer")
+# Screen issues that make the share count unusable as a denominator: missing, stale, jumped, a
+# 20-F/40-F count, a typo count, one class's balance-sheet count, or classes counted but not priced
+# (ROADMAP item 12, FOXA: a 2019 count of 1 share). The screen's market-cap gates read the same list.
+UNTRUSTED_SHARE_ISSUES = ("missing_shares", "stale_shares", "share_jump", "foreign_filer", "implausible_shares",
+                          "one_class_shares", "multi_class_unverified")
 SHORT_INTEREST_MAX_AGE_DAYS = 45
 
 

@@ -191,7 +191,7 @@ Read by fixed rules from the 10-K's text, not by a person, and from SEC's bulk z
 {% elif fx.stale %}Latest fiscal year ends {{ fx.fy_end }}: too old to judge.
 {% else %}Fiscal year ending {{ fx.fy_end }}{% if fa.flags %}. Check by hand: {{ fa.flags | join(", ") }}{% endif %}.
 {% if "debt_wall" in fa.unknown %}Debt due within 2 years against cash: unknown (cash or a maturity bucket is missing).
-{% endif %}{% set unchecked = fa.unknown | reject("equalto", "debt_wall") | list %}{% if unchecked %}Not checked (no value tagged for the year): {{ unchecked | join(", ") }}.
+{% endif %}{% set unchecked = fa.unknown | reject("equalto", "debt_wall") | list %}{% if unchecked and fa.mcap_untrusted %}Not checked (market cap untrusted: {{ fa.mcap_untrusted | join(", ") }}): {{ unchecked | join(", ") }}.{% elif unchecked %}Not checked (no value tagged for the year): {{ unchecked | join(", ") }}.
 {% endif %}
 | | |
 |---|---|
