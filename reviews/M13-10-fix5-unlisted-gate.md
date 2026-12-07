@@ -6,7 +6,7 @@ Status: resolved
 
 ## Request (Claude)
 
-- Branch: `fix/m13-nt8k-unlisted-gate`  PR: (see the PR that adds this file)
+- Branch: `fix/m13-nt8k-unlisted-gate`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/106
 - Diff: `git diff origin/main..fix/m13-nt8k-unlisted-gate`
 - Tests: `uv run pytest` (full suite, local) and CI
 
