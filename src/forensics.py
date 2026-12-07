@@ -15,6 +15,7 @@ from datetime import date
 import duckdb
 
 from src.db.pit import Policy, concepts_sql
+from src.screen import MCAP_UNTRUSTED_ISSUES
 
 FLOWS = {"buybacks": "buybacks_paid", "acquisitions": "acquisitions_paid",
          "goodwill_impairment": "goodwill_impairment"}
@@ -86,10 +87,18 @@ def assess(f: dict, row: dict) -> dict:
     `acquisitive` when acquisitions are missing; `impairment` when an impairment line is missing
     and no known line flags. A missing input never counts as zero: a year with no tag may have
     none, or tag it under a concept not read here (live 2026-12-04: 793 10-Ks since 2025-06 tag
-    ImpairmentOfLongLivedAssetsHeldForUse). M13 item 10 fix 11."""
+    ImpairmentOfLongLivedAssetsHeldForUse). M13 item 10 fix 11.
+
+    `mcap_untrusted` lists the row's issues that make its market cap unusable (ROADMAP item 12):
+    with any, or no market cap, `acquisitive` and `impairment` are unknown and no ratio is given.
+    The debt wall is checked against cash either way."""
     mcap, cash = row.get("mcap"), row.get("cash_like")
-    if f["stale"] or not mcap:
-        return {"buyback_yield": None, "acquisitions_to_mcap": None, "due_soon": None, "flags": [], "unknown": []}
+    untrusted = [i for i in row.get("issues") or [] if i in MCAP_UNTRUSTED_ISSUES]
+    if f["stale"]:
+        return {"buyback_yield": None, "acquisitions_to_mcap": None, "due_soon": None, "flags": [], "unknown": [],
+                "mcap_untrusted": untrusted}
+    if not mcap:
+        untrusted = untrusted or ["missing_shares"]
     buckets = f["debt_due"][:WALL_YEARS]
     known = sum(v for v in buckets if v is not None)
     complete = None not in buckets
@@ -98,6 +107,9 @@ def assess(f: dict, row: dict) -> dict:
         flags.append("debt_wall")                    # true whatever the missing buckets hold
     elif cash is None or not complete:
         unknown.append("debt_wall")
+    if untrusted:
+        return {"buyback_yield": None, "acquisitions_to_mcap": None, "due_soon": known if complete else None,
+                "flags": flags, "unknown": unknown + ["acquisitive", "impairment"], "mcap_untrusted": untrusted}
     if f["acquisitions"] is None:
         unknown.append("acquisitive")
     elif f["acquisitions"] >= ACQUISITIVE * mcap:
@@ -109,4 +121,4 @@ def assess(f: dict, row: dict) -> dict:
         unknown.append("impairment")
     return {"buyback_yield": f["buybacks"] / mcap if f["buybacks"] is not None else None,
             "acquisitions_to_mcap": f["acquisitions"] / mcap if f["acquisitions"] is not None else None,
-            "due_soon": known if complete else None, "flags": flags, "unknown": unknown}
+            "due_soon": known if complete else None, "flags": flags, "unknown": unknown, "mcap_untrusted": []}
