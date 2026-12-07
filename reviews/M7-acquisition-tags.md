@@ -54,7 +54,20 @@ Status: resolved
 - **C1 accepted as stated.** Gross is read only when net is not tagged, so the two never compete
   for one filing. Gross can exceed net by the target's cash. The flag is "check by hand" at 10% of
   market cap, and live gives 18 new flags.
-- **C2 unfounded.** `grep acquisitions_paid src` shows only `schema.py` and `forensics.py`.
+- **C2 accepted: it also feeds the screen. Checked; no change.** `acquisitions_paid` also feeds
+  `capex_scope_unclear` (`queries/fundamentals.py`, `gen_legs`): the generic investing total is
+  explained when it equals capex plus acquisitions. More tags can explain more totals, so status,
+  rank and issues were checked on every row, live and read-only, main against this branch:
+
+  | Screen date | Rows | Changed |
+  |---|---|---|
+  | 2014-06-30 | 2,024 | 0 |
+  | 2018-12-31 | 2,541 | 0 |
+  | 2022-06-30 | 3,420 | 0 |
+  | 2026-12-04 | 4,164 | 0 |
+
+  Seed rows are data, not `metrics_sql` text, so the pin test is unaffected. `concept_map` is a
+  static input of the snapshot hash, which already moved with the impairment rows.
 
 ## Re-check (Codex)
 

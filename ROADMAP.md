@@ -1469,7 +1469,9 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
             Affiliates, when net of cash is not tagged (never consideration transferred, which
             includes shares). Live, read-only, 2026-12-04, of 3,518 fresh companies: not checked
             2,205 (2,302 before); `acquisitive` flags 125 (107, 18 new, 0 lost). Most of the rest
-            likely made no acquisition, so tag nothing: not read as 0.
+            likely made no acquisition, so tag nothing: not read as 0. `acquisitions_paid` also
+            explains the generic capex total (`capex_scope_unclear`); the screen is unchanged at
+            2014-06-30, 2018-12-31, 2022-06-30 and 2026-12-04 (0 rows of 2,024 to 4,164).
           - 13F CUSIP mapping: won't fix. The mapping is keyed on today's ticker (`price_status`),
             so it needs later sightings to tie a ticker to its old CUSIPs. Clamped to as_of, META at
             2021-12-31 would map to the Roundhill ETF's 53656F417 (seen as META from 2021-07-02)
