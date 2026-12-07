@@ -1416,9 +1416,19 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
          (`insiders.py:66`, `p.close_raw IS NULL OR ...`). Reviewer: 70 live buys fail against the
          prior 5 days' closes (MESO: $1.42 against $14.81); none shortlisted today. Compare with
          the latest close within 5 days. Changes conviction buys, so the screen.
+         Done (`fix/insider-price-check`): an ASOF join to the latest close on or before the trade
+         date, used when it is within `PRICE_CHECK_DAYS` (5), on the trade date's share basis; buys
+         and sells. Live, read-only, 2026-12-04: 73 of 389,133 buys and 22 sales over all history
+         drop; the screen's 4,164 rows keep status and rank (shortlist DINO, LPG, GIII). The
+         snapshot hash moves, so every backtest month recomputes once.
       9. Price breaks are caught only upward (`backtest.py:256`): a missed forward split shows as
          -90%. Reviewer: 156 one-day drops of 90% or more across 111 CIKs; about 0.06 pp on the
          benchmark; no pick. Also break on `a * PRICE_BREAK <= prev`.
+         Won't fix (Claude, user deferred, 2026-12-06). Live, read-only: the 156 drops include
+         real crashes (IFRX 2019-06-05, $37.29 to $3.06; ZDAI 65x; CTOR 12.7x), and price alone
+         cannot tell one from a missed split. A missed forward split is a false loss (conservative);
+         breaking on a real crash hides a real loss and raises E (a pick month with no return
+         leaves E). The upward rule stays, for the opposite reason.
     - Informational signals (no M13 input):
       10. `going_concern_sql` (`queries/filings.py:46-47`) reads the newest 10-K filed by
           `fsn_through`, so a newer 10-K filed by as_of is skipped and the older label shows

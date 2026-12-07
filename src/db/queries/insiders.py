@@ -26,8 +26,8 @@ def conviction_buys_sql(window_days: int = 30, include_unknown_10b5_1: bool = Fa
     Code 'P' means open-market *or private* purchase, so it also covers IPO
     allocations, private placements and funds buying into deals. Kept: officers and
     directors buying common stock, outside 10b5-1 plans, with no offering named in
-    the footnotes, at a price within 0.5-2x that day's close when one is stored
-    (catches totals typed into the price field).
+    the footnotes, at a price within 0.5-2x the latest close of the 5 days up to the trade date
+    when one is stored (catches totals typed into the price field).
     """
     # Before 2023-04-01 no checkbox existed: NULL means "no plan footnote", accept it.
     # After that date the box is mandatory, so NULL means a parse gap: reject by default.
@@ -37,17 +37,25 @@ def conviction_buys_sql(window_days: int = 30, include_unknown_10b5_1: bool = Fa
         SELECT t.accn, t.line_no, t.issuer_cik, t.owner_cik, t.owner_name, t.is_officer, t.is_director,
                t.officer_title, t.txn_date, t.filed, t.shares, t.price, t.shares * t.price AS usd, t.is_10b5_1
         FROM form4_effective($as_of, p_since := $as_of - INTERVAL {int(window_days)} DAY) t
-        LEFT JOIN prices p ON p.cik = t.issuer_cik AND p.price_date = t.txn_date
+        ASOF LEFT JOIN prices p ON p.cik = t.issuer_cik AND p.price_date <= t.txn_date
         WHERE {_open_market_trade("P", "A", window_days, plan_filter)}
     """
+
+
+# The price check reads the latest close on or before the trade date, this many days back at most
+# (ROADMAP M13 item 10 fix 8: 70 live buys had no close on their own date, MESO $1.42 against
+# $14.81). Older than that, the price cannot be judged and the trade counts.
+PRICE_CHECK_DAYS = 5
 
 
 def _open_market_trade(code: str, acq_disp: str, window_days: int | None, plan_filter: str | None = None) -> str:
     """WHERE clause shared by buys and sells over form4_effective t LEFT JOIN prices p: an
     officer's or director's common-stock trade with this code, dated in the window (None:
-    any date) and not after its filing, priced within 0.5-2x that day's close when one is
-    stored, with no offering named in the footnotes, and a finite amount below 1e30 (a parsed
-    price of inf on a date with no close crashed the exact sums; review FIX-screen-determinism C1).
+    any date) and not after its filing, priced within 0.5-2x the latest close on or before the
+    trade date when one is stored in the PRICE_CHECK_DAYS before it (on the trade date's share
+    basis; the caller joins it ASOF as p), with no offering named in the footnotes, and a finite
+    amount below 1e30 (a parsed price of inf on a date with no close crashed the exact sums;
+    review FIX-screen-determinism C1).
 
     The backtest's snapshot fingerprint hashes this SQL, so a changed text discards every cached
     month (review M12-A1 C1): test_backtest_metrics_sql_is_unchanged pins it."""
@@ -63,7 +71,11 @@ def _open_market_trade(code: str, acq_disp: str, window_days: int | None, plan_f
                                  '(?i)preferred|warrant|note|debenture|unit|right|option')
           AND NOT regexp_matches(coalesce(t.footnotes, ''),
                                  '(?i)initial public offering|\\bIPO\\b|private placement|underwritten|registered direct|public offering|subscription agreement|securities purchase agreement')
-          AND (p.close_raw IS NULL OR t.price BETWEEN 0.5 * p.close_raw AND 2 * p.close_raw)"""
+          AND (p.close_raw IS NULL OR p.price_date < t.txn_date - INTERVAL {PRICE_CHECK_DAYS} DAY
+               OR (p.price_date = t.txn_date AND t.price BETWEEN 0.5 * p.close_raw AND 2 * p.close_raw)
+               OR (p.price_date < t.txn_date
+                   AND t.price * split_factor(t.issuer_cik, p.price_date) / split_factor(t.issuer_cik, t.txn_date)
+                       BETWEEN 0.5 * p.close_raw AND 2 * p.close_raw))"""
 
 
 def insider_sells(con: duckdb.DuckDBPyConnection, as_of: date, window_days: int = 90):
@@ -93,7 +105,7 @@ def insider_sells_sql(window_days: int = 90) -> str:
                     WHEN t.is_10b5_1 = FALSE OR t.filed < DATE '2023-04-01' THEN 'discretionary'
                     ELSE 'unknown' END AS plan
         FROM form4_effective($as_of, p_since := $as_of - INTERVAL {int(window_days)} DAY) t
-        LEFT JOIN prices p ON p.cik = t.issuer_cik AND p.price_date = t.txn_date
+        ASOF LEFT JOIN prices p ON p.cik = t.issuer_cik AND p.price_date <= t.txn_date
         WHERE {_open_market_trade("S", "D", window_days)}
     ),
     hist AS (        -- earlier sales by the same owners of the same issuers, known by as_of,
@@ -105,7 +117,7 @@ def insider_sells_sql(window_days: int = 90) -> str:
                                                  - INTERVAL 1 DAY) t
         SEMI JOIN (SELECT DISTINCT issuer_cik, owner_cik FROM s) o
              ON o.issuer_cik = t.issuer_cik AND o.owner_cik = t.owner_cik
-        LEFT JOIN prices p ON p.cik = t.issuer_cik AND p.price_date = t.txn_date
+        ASOF LEFT JOIN prices p ON p.cik = t.issuer_cik AND p.price_date <= t.txn_date
         WHERE {_open_market_trade("S", "D", None)}
     ),
     r AS (
