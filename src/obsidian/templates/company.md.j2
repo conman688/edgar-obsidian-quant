@@ -198,7 +198,7 @@ Read by fixed rules from the 10-K's text, not by a person, and from SEC's bulk z
 | Buybacks | {{ fx.buybacks | usd }}{% if fa.buyback_yield is not none %} ({{ fa.buyback_yield | pct }} of market cap){% endif %} |
 | Acquisitions | {{ fx.acquisitions | usd }}{% if fa.acquisitions_to_mcap is not none %} ({{ fa.acquisitions_to_mcap | pct }} of market cap){% endif %} |
 | Goodwill impairment | {{ fx.goodwill_impairment | usd }} |
-| Other impairment | {{ fx.asset_impairment | usd }} |
+| Other impairment, largest line | {{ fx.asset_impairment | usd }}{% if fx.asset_impairment_tag %} ({{ fx.asset_impairment_tag }}){% endif %} |
 | Debt due within 1 / 2 / 3 / 4 / 5 years | {% for v in fx.debt_due[:5] %}{{ v | usd }}{% if not loop.last %} / {% endif %}{% endfor %} |
 | Debt due after 5 years | {{ fx.debt_due[5] | usd }} |
 {% if fx.accns %}

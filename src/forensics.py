@@ -17,7 +17,17 @@ import duckdb
 from src.db.pit import Policy, concepts_sql
 
 FLOWS = {"buybacks": "buybacks_paid", "acquisitions": "acquisitions_paid",
-         "goodwill_impairment": "goodwill_impairment", "asset_impairment": "asset_impairment"}
+         "goodwill_impairment": "goodwill_impairment"}
+# Other impairment lines, one concept per us-gaap tag (schema.CONCEPT_SEED): `asset_impairment` is
+# the largest one tagged for the year, never their sum, since they overlap (AssetImpairmentCharges
+# can include the long-lived and intangible lines). Lines mixed with other items (restructuring,
+# gains on sale) are not read. Live (10-Ks filed 2025-06 to 2026-12), filers tagging each: 1,159
+# AssetImpairmentCharges, 740 long-lived held for use, 425 intangibles, 380 to be disposed of.
+IMPAIRMENT_LINES = ("asset_impairment", "impairment_lla_held", "impairment_lla_disposal",
+                    "impairment_intangibles", "impairment_intangibles_finite",
+                    "impairment_intangibles_indefinite", "impairment_goodwill_intangibles",
+                    "impairment_tangible", "impairment_other_assets", "impairment_leases",
+                    "impairment_real_estate", "impairment_software", "impairment_oil_gas")
 MATURITIES = ("debt_due_y1", "debt_due_y2", "debt_due_y3", "debt_due_y4", "debt_due_y5", "debt_due_after_y5")
 STALE_FY_DAYS = 470          # a fiscal year ends, its 10-K follows within ~3 months, the next a year later
 ACQUISITIVE = 0.10           # acquisitions paid in the year >= 10% of market cap
@@ -29,14 +39,14 @@ def forensics_sql(policy: Policy = "as_last_known") -> str:
     """Binds $as_of and $ciks. One row per company and forensic value of its latest fiscal year."""
     return f"""
     WITH pit AS MATERIALIZED (
-        SELECT * FROM ({concepts_sql(policy, ('cfo', *FLOWS.values(), *MATURITIES))})
+        SELECT * FROM ({concepts_sql(policy, ('cfo', *FLOWS.values(), *IMPAIRMENT_LINES, *MATURITIES))})
         WHERE list_contains($ciks, cik)
     ),
     ref AS (
         SELECT cik, max(period_end) AS fy_end FROM pit
         WHERE concept = 'cfo' AND period_kind = 'annual' GROUP BY cik
     )
-    SELECT ref.cik, ref.fy_end, p.concept, p.value, p.accn
+    SELECT ref.cik, ref.fy_end, p.concept, p.value, p.accn, p.tag
     FROM ref LEFT JOIN pit p
       ON p.cik = ref.cik AND p.period_end = ref.fy_end AND p.concept <> 'cfo'
      AND p.period_kind = CASE WHEN p.concept LIKE 'debt_due%' THEN 'instant' ELSE 'annual' END
@@ -49,14 +59,18 @@ def forensics(con: duckdb.DuckDBPyConnection, ciks: list[int], as_of: date,
               policy: Policy = "as_last_known") -> dict[int, dict]:
     concept_key = {v: k for k, v in FLOWS.items()}
     out: dict[int, dict] = {}
-    for cik, fy_end, concept, value, accn in con.execute(
+    for cik, fy_end, concept, value, accn, tag in con.execute(
             forensics_sql(policy), {"as_of": as_of, "ciks": sorted(ciks)}).fetchall():
         f = out.setdefault(cik, {"fy_end": fy_end, "stale": (as_of - fy_end).days > STALE_FY_DAYS,
-                                 **{k: None for k in FLOWS}, "debt_due": [None] * len(MATURITIES), "accns": []})
+                                 **{k: None for k in FLOWS}, "asset_impairment": None,
+                                 "asset_impairment_tag": None, "debt_due": [None] * len(MATURITIES), "accns": []})
         if concept is None:
             continue
         if concept in concept_key:
             f[concept_key[concept]] = value
+        elif concept in IMPAIRMENT_LINES:
+            if f["asset_impairment"] is None or value > f["asset_impairment"]:
+                f["asset_impairment"], f["asset_impairment_tag"] = value, tag
         else:
             f["debt_due"][MATURITIES.index(concept)] = value
         if accn not in f["accns"]:

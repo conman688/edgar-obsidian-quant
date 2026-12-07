@@ -1458,6 +1458,12 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
             2,302 of 3,250 assessable companies have no acquisitions tag for their year; impairment
             is unknown for 2,817 (793 10-Ks since 2025-06 tag ImpairmentOfLongLivedAssetsHeldForUse,
             not read here). Widening the concepts is a separate item if wanted.
+            Done (`feat/impairment-tags`, user 2026-12-07): 12 more impairment lines, each its own
+            concept; the largest line is read, never the sum. Lines mixed with restructuring or
+            gains on sale are not read. Live, read-only, 2026-12-04, of 3,518 fresh companies:
+            an other-impairment line is read for 2,103 (816 before); `impairment` flags 351 (223
+            before, 128 new, 0 lost); unknown 2,336 (2,817 before), 2,147 of them because
+            GoodwillImpairmentLoss is not tagged; the screen is unchanged.
           - 13F CUSIP mapping: won't fix. The mapping is keyed on today's ticker (`price_status`),
             so it needs later sightings to tie a ticker to its old CUSIPs. Clamped to as_of, META at
             2021-12-31 would map to the Roundhill ETF's 53656F417 (seen as META from 2021-07-02)
