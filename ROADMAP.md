@@ -219,7 +219,7 @@ dividend of 2026-08-11, both matching a hand calculation from raw prices. A seco
 for the same date is refused; JPM (a bank) is refused. Syncing the real vault wrote only
 `Dashboard.md` (new table, no decisions yet), then 0 of 781 files.
 
-### M9 Operations (size: S, done except the two-week check)
+### M9 Operations (size: S, done)
 
 - Weekly `launchd` job: ingest, screen, sync. Daily job: Form 4 only.
 - Health report: row-count drift, failed ledger entries, stale prices, SEC throttling events.
@@ -245,9 +245,10 @@ refetches at most the one uncommitted batch (`tests/test_m9_ops.py`).
 
 Installed 2026-11-05: `EOQ_BACKUP_DIR=/Volumes/External/edgar-obsidian-quant-backups` in `.env`,
 both launchd agents bootstrapped (weekly Saturday 07:00, daily weekdays 21:00). The jobs run the
-code checked out in the repository folder, so keep `main` checked out there. Open: the "two
-unattended weeks" check, 2026-11-06 to about 2026-11-19; `run_log` and `Reports/Health.md`
-show each run.
+code checked out in the repository folder, so keep `main` checked out there. The "two
+unattended weeks" check ran from 2026-11-06; its last window ended 2026-11-22 20:26:59 MST, the
+gate M10 (merged 2026-11-22) and M11 (done 2026-12-04) were deployed after. `run_log` and
+`Reports/Health.md` show each run.
 
 ### M10 Footnote checks: related-party only (size: S; merged 2026-11-22; live and checked 2026-11-28)
 
@@ -1323,7 +1324,7 @@ M13 after shortlist fixes 2-6
 
 M1 and M3 can run in parallel. M5 (backtest) should finish before trusting M4's defaults.
 
-Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
+Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
 
 1. Done: #69, #70 and #66 merged; all are in the deployed checkout (d788b6e on 2026-12-04).
 2. Done: M11 Phase 1 (#71).
@@ -1337,8 +1338,9 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
    `late_filing` and `8k_red_flag`). Built in #96; header-only index bodies refused in #97. Loaded
    on live 2026-12-05 (step 4). Step 5 (new copy and re-run, approved 2026-12-05) waits for SEC to
    restore 2012q2-q4, then item 10's "before step 5" fixes. SEC's 2012q2 form.gz was still 214 bytes
-   (header only) on 2026-12-06 08:03 MST. When restored: `ingest nt8k-index` and `ingest 13dg`,
-   check the quarter table, item 10 fixes 5 and 6, then step 5.
+   (header only) on 2026-12-06 08:03 MST, and 2012q2-q4 still 214-218 bytes on 2026-12-07. When restored: `ingest nt8k-index` and `ingest 13dg`,
+   check the quarter table, then step 5 (item 10's fixes are all in; fix 7 is a sensitivity line in
+   the step 5 report).
    Decided (user, 2026-12-06): wait for SEC, then one re-run with every eligible signal
    (`low_insider_stake` included), not a re-run now without `late_filing` and `8k_red_flag`.
 9. Optional (user, 2026-12-05): a survivorship correction for the backtest. The user decides after
@@ -1367,8 +1369,8 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
      exits at the last close), and the gap's denominator (`backtest.py:399-418`) counts OTC-only
      and never-listed filers: report it on float of $75M or more, per year.
 10. Review fixes (2026-12-05 Opus subagent review, assessed by Claude; review doc
-    https://claude.ai/artifact/1H7Juu8swVJnBHKZXJxcTj). Each is a test-first PR. Fixes 1-4 are done;
-    the rest are not built.
+    https://claude.ai/artifact/1H7Juu8swVJnBHKZXJxcTj). Each is a test-first PR. All are done (#99,
+    #106, #107, #108, #109) except fix 7, a sensitivity line in the step 5 report; fix 9 is won't fix.
     - Before 2026-12-31 (step 6's first forward record; a month-end missed is lost). Done: #99,
       self-reviewed (reviews/M13-7-before-month-end.md; Codex re-check when back), merged and
       deployed 2026-12-06 as c66d0c3. The 13dg and 144 retries after it are in M12's 2026-12-06
@@ -1488,6 +1490,19 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
       (cik, rank) list. `screen_rows` keys by ticker, hiding duplicated rows. The prices fixture
       puts a delisted company in `tickers`, which SEC's list never holds. `SecClient._send`'s
       status handling has no test.
+11. Forensics tag coverage (user, 2026-12-07; vault only, after fix 11's "Not checked"):
+    impairment lines (`feat/impairment-tags`) and acquisitions (`feat/acquisition-tags`), each a
+    test-first PR with a self-review. Records are under item 10 fix 11.
+12. Next (user, 2026-12-07, recommended before step 5): FOXA's market cap. Live 2026-12-04 the
+    screen's `mcap` for Fox Corp (CIK 1754301, quarantined) is $1.28B or less, against about $25B;
+    `acquisitive` and `impairment` flag on it. Find the cause (share classes or share count), count
+    the companies it touches live and at past month-ends, then fix test-first. It feeds every
+    valuation ratio, so the backtest.
+13. Triage the open PRs #52, #32, #31, #29, #26, #25, #15 against main (the M9 gate that held #25
+    and #26 has passed; #25 looks superseded by M11): a recommendation each, the user decides.
+14. Optional: the goodwill impairment line stays "Not checked" for 2,147 of 3,518 companies with no
+    GoodwillImpairmentLoss tag; most likely have no goodwill. Clearing it needs evidence (the
+    goodwill balance): a judgment call for the user.
 
 Each needs the user's yes separately, at any point in the order:
 - deploying merged work (standing yes since 2026-12-03 for reviewed merges);
