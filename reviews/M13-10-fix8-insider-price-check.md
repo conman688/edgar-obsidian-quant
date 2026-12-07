@@ -6,7 +6,7 @@ Status: resolved
 
 ## Request (Claude)
 
-- Branch: `fix/insider-price-check`  PR: (the PR that adds this file)
+- Branch: `fix/insider-price-check`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/107
 - Diff: `git diff origin/main..fix/insider-price-check`
 - Tests: `uv run pytest` (full suite, local) and CI
 
