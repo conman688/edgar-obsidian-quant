@@ -6,7 +6,7 @@ Status: resolved
 
 ## Request (Claude)
 
-- Branch: `feat/acquisition-tags` (on `feat/impairment-tags`)  PR: (set on open)
+- Branch: `feat/acquisition-tags` (on main after #110)  PR: https://github.com/conman688/edgar-obsidian-quant/pull/111
 - Diff: `git diff feat/impairment-tags..feat/acquisition-tags`
 - Tests: `uv run pytest` (full suite, local) and CI
 
