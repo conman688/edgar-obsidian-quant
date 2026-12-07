@@ -6,7 +6,7 @@ Status: resolved
 
 ## Request (Claude)
 
-- Branch: `fix/going-concern-newer-10k`  PR: (the PR that adds this file)
+- Branch: `fix/going-concern-newer-10k`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/108
 - Diff: `git diff origin/main..fix/going-concern-newer-10k`
 - Tests: `uv run pytest` (full suite, local) and CI
 
