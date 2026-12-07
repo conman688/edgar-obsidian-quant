@@ -342,7 +342,7 @@ def informational_sql(ranked: str, insider_window_days: int = 90, checks: bool =
            -- Going-concern doubt in the latest 10-K (M12 item 10): NULL without full coverage of the
            -- window or without a 10-K in it, so a gap never reads as "no doubt".
            CASE WHEN gcv.gc_label IS NOT NULL AND gcv.gc_label <> 'unreadable' THEN gcv.gc_label = 'gc' END AS going_concern,
-           gcv.gc_label, gcv.gc_10k_filed, gcv.gc_10k_accn, gcv.gc_sentence, gck.fsn_through,
+           gcv.gc_label, gcv.gc_10k_filed, gcv.gc_10k_accn, gcv.gc_sentence, gcv.gc_newer_10k_filed, gck.fsn_through,
            -- S-3 / 424B filings (M13 item 2); counts NULL unless a dated snapshot read this company (C1).
            CASE WHEN covoff.cik IS NOT NULL THEN coalesce(off.shelf_n, 0) END AS shelf_90d,
            CASE WHEN covoff.cik IS NOT NULL THEN coalesce(off.prospectus_n, 0) END AS prospectus_90d,

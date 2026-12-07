@@ -109,6 +109,7 @@ Red-flag items from Forms 8-K and 8-K/A filed by {{ c.as_of }}: 4.02, 4.01, 2.06
 ## Going concern
 
 {% if c.fsn_through is none %}Going-concern reading unknown: SEC's Financial Statement and Notes text is not loaded for every month of the 450 days to {{ c.as_of }}.
+{% elif c.gc_newer_10k_filed %}Going-concern reading unknown: the 10-K filed {{ c.gc_newer_10k_filed }} is not in SEC's Financial Statement and Notes text yet; the newest one read, filed {{ c.gc_10k_filed }}, no longer stands.
 {% elif c.gc_label is none %}No 10-K or 10-KT filed in the 450 days to {{ c.fsn_through }} is in SEC's Financial Statement and Notes text, so there is no going-concern reading.
 {% elif c.gc_label == "unreadable" %}The 10-K filed {{ c.gc_10k_filed }} has no readable text for the consolidated company in SEC's Financial Statement and Notes data, so there is no going-concern reading.
 {% elif c.gc_label == "gc" %}The 10-K filed {{ c.gc_10k_filed }} says substantial doubt exists about the company's ability to continue as a going concern: "{{ c.gc_sentence }}"
