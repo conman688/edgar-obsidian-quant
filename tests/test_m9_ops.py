@@ -232,7 +232,9 @@ def get(url):
     with open(log, "a") as f:
         f.write(url + "\n")
     time.sleep(float(sys.argv[4]))
-    return b"<SEC-DOCUMENT>\n<XML>\n" + xml.split(b"\n", 1)[1] + b"\n</XML>\n</SEC-DOCUMENT>"
+    accn = url.rsplit("/", 1)[1].removesuffix(".txt")       # a whole submission (form_index.is_submission)
+    return (f"<SEC-DOCUMENT>\n<SEC-HEADER>\nACCESSION NUMBER: {accn}\n</SEC-HEADER>\n<XML>\n".encode()
+            + xml.split(b"\n", 1)[1] + b"\n</XML>\n</SEC-DOCUMENT>")
 fs.fetch_filings(con, get, batch_size=5)
 """
 
@@ -291,6 +293,80 @@ def test_sec_client_counts_throttled_responses(monkeypatch):
     monkeypatch.setattr(c._session, "get", lambda *a, **k: R(next(codes)))
     monkeypatch.setattr(sec.time, "sleep", lambda s: None)
     assert c.get("https://www.sec.gov/x") == b"ok" and c.throttled == 2
+
+
+class _Resp:
+    """A requests.Response stand-in whose raise_for_status raises on 4xx/5xx."""
+    def __init__(self, code):
+        self.status_code, self.content = code, b"ok"
+
+    def close(self):
+        pass
+
+    def raise_for_status(self):
+        import requests
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"{self.status_code}", response=self)
+
+
+@pytest.mark.parametrize("code", [500, 502, 504])
+def test_sec_client_retries_server_errors(monkeypatch, code):
+    """ROADMAP item 10: 320 13dg filings failed on one 502/504 each (2026-12-05 weekend load)."""
+    from src.ingestion import sec
+    codes = iter([code, code, 200])
+    c = sec.SecClient("Test test@example.com", rate_per_s=1000)
+    monkeypatch.setattr(c._session, "get", lambda *a, **k: _Resp(next(codes)))
+    monkeypatch.setattr(sec.time, "sleep", lambda s: None)
+    assert c.get("https://www.sec.gov/x") == b"ok"
+    assert (c.dropped, c.throttled) == (2, 0)
+
+
+def test_sec_client_server_error_on_every_attempt_is_an_http_error_not_throttling(monkeypatch):
+    """Throttled stops a whole facts phase (facts_daily); a 502 that persists is one failed request."""
+    import requests
+    from src.ingestion import sec
+    c = sec.SecClient("Test test@example.com", rate_per_s=1000)
+    monkeypatch.setattr(c._session, "get", lambda *a, **k: _Resp(502))
+    monkeypatch.setattr(sec.time, "sleep", lambda s: None)
+    with pytest.raises(requests.HTTPError, match="502"):
+        c.get("https://www.sec.gov/x", retries=3)
+    assert c.dropped == 3
+
+
+@pytest.mark.parametrize("code", [400, 404])
+def test_sec_client_does_not_retry_client_errors(monkeypatch, code):
+    import requests
+    from src.ingestion import sec
+    calls = []
+    c = sec.SecClient("Test test@example.com", rate_per_s=1000)
+    monkeypatch.setattr(c._session, "get", lambda *a, **k: calls.append(1) or _Resp(code))
+    with pytest.raises(requests.HTTPError):
+        c.get("https://www.sec.gov/x")
+    assert len(calls) == 1
+
+
+def test_run_lock_waits_for_a_held_lock_within_its_bound(tmp_path):
+    """ROADMAP item 10: `run forward` gave up at once when the daily still held the lock."""
+    import threading
+    lock = tmp_path / ".run.lock"
+    held = open(lock, "w")
+    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    threading.Timer(0.5, held.close).start()
+    t = time.monotonic()
+    with ops.run_lock(lock, wait=30):
+        assert time.monotonic() - t >= 0.5
+    assert time.monotonic() - t < 10
+
+
+def test_run_lock_gives_up_after_its_wait(tmp_path):
+    lock = tmp_path / ".run.lock"
+    with open(lock, "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        t = time.monotonic()
+        with pytest.raises(ops.RunLocked, match="after waiting"):
+            with ops.run_lock(lock, wait=1.5):
+                pass
+        assert time.monotonic() - t >= 1.5
 
 
 def test_schedule_writes_weekly_and_daily_launchd_jobs_without_installing(tmp_path):

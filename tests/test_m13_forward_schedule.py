@@ -92,12 +92,31 @@ def test_no_record_without_todays_daily_run_ok(live, tmp_path, status):
     assert not (tmp_path / "m13-forward").exists() and not (tmp_path / "rep").exists()
 
 
-def test_a_held_run_lock_records_nothing(live, tmp_path):
+def test_a_run_lock_held_past_the_wait_records_nothing(live, tmp_path, monkeypatch):
     daily(live)
+    monkeypatch.setattr(cli, "FORWARD_LOCK_WAIT", 1)
     with ops.run_lock(tmp_path / ".run.lock"):
         with pytest.raises(SystemExit, match="not started"):
             cli.main(["run", "forward"])
     assert not (tmp_path / "rep").exists()
+
+
+def test_a_month_end_waits_for_a_run_that_holds_the_lock(live, tmp_path):
+    """ROADMAP item 10: a daily still running at 22:30 made the forward give up at once, and a
+    month-end not recorded on the day is lost."""
+    import fcntl
+    import threading
+    ready(live)
+    held = open(tmp_path / ".run.lock", "w")
+    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    threading.Timer(0.5, held.close).start()
+    cli.main(["run", "forward"])
+    assert record(tmp_path).exists() and copy_of(tmp_path).exists()
+
+
+def test_the_forward_lock_wait_ends_before_midnight():
+    """Started at 22:30, the wait must leave the record the rest of the day (written on the day)."""
+    assert 30 * 60 <= cli.FORWARD_LOCK_WAIT <= 75 * 60
 
 
 def test_a_second_run_the_same_day_writes_nothing_new(live, tmp_path):

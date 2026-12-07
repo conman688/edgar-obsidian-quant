@@ -862,6 +862,30 @@ CREATE TABLE IF NOT EXISTS facts_refused (
     seen_at       TIMESTAMP NOT NULL
 );
 """),
+    (28, """
+-- M13 step 5 (plan reports/m13-nt8k-plan-2026-12-04.md): EDGAR's quarterly form.idx as evidence for
+-- the NT and 8-K loads. One row per (quarter, accession, CIK) listed with form NT 10-K, NT 10-Q,
+-- 8-K or 8-K/A; a filing is listed under each company it names. Filled by `ingest nt8k-index`
+-- from bodies proved whole (src/ingestion/nt8k_index.py); read only by M13's step 5.
+CREATE TABLE IF NOT EXISTS nt8k_index (
+    quarter    VARCHAR NOT NULL,
+    accn       VARCHAR NOT NULL,
+    cik        INTEGER NOT NULL,
+    form_type  VARCHAR NOT NULL,
+    filed      DATE    NOT NULL,
+    PRIMARY KEY (quarter, accn, cik)
+);
+-- Each quarter read, even with no NT or 8-K line (a true zero). indexed_at: the coverage bound,
+-- the day after the newest line of any form, never later than the fetch (not the fetch time).
+CREATE TABLE IF NOT EXISTS nt8k_quarters (
+    quarter        VARCHAR   PRIMARY KEY,
+    lines          INTEGER   NOT NULL,       -- NT and 8-K lines kept
+    gz_sha256      VARCHAR   NOT NULL,
+    gz_bytes       BIGINT    NOT NULL,
+    last_modified  TIMESTAMP,                -- SEC's Last-Modified (UTC); NULL if not sent
+    indexed_at     TIMESTAMP NOT NULL
+);
+"""),
 
 ]
 

@@ -14,7 +14,8 @@ from src.ingestion.form4_insider import parse_form4, store
 from src.obsidian.sync import sync_vault
 from src.obsidian.writer import split_note
 from tests.test_failure_modes import CIK, form4_xml
-from tests.test_m4_screen import AS_OF, add_buy, add_company, cheap_company, screen_rows
+from tests.test_m4_screen import (AS_OF, add_buy, add_company, cheap_company, screen_rows, add_tied,
+                                  assert_screen_unchanged, screen_list)
 
 
 @pytest.fixture
@@ -189,15 +190,13 @@ def test_sells_never_change_status_rank_or_shortlist():
     def build(with_sells):
         c = connect(":memory:")
         add_company(c, CIK, "ACME", cheap_company())
-        add_company(c, CIK + 1, "BETA", cheap_company())
         add_buy(c, CIK, "b1")
-        add_buy(c, CIK + 1, "b2")
+        add_tied(c)
         if with_sells:
             for i, owner in enumerate((501, 502, 503)):
                 add_txn(c, f"s{i}", owner, "2024-08-20", shares=900_000)
-        return {t: (r["status"], r["rank"], r["failed_filters"], r["issues"], r["flags"])
-                for t, r in screen_rows(c).items()}
-    assert build(True) == build(False)
+        return screen_list(c, lambda r: (r["status"], r["failed_filters"], r["issues"], r["flags"]))
+    assert_screen_unchanged(build)
 
 
 def test_usd_sums_do_not_depend_on_thread_order(con):
@@ -254,14 +253,15 @@ def test_backtest_metrics_sql_is_unchanged_so_its_snapshot_cache_survives():
     # EV sanity issues (shortlist fix 2), the debt resolver (shortlist fix 4), Form 4 coverage
     # (shortlist fix 5), no-SIC investment companies (shortlist fix 6a), the priced security's
     # identity (shortlist fix 6b), cover shares per class (M11 2b), debt confirmed zero (M11 2c),
-    # reviewed company-specific capex (M11 2d) and noncontrolling interest in EV (PR #26):
+    # reviewed company-specific capex (M11 2d), the insider price checked against the latest close
+    # within 5 days (M13 item 10 fix 8) and noncontrolling interest in EV (PR #26):
     # every cached snapshot recomputes once.
     import hashlib
     from src.screen import metrics_sql
     assert hashlib.sha256(metrics_sql(90, "as_last_known").encode()).hexdigest() == \
-        "86fbb060cc3200d0fb240d0df897ff02381116751ac354058dd85a1202b63f6c"
+        "c2aad067ab906c7aa08bdaedab08525b0847ba3acbd0be20f3dd0f5e5d5c4ccd"
     assert hashlib.sha256(metrics_sql(90, "as_first_reported").encode()).hexdigest() == \
-        "f4d05aca6f6cbb2ef904a9ada3f719e21f4c57bf23a13058bdc78df713f2d353"
+        "97f5c62b86c06d4fafaf380a436ca337c83f77a015396c1e3a7dbebe9beecab1"
 
 
 def test_backtest_snapshot_cache_from_before_a1_is_reused(con, tmp_path):

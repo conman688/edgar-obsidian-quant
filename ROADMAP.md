@@ -421,6 +421,17 @@ facts-daily`, a step of `run daily` before sync-vault (see item 11). Its first l
 2026-12-05 after the weekly run, with Conor's yes. `ingest 144`: the first history load finished
 2026-12-02 (101,732 filings, 0 failed); a catch-up run follows 13dg on Saturday (Conor's yes,
 2026-12-04 13:44 MST).
+
+Progress (2026-12-06): the weekend loads are done, all on live.
+- `ingest 13f` (2026-12-05 08:02-08:08, rc 0): 415 FTD files, 54 windows, 4,485,565 CUSIP-symbol
+  pairs.
+- `ingest 13dg` (2026-12-05, 43,603 s, rc 0): 75,476 filings loaded, 95 skipped, 320 failed, all on
+  SEC 502/504. After #99 (5xx retry, deployed 2026-12-06), two retries loaded 313 and then 6 more;
+  1 more skipped (no schedule document). sched13_filings: 75,795 done, 96 skipped, 0 failed. The
+  retries end rc 1 only because SEC serves 2012q2-q4 header only (see `## Order`, item 8).
+- `ingest 144` catch-up (2026-12-05, rc 0): 499 loaded, 1 failed on SEC 504; that one loaded on
+  2026-12-06. form144_filings: 102,232 done, 0 failed.
+- `ingest nt8k-index` (2026-12-05 20:38-20:42, rc 0): 64 quarters, 1,169,255 lines.
 - Follow-up to item 7 (13D/G) and item 8 (Form 144), #66 (merged 2026-12-01 as 3945995,
   deployed):
   - index coverage now comes from the bytes' newest line, not the fetch clock;
@@ -853,6 +864,29 @@ Phase B: medium effort (after Phase A)
    Oct-Nov 2026); on 2026-11-24's 35 accessions the API path and the bulk loaded the same 13,617 rows, with no difference in any stored
    column except `frame`.
 
+12. **Largest insider stake (informational; user, 2026-12-06).** Taken from a review of a Motley
+   Fool "Double Down" promo, which buys founder-led growth winners. The full variant (founder stake,
+   12-1 momentum, revenue growth, small cap) was not built. It is mostly momentum, it works against
+   the value thesis, and with a 57% survivorship gap the backtest flatters winner strategies most.
+   The one piece that fits the thesis is kept: `top_insider_stake`, the officer or director holding
+   the most shares, from their newest Form 4 filing day. Built on `feat/insider-stake`.
+   - Live 2026-12-05: 3,472 of 4,164 rows have a holder and 2,124 a stake (324 at 10% or more);
+     567 are one share class and 756 have an untrusted share count; 3 are above 100%.
+   - Status: merged 2026-12-06 (PR #103), self-review `reviews/M12-12-insider-stake.md`.
+   - Spot checks: AMZN Bezos 8.2%, NVDA Huang 3.4%, ORCL Ellison 38.3%, GIII Goldfarb 12.1%.
+   - Gaps: Form 3 is not loaded (A1b), so a holder who has not traded since the IPO is unknown.
+     Skipped (user, 2026-12-06). Of the 686 live rows with no holder, 527 are foreign filers,
+     which never file Forms 3 or 4. That leaves at most 159 rows, all failing the screen.
+   - Next: `low_insider_stake` as a sixth M13 step-5 signal, pre-registered in
+     `reports/m13-stake-plan-2026-12-06.md`. Before the load below, it was first known 2013-10-31.
+     Loaded 2026-12-06 15:20 MST (`ingest form4 --since 2008q4`, under the run lock, after backup
+     `edgar-2026-12-06.duckdb`): 12 quarters, 1,286,043 rows; Form 4 now 2008q4-2026q4 (73).
+     Both `low_insider_stake` and `cluster_sell` are now known on 178 of 178 rebalance months.
+     Built (`feat/m13-low-stake`): `m13.SIGNALS` gains `low_insider_stake` (`LOW_STAKE` 0.10),
+     its label in `m13.labels` and its coverage in `m13.source_coverage` (`stake_known_sql`).
+     Live, read-only: known on 178 of 178 months; shortlist 2026-10-31 GIII negative, DINO
+     positive. No return computed. Next: steps 4 and 5 re-run in full (plan, Order of work 4).
+
 Phase C: optional, low value for this screener
 - FINRA Reg SHO daily short-sale volume (from 2018-08; volume, not open positions).
 - CFTC COT positioning (market-level, never revised).
@@ -1170,7 +1204,7 @@ Open questions:
    second case.
 3. Ship Phase 1 on its own first (no network, no screen change)? Recommendation: yes.
 
-### M13 Decision quality (size: M; items 1 and 2 done, item 3 built, its replay pending)
+### M13 Decision quality (size: M; items 1, 2 and 3 done)
 
 Progress (2026-12-01): item 1 has run.
 - The pre-registration (#64) and the runner (#68) were merged after Codex's review. The
@@ -1194,12 +1228,23 @@ Progress (2026-12-04):
   `--lineage`), 3c SIC as filed (#80, `--sic as_filed`); the replay note and driver (#79,
   `m13-replay`). The replay itself: the 2026-12-03 copy (sha256 aa5736dd...) was refused by the
   driver before anything was read (migration 24 not yet applied to live). Conor approved one
-  replacement copy on 2026-12-04, to be taken after that day's daily; its report follows.
+  replacement copy on 2026-12-04, taken after that day's daily (sha256 3ff1561b...).
+- Item 3 replay report (2026-12-05): `reports/m13-3-replay-2026-12-05.md`.
+  - Point-in-time mode `sic_as_filed+lineage`: default E 15.5% (-1.2% to 42.6%), H 51.3%; `today`
+    on the same copy: 16.3% (-0.3% to 43.3%), the M13 run exactly. The default picks are the same in every
+    month; the difference is the benchmark. No E interval excludes zero; `loose` on the common window
+    has H wholly below 50% in every mode. Lineage changes nothing.
+  - Finding: prices are fetched only for companies non-financial by today's SIC
+    (`src/ingestion/prices.py:62`), so the dated SIC modes can remove picks but never add one
+    (e.g. Porch, 6321 today, has no prices). Not fixed; not measured; the user's call.
 - Step 6 is scheduled: `run forward` (#85), a launchd job every day at 22:30, installed 2026-12-04.
   It records only a forward month-end from 2026-12-31, on the day, from a read-only copy taken under
   the run lock once that session's daily is ok.
-- The NT and 8-K completeness check against EDGAR's form.idx is not built, so `late_filing` and
-  `8k_red_flag` stay unproved. Building it means a new dated note and steps 4 and 5 again.
+- The NT and 8-K completeness check against EDGAR's form.idx (Order item 8) is built (#96) and
+  loaded on live (2026-12-05: 64 quarters, every quarter with lines 100% matched, 0 conflicts). SEC
+  serves 2012q2-q4 header only since its 2026-12-05 regeneration, so the months whose windows touch
+  them stay unknown; #97 refuses such bodies. The new copy and re-run (step 5, approved) wait for SEC
+  to restore those quarters; the re-run is a new dated note with steps 4 and 5 again.
 
 Request (user, 2026-11-29): add these three from an outside review (Google's model, read by Claude).
 Nothing is built. Order: 1, then 2 and 3 in either order.
@@ -1278,25 +1323,134 @@ M13 after shortlist fixes 2-6
 
 M1 and M3 can run in parallel. M5 (backtest) should finish before trusting M4's defaults.
 
-Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-04):
+Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
 
 1. Done: #69, #70 and #66 merged; all are in the deployed checkout (d788b6e on 2026-12-04).
 2. Done: M11 Phase 1 (#71).
-3. M13 item 3: built (#72, #73, #75, #79, #80). Left: the replay on the approved replacement copy and its
-   report.
+3. Done: M13 item 3 (#72, #73, #75, #79, #80; replay report 2026-12-05).
 4. Done: M13 item 2 (#74).
 5. Done: M11 Phase 2 (#76, #78, #81, #82, #84).
 6. Done: M12 item 11 (#87, #88).
-7. Chosen 2026-12-04: the `queries.py` split with no change in behaviour (#91, in review).
+7. Done: the `queries.py` split with no change in behaviour (#91).
    Deferred: M12 Phase C and executive pay (M7).
 8. Chosen 2026-12-04, after the replay report: the NT/8-K completeness check (M13 step 5 for
-   `late_filing` and `8k_red_flag`). Not built.
+   `late_filing` and `8k_red_flag`). Built in #96; header-only index bodies refused in #97. Loaded
+   on live 2026-12-05 (step 4). Step 5 (new copy and re-run, approved 2026-12-05) waits for SEC to
+   restore 2012q2-q4, then item 10's "before step 5" fixes. SEC's 2012q2 form.gz was still 214 bytes
+   (header only) on 2026-12-06 08:03 MST. When restored: `ingest nt8k-index` and `ingest 13dg`,
+   check the quarter table, item 10 fixes 5 and 6, then step 5.
+   Decided (user, 2026-12-06): wait for SEC, then one re-run with every eligible signal
+   (`low_insider_stake` included), not a re-run now without `late_filing` and `8k_red_flag`.
+9. Optional (user, 2026-12-05): a survivorship correction for the backtest. The user decides after
+   reading the M13 item 3 replay report. Not built.
+   - Why: the price layer lacks most delisted names (gap 57.2% in the M13 run). The picks and the
+     benchmark both come from priced companies only, so the bias can go either way and no reported
+     number bounds it.
+   - When it is worth building: the point-in-time mode (`sic_as_filed+lineage`) still shows an edge
+     worth acting on. If the edge is gone there, the correction has nothing left to test.
+   - Free route, within the 2026-11-25 decision (no paid price data): date each company's exit from
+     EDGAR filings (Form 25 or 25-NSE delisting, Form 15 deregistration; 8-K items 1.03 bankruptcy,
+     2.01 with 5.01 merger completion and change in control, 3.01 delisting notice). A pick or
+     universe member that exits inside the horizon then gets an assumed exit return, fixed in a dated
+     note before any run (for example, the last close for a completed merger and a stated loss for a
+     bankruptcy or exchange delisting). This gives a sensitivity range, not the true return.
+   - Paid route: a price history that keeps delisted names. This reverses the 2026-11-25 decision,
+     so it is the user's call.
+   - Check: E and H with and without the correction on one copy, with the gap still reported.
+   - Review 2026-12-05 (Opus subagents; reviewer measurements, not re-run by Claude): every
+     `tickers` row is SEC's current list, so no priced series ends before 2026-10. Among filers
+     with public float of $75M or more, 52% have no price in 2012-2016 and 39% in 2020; about 46%
+     of insider-cluster-buy dates fall on unpriced firms. E is 16.3% over the full calendar and 8.5%
+     from 2020-12, where the gap is smaller: consistent with a bias, not proof. The missing firms
+     are small (median float $17M-$64M) with about ten times the bankruptcy rate; most larger ones
+     left through acquisitions. A correction also needs a delisting return (`backtest.py:245-269`
+     exits at the last close), and the gap's denominator (`backtest.py:399-418`) counts OTC-only
+     and never-listed filers: report it on float of $75M or more, per year.
+10. Review fixes (2026-12-05 Opus subagent review, assessed by Claude; review doc
+    https://claude.ai/artifact/1H7Juu8swVJnBHKZXJxcTj). Each is a test-first PR. Fixes 1-4 are done;
+    the rest are not built.
+    - Before 2026-12-31 (step 6's first forward record; a month-end missed is lost). Done: #99,
+      self-reviewed (reviews/M13-7-before-month-end.md; Codex re-check when back), merged and
+      deployed 2026-12-06 as c66d0c3. The 13dg and 144 retries after it are in M12's 2026-12-06
+      progress.
+      1. Done (#99: `run_lock` waits up to `FORWARD_LOCK_WAIT`, 60 min). `run forward` failed at
+         once when another run held the lock (`ops.run_lock`, LOCK_NB, via `cli._forward_copy`): a
+         daily still running at 22:30, or jobs started together after a sleep, lose the record. Wait
+         on the lock, bounded (about 60 minutes).
+      2. Done (#99: 500, 502, 504 retried; a last-attempt 5xx is an HTTPError, not `Throttled`).
+         `SecClient._send` (`sec.py:62`) retried only 403, 429 and 503. The 320 13dg failures of
+         2026-12-05 were 502 (143) and 504 (177). Retry 500, 502 and 504; then `ingest 13dg` again.
+         The same error in the daily's Form 4 step fails a strict daily, and so a month-end record.
+      3. Done (#99). `form4_sources.parse_form_index` used `str.splitlines()`: a `\x85` byte in a
+         name splits a line and raises, failing the daily. Use `form_index.index_lines` (as #96 did
+         for 13dg/144).
+      4. Done (#99: `form_index.is_submission`; live xml rows were 18,028 done, 0 skipped). A Form 4
+         body without ownership XML was a permanent skip (`form4_sources.py:255-259`), so an
+         HTML error page served with 200 is never retried. Check the body is the submission (as `form_index._is_submission` does) and mark
+         anything else failed. `tests/test_form4_sources.py:90-91` asserted the old behaviour.
+    - Before the step 5 re-run:
+      5. NT/8-K gate: a quarter with 0 listed pairs passes the 99% check however many loaded pairs
+         are unlisted (`nt8k_check._quarter_checks`; 2012q2-q4 had 13,390 unlisted 8-Ks). Also
+         fail a quarter when unlisted pairs exceed 1% of listed plus unlisted. A stricter gate is a
+         plan change: a dated amendment to reports/m13-nt8k-plan-2026-12-04.md first.
+         Done (`fix/m13-nt8k-unlisted-gate`): amendment 2026-12-06 in the plan, then
+         `MAX_UNLISTED_PCT` (1) in `nt8k_check`, counting unlisted pairs filed before the quarter's
+         read bound only (the daily keeps loading 8-Ks after the current quarter's bound). Live,
+         read-only: 0 of 128 checks fail, before and after. The 13,390 unlisted 8-Ks of 2012q2-q4
+         did no harm: header-only bytes give a bound at the quarter's first day, so those months
+         were already unknown (`late_filing` 11, `8k_red_flag` 20 unknown months). SEC still serves
+         2012q2-q4 header only (214-218 bytes, checked 2026-12-06 22:20 MST): step 5 still waits.
+      6. Done for 13dg, 144 and Form 4 (#101: `cli._quarter_index`, form.gz by `get_exact` and
+         `verified_text`); `short_interest.py` not changed. 13dg, 144 and Form 4 read form.idx with
+         content decoding: the gzip trailer was not checked.
+         A transfer cut short fails on Content-Length (urllib3 2.8 enforces it), so the remaining
+         gap is a short body SEC itself sends; form.idx is sorted by form, so early forms still
+         reach the quarter's end and later forms would read as a known 0. Fetch form.gz with
+         `get_exact` and `nt8k_index.verified_text`. `short_interest.py` has the same exposure.
+    - User decisions (each changes reported numbers; a dated note before any run):
+      7. Entry on the as_of close although EDGAR dates filings accepted up to 22:00 ET (Form 4)
+         as that day (`pit.py:23`, `backtest.py:238`). Reviewer: entering at the next close
+         changes 4 default picks; E 16.31% to 16.48%, H 51.27% to 50.94%. Acceptance times are not
+         stored. Option: report it as a sensitivity in the step 5 note, not a method change.
+      8. The insider price check is skipped when the trade date has no close
+         (`insiders.py:66`, `p.close_raw IS NULL OR ...`). Reviewer: 70 live buys fail against the
+         prior 5 days' closes (MESO: $1.42 against $14.81); none shortlisted today. Compare with
+         the latest close within 5 days. Changes conviction buys, so the screen.
+         Done (`fix/insider-price-check`): an ASOF join to the latest close on or before the trade
+         date, used when it is within `PRICE_CHECK_DAYS` (5), on the trade date's share basis; buys
+         and sells. Live, read-only, 2026-12-04: 73 of 389,133 buys and 22 sales over all history
+         drop; the screen's 4,164 rows keep status and rank (shortlist DINO, LPG, GIII). The
+         snapshot hash moves, so every backtest month recomputes once.
+      9. Price breaks are caught only upward (`backtest.py:256`): a missed forward split shows as
+         -90%. Reviewer: 156 one-day drops of 90% or more across 111 CIKs; about 0.06 pp on the
+         benchmark; no pick. Also break on `a * PRICE_BREAK <= prev`.
+         Won't fix (Claude, user deferred, 2026-12-06). Live, read-only: the 156 drops include
+         real crashes (IFRX 2019-06-05, $37.29 to $3.06; ZDAI 65x; CTOR 12.7x), and price alone
+         cannot tell one from a missed split. A missed forward split is a false loss (conservative);
+         breaking on a real crash hides a real loss and raises E (a pick month with no return
+         leaves E). The upward rule stays, for the opposite reason.
+    - Informational signals (no M13 input):
+      10. `going_concern_sql` (`queries/filings.py:46-47`) reads the newest 10-K filed by
+          `fsn_through`, so a newer 10-K filed by as_of is skipped and the older label shows
+          (reviewer, verified: 56 companies at 2026-10-31, 23 reading `gc`). NULL when a newer
+          10-K or 10-KT was filed between `gc_10k_filed` and as_of.
+      11. Latent, low: a NULL percent on a holder's latest 13D/G ends the stake (`holders.py:197`);
+          13F CUSIP mapping reads sightings after as_of (`holders.py:56`); missing impairment or
+          acquisitions read as 0 in forensics (`forensics.py:84-85`, vault only); the live screen
+          reads a cluster completed on as_of as a verified fail (`screen.py:101`, one-day delay).
+    - Tests that cannot fail. Done (#102; `SecClient._send`'s status tests came with #99): the nine
+      tests, and M10's, add two companies tied with ACME (`add_tied`) and compare the ordered
+      (cik, rank) list; `screen_rows` fails on a duplicated ticker; the prices fixture's
+      unpriced company is listed. Before: the nine "never changes status, rank or shortlist" tests use one
+      company (rank is always 1); use two or more tied companies and assert the ordered
+      (cik, rank) list. `screen_rows` keys by ticker, hiding duplicated rows. The prices fixture
+      puts a delisted company in `tickers`, which SEC's list never holds. `SecClient._send`'s
+      status handling has no test.
 
 Each needs the user's yes separately, at any point in the order:
 - deploying merged work (standing yes since 2026-12-03 for reviewed merges);
-- live data loads: `fetch-factors` done 2026-12-04; `ingest 13f` history and `ingest 13dg` approved
-  2026-12-04, set for Saturday 2026-12-05 after the weekly; `ingest 144` history loaded 2026-12-02,
-  catch-up approved 2026-12-04 for the same Saturday window, after 13dg;
+- live data loads: `fetch-factors` done 2026-12-04; `ingest 13f`, `ingest 13dg`, the `ingest 144`
+  catch-up and `ingest nt8k-index` done 2026-12-05, with the 5xx retries on 2026-12-06;
 - a monthly schedule for M13's forward record: done (#85, installed 2026-12-04);
 - whether the screen stays a 2-3 name watchlist or the "about 20 names" outcome is revisited.
 
@@ -1307,7 +1461,7 @@ CI: the job limit is 40 minutes (#83, 2026-12-03); the full suite runs about 26-
 | Risk | Impact | Mitigation |
 |---|---|---|
 | yfinance is unofficial and can break or rate-limit | No prices, no screen | Wrap behind one loader; Stooq or Tiingo free tier as fallback |
-| Survivorship bias from missing delisted prices | Backtest looks better than reality | Report the gap; treat results as an upper bound |
+| Survivorship bias from missing delisted prices | Backtest can look better or worse than reality: picks and benchmark both lack delisted names (M13 run) | Report the gap; no number bounds the bias; optional correction: Order, item 9 |
 | 10b5-1 XML element unconfirmed | Plan trades counted as conviction | Verify on real filings in M3; footnote check stays as backup |
 | Multi-class share counts unreliable in companyfacts | Wrong market cap | Flag multi-class filers; manual check for shortlisted ones |
 | Filer tagging errors | Silent bad ratios | Quarantine rules plus accession-level traceability |

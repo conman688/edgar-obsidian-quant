@@ -158,7 +158,15 @@ FINRA's newest known cycle: short shares as a share of shares outstanding (signa
 `high_short_interest` at 10% or more) and days to cover. An "Institutional holders (13F)" line
 gives the newest quarter past its filing deadline: managers reporting a position, their shares as
 a share of shares outstanding, and how many managers that filed both quarters started or stopped
-reporting one. `ingest 13f` loads it by hand; it is not scheduled. A "5% holders (13D/13G)" line
+reporting one. `ingest 13f` loads it by hand; it is not scheduled. An "Insider stake" section gives the
+officer or director holding the most shares (`top_insider_stake`, with holder, title and filing date):
+direct and indirect shares from that holder's newest Form 4 filing day, on the price date's split
+basis, as a share of shares outstanding. Only the newest filing day counts: a trust closed since
+never files a zero row. Holders with no Form 4 in 2 years, and 10% owners that are not officers or
+directors, are left out. NULL means unknown, never 0: Form 3 is not loaded, so an insider who has
+not traded since the IPO has no row. No share is given for a holding in one share class
+(`share_class`) or an untrusted share count (`untrusted_shares`); above 100% is shown and flagged.
+Informational: it never changes a filter, status or rank. A "5% holders (13D/13G)" line
 counts the filers whose latest Schedule 13D or 13G, filed by the sync date, reports 5% or more,
 with the largest 13D holder (signal `new_13d` for an initial 13D in the last 90 days). `ingest 13dg`
 loads it by hand (XML schedules from 2024-12-18, legacy 13D text from 2001); it is not scheduled.

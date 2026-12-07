@@ -28,6 +28,13 @@ From the stored facts on {{ c.as_of }} (informational: it changes no status).
 | Debt | {{ c.debt | usd }} |
 | Close on {{ c.price_date }} | {{ c.close_raw | num(2) }} |
 
+## Insider stake
+
+{% if c.top_insider_name %}Largest officer or director stake (Form 4, newest filing {{ c.top_insider_filed }}): {{ c.top_insider_name }}, {{ c.top_insider_title }}, {% if c.top_insider_stake is not none %}{{ c.top_insider_stake | pct }} of shares{% if c.top_insider_stake_note == "above_100pct" %} (above 100%: check the holding and the share count){% endif %}{% else %}no share of shares ({% if c.top_insider_stake_note == "share_class" %}the holding is one share class{% else %}the share count is not trusted{% endif %}){% endif %}.
+{% else %}No officer or director holding known: no Form 4 in the last 2 years (Form 3 is not loaded).
+{% endif %}
+For reading only: never changes status or rank.
+
 ## Insider buys, last 12 months
 
 {% if buys %}| Date | Insider | Shares | Price | Value | Filing |

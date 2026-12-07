@@ -88,7 +88,38 @@ def val_row(con, as_of=AS_OF, cik=CIK):
 
 def screen_rows(con, as_of=AS_OF, filters=Filters()):
     rel = screen(con, as_of, filters)
-    return {r["ticker"]: r for r in (dict(zip(rel.columns, t)) for t in rel.fetchall())}
+    rows = [dict(zip(rel.columns, t)) for t in rel.fetchall()]
+    by_ticker = {r["ticker"]: r for r in rows}
+    assert len(by_ticker) == len(rows), f"duplicated screen rows: {[r['ticker'] for r in rows]}"
+    return by_ticker
+
+
+# Two companies tied with ACME on every metric (cheap_company and one buy each), one CIK below it and
+# one above. Their ranks come from the CIK tiebreak alone, so data that moved ACME's rank or place
+# either way changes the ordered list; with ACME alone its rank is always 1.
+TIED = ((CIK - 1, "AAA"), (CIK + 1, "ZZZ"))
+TIED_RANKS = [(CIK - 1, 1), (CIK, 2), (CIK + 1, 3)]
+
+
+def add_tied(con):
+    for cik, ticker in TIED:
+        add_company(con, cik, ticker, cheap_company())
+        add_buy(con, cik, f"tied-{cik}")
+
+
+def screen_list(con, keep=lambda r: (r["status"], r["failed_filters"], r["issues"], r["flags"]), as_of=AS_OF):
+    """Every screen row in the screen's own order, as (cik, rank, *keep(row)): a list, so order
+    and duplicated rows count."""
+    rel = screen(con, as_of, Filters())
+    return [(r["cik"], r["rank"], *keep(r)) for r in (dict(zip(rel.columns, t)) for t in rel.fetchall())]
+
+
+def assert_screen_unchanged(build):
+    """build(with_data) -> screen_list of a screen with ACME and the tied companies. The data must change no
+    status, rank, order or row, and the three must rank 1, 2, 3 by CIK (the tie is real)."""
+    before, after = build(False), build(True)
+    assert after == before
+    assert [(cik, rank) for cik, rank, *_ in before] == TIED_RANKS
 
 
 # --- valuation fixes ---------------------------------------------------------

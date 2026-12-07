@@ -30,12 +30,16 @@ from statistics import mean
 import duckdb
 import numpy as np
 
+from src import nt8k_check
 from src.backtest import VARIANTS
-from src.db.queries import EVENT_ITEMS, index_known_sql
+from src.db.queries import EVENT_ITEMS, STAKE_RECENT_DAYS, index_known_sql
 from src.screen import informational_sql, rank_sql
 
 BLOCK, DRAWS, SEED, ALPHA = 12, 10_000, 20261130, 0.05
-SIGNALS = ("going_concern", "late_filing", "8k_red_flag", "cluster_sell", "new_13d")
+SIGNALS = ("going_concern", "late_filing", "8k_red_flag", "cluster_sell", "new_13d", "low_insider_stake")
+# low_insider_stake (reports/m13-stake-plan-2026-12-06.md): the largest officer or director stake
+# below this share of shares outstanding is positive. Fixed by the plan, never tuned.
+LOW_STAKE = 0.10
 RED_FLAG_ITEMS = ("4.01", "4.02", "2.06", "3.01")
 RED_FLAGS = tuple(EVENT_ITEMS[i][0] for i in RED_FLAG_ITEMS)
 MIN_KNOWN_SHARE, MIN_POSITIVE_PICKS = 0.75, 5
@@ -175,18 +179,36 @@ def routine_known_sql(as_of: date, window_days: int = 90) -> str:
     return index_known_sql("form4", lookback, end_lag_days=1, missing_in_window=True)
 
 
-def labels(con: duckdb.DuckDBPyConnection, ranked: str, as_of: date, insider_window_days: int = 90) -> dict:
+def stake_known_sql() -> str:
+    """Form 4 coverage for low_insider_stake (stake plan 2026-12-06): complete from as_of - 731
+    days through as_of - 1, the window `insider_stake_sql` reads, with no indexed filing of a
+    priced company left unloaded in it."""
+    return index_known_sql("form4", STAKE_RECENT_DAYS, end_lag_days=1, missing_in_window=True)
+
+
+def low_stake_label(stake: float | None, note: str | None, known: bool) -> bool | None:
+    """Positive below LOW_STAKE, negative from LOW_STAKE to 100%; unknown with Form 4 not complete
+    for the window, no holder, or any note (share_class, untrusted_shares, above_100pct)."""
+    if not known or stake is None or note is not None:
+        return None
+    return stake < LOW_STAKE
+
+
+def labels(con: duckdb.DuckDBPyConnection, ranked: str, as_of: date, insider_window_days: int = 90,
+           index: "nt8k_check.IndexCheck | None" = None, use_index: bool = True) -> dict:
     """{cik: {signal: True | False | None}} for `ranked`'s shortlist on as_of. None is unknown.
-    late_filing and 8k_red_flag are known only with index evidence (step 5's per-pick check), which
-    the caller supplies; here they carry the positive label alone (True or None)."""
+    late_filing and 8k_red_flag take step 5's per-pick index check (src/nt8k_check.py; `index`,
+    or read from con). With no quarter read, or use_index False (step 6: the index feeds only
+    step 5), they carry the positive label alone (True or None)."""
     rows = con.execute(f"""
         WITH i AS ({informational_sql(f"SELECT * FROM {ranked} WHERE as_of = $as_of AND status = 'shortlist'",
                                       insider_window_days, checks=False)})
         SELECT cik, signals, going_concern, holders_13d IS NOT NULL AS has_13d,
-               ({routine_known_sql(as_of, insider_window_days)}) AS cluster_known
+               ({routine_known_sql(as_of, insider_window_days)}) AS cluster_known,
+               top_insider_stake, top_insider_stake_note, ({stake_known_sql()}) AS stake_known
         FROM i""", {"as_of": as_of}).fetchall()
     out = {}
-    for cik, sig, gc, has_13d, cluster_known in rows:
+    for cik, sig, gc, has_13d, cluster_known, stake, stake_note, stake_known in rows:
         sig = set(sig or [])
         out[cik] = {
             "going_concern": gc,
@@ -194,7 +216,16 @@ def labels(con: duckdb.DuckDBPyConnection, ranked: str, as_of: date, insider_win
             "8k_red_flag": True if sig & set(RED_FLAGS) else None,
             "cluster_sell": ("cluster_sell" in sig) if cluster_known else None,
             "new_13d": None,          # unproved on this head (Codex C10; see source_coverage)
+            "low_insider_stake": low_stake_label(stake, stake_note, stake_known),
         }
+    if not use_index:
+        return out
+    index = index if index is not None else nt8k_check.load(con)
+    if index is not None:
+        flags = {c: {"late_filing": out[c]["late_filing"] is True, "8k_red_flag": out[c]["8k_red_flag"] is True}
+                 for c in out}
+        for c, lab in index.labels(con, sorted(out), as_of, flags).items():
+            out[c].update(lab)
     return out
 
 
@@ -336,19 +367,25 @@ INDEX_UNPROVED = ("no dated, verifiable comparison with EDGAR's full-index form.
                   "pick) exists yet: unproved, not tested")
 
 
-def source_coverage(con: duckdb.DuckDBPyConnection, dates: list[date]) -> dict:
+def source_coverage(con: duckdb.DuckDBPyConnection, dates: list[date],
+                    index: "nt8k_check.IndexCheck | None" = None) -> dict:
     """Per signal: known on every date or not, the first date known and the gaps after it.
-    late_filing and 8k_red_flag are unproved: their step-5 index comparison does not exist, and no
-    flag stands in for it (Codex C3); a later comparison is a new dated note and a full re-run."""
+    late_filing and 8k_red_flag are known by step 5's index check (src/nt8k_check.py), read from
+    the database, never from a flag (Codex C3); with no quarter read they stay unproved."""
     from src.db.queries import going_concern_coverage_sql
-    known: dict[str, list[bool]] = {"going_concern": [], "cluster_sell": []}
+    known: dict[str, list[bool]] = {"going_concern": [], "cluster_sell": [], "low_insider_stake": []}
     for d in dates:
         p = {"as_of": d}
         known["going_concern"].append(bool(con.execute(f"SELECT fsn_through IS NOT NULL FROM ({going_concern_coverage_sql()})", p).fetchall()[0][0]))
         known["cluster_sell"].append(bool(con.execute(f"SELECT {routine_known_sql(d)}", p).fetchall()[0][0]))
+        known["low_insider_stake"].append(bool(con.execute(f"SELECT {stake_known_sql()}", p).fetchall()[0][0]))
+    index = index if index is not None else nt8k_check.load(con)
+    for s in nt8k_check.SOURCES:
+        if index is not None:
+            known[s] = [index.month_known(s, d) for d in dates]
     out = {}
     for s in SIGNALS:
-        if s in ("late_filing", "8k_red_flag"):
+        if s in nt8k_check.SOURCES and index is None:
             out[s] = {"all": False, "first": None, "gaps": [], "reason": INDEX_UNPROVED}
             continue
         if s == "new_13d":
@@ -376,9 +413,10 @@ def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir, cost_
     con.execute(f"CREATE OR REPLACE TEMP TABLE m13_panel AS {panel_sql('m13_snap')}")
     for name in ("default",) + COMPARISONS:
         con.execute(f"CREATE OR REPLACE TEMP TABLE m13_rk_{name} AS {rank_sql(VARIANTS[name], 'm13_panel')}")
-    pick_labels = {(d, c): lab for d in dates for c, lab in labels(con, "m13_rk_default", d).items()}
+    index = nt8k_check.load(con)
+    pick_labels = {(d, c): lab for d in dates for c, lab in labels(con, "m13_rk_default", d, index=index).items()}
     months = months_from_ranked(con, "m13_rk_default", pick_labels, cost_bps, dates, mature_through)
-    coverage = source_coverage(con, dates)
+    coverage = source_coverage(con, dates, index=index)
     gate = {s: eligibility(months, s, coverage[s]["all"], coverage[s]["reason"]) for s in SIGNALS}
     family = tuple(s for s in SIGNALS if gate[s][0])
     share = placebo_share(mature_picks(months), family)
@@ -397,7 +435,8 @@ def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir, cost_
             "placebo_absent": None if share else ("no signal was tested" if not family else
                                                   "the tested signals are positive on no pick"),
             "placebo": plac, "default": main, "comparisons": comps,
-            "helped": [s for s in family if main["ablations"][s]["helps"]]}
+            "helped": [s for s in family if main["ablations"][s]["helps"]],
+            "nt8k_index": index.report() if index is not None else None}
 
 
 def run_all(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir, cost_bps: float = 50,
@@ -444,7 +483,7 @@ def forward(con: duckdb.DuckDBPyConnection, as_of: date, helped: list[str], *, c
     metrics = f"({metrics_sql(90, 'as_last_known')})"
     for name in ("default", "value"):
         con.execute(f"CREATE OR REPLACE TEMP TABLE m13f_{name} AS {rank_sql(VARIANTS[name], metrics)}", {"as_of": as_of})
-    lab = labels(con, "m13f_default", as_of)
+    lab = labels(con, "m13f_default", as_of, use_index=False)
     picks = [c for (c,) in con.execute("SELECT cik FROM m13f_default WHERE as_of = ? AND status = 'shortlist' "
                                        "ORDER BY rank, cik", [as_of]).fetchall()]
     rec = forward_record(picks, lab, helped, top_n(con, "m13f_value", as_of), as_of=as_of, commit=commit,

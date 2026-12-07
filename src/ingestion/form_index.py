@@ -15,7 +15,6 @@ from datetime import date, datetime, timedelta
 
 import duckdb
 
-INDEX_URL = "https://www.sec.gov/Archives/edgar/full-index/{year}/QTR{n}/form.idx"
 FILING_URL = "https://www.sec.gov/Archives/{path}"
 FORM_WIDTH = 17                         # the form type is the first 17 characters of a line
 PREFIXES = ("sched13", "form144")       # table names are built from these only
@@ -58,6 +57,24 @@ def newest_filed(text: str) -> date | None:
     return max((date.fromisoformat(m) for m in _LINE_DATE.findall(text)), default=None)
 
 
+def quarter_bounds(quarter: str) -> tuple[date, date]:
+    """A quarter's first and last day."""
+    start = date(int(quarter[:4]), 3 * int(quarter[-1]) - 2, 1)
+    after = date(start.year + 1, 1, 1) if start.month == 10 else date(start.year, start.month + 3, 1)
+    return start, after - timedelta(days=1)
+
+
+def check_lists_filings(quarter: str, text: str, now: datetime) -> None:
+    """Raise when a form.idx lists no filing (of any form) for a quarter that ended before `now`.
+    EDGAR takes thousands of filings a day, so that body is not the quarter's index: SEC served
+    2012q2-q4 header only from its 2026-12-05 regeneration, and read as 0 lines it deleted those
+    quarters' rows. A quarter still running may list none yet."""
+    end = quarter_bounds(quarter)[1]
+    if newest_filed(text) is None and end < now.date():
+        raise ValueError(f"{quarter}: the form.idx lists no filing, and the quarter ended {end}: "
+                         "not its index; nothing changed")
+
+
 def covered_until(quarter: str, text: str) -> datetime:
     """The index lists the filings before this moment: the day after its newest line, or the
     quarter's start when it has none."""
@@ -67,10 +84,19 @@ def covered_until(quarter: str, text: str) -> datetime:
     return datetime.combine(newest + timedelta(days=1), datetime.min.time())
 
 
+def index_lines(text: str) -> list[str]:
+    """The lines of a form.idx. Only \n ends one: str.splitlines() also splits on \x85, \x0b,
+    \x0c and \x1c-\x1e, which a UTF-8 company name read as latin-1 can hold ('Å' is c3 85)."""
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return [line.removesuffix("\r") for line in lines]
+
+
 def parse_form_index(text: str, forms: frozenset[str]) -> list[tuple[str, int, str, date, str]]:
     """(accn, cik, form_type, filed, path) for the lines of a form.idx whose type is in forms."""
     out = []
-    for line in text.splitlines():
+    for line in index_lines(text):
         form = line[:FORM_WIDTH].strip()
         if form not in forms:
             continue
@@ -87,9 +113,12 @@ def load_index(con: duckdb.DuckDBPyConnection, src: Source, quarter: str, text: 
     nothing about how far a stale snapshot reaches (Codex #61 C1). Bytes with no line cover none of
     the quarter. Counts are unknown past that until the quarter is read again.
     A body that is not a form.idx (an HTML error page served with 200) raises before anything is
-    changed: read as 0 lines, it would delete the quarter and pass false zeros (review M12-B8)."""
+    changed: read as 0 lines, it would delete the quarter and pass false zeros (review M12-B8). So
+    does a header-only body for a quarter that has ended (check_lists_filings)."""
     if not _HEADER.search(text):
         raise ValueError(f"{src.prefix} {quarter}: the response is not an EDGAR form.idx")
+    now = now or datetime.now()
+    check_lists_filings(quarter, text, now)
     rows = [(quarter, *r) for r in parse_form_index(text, src.forms)]
     con.begin()
     try:
@@ -97,7 +126,7 @@ def load_index(con: duckdb.DuckDBPyConnection, src: Source, quarter: str, text: 
         if rows:                        # a quarter can list none of the forms
             con.executemany(f"INSERT OR IGNORE INTO {src.prefix}_index VALUES (?, ?, ?, ?, ?, ?)", rows)
         con.execute(f"INSERT OR REPLACE INTO {src.prefix}_quarters VALUES (?, ?, ?)",
-                    [quarter, len(rows), min(covered_until(quarter, text), now or datetime.now())])
+                    [quarter, len(rows), min(covered_until(quarter, text), now)])
         con.commit()
     except BaseException:
         con.rollback()
@@ -109,12 +138,18 @@ def indexed_quarters(con: duckdb.DuckDBPyConnection, src: Source) -> set[str]:
     """Quarters read through their end: no EDGAR business day (a weekday not in edgar_holidays)
     from the coverage bound to the quarter's last day. The bounded ingest skips these and reads
     every other quarter again, a stale or partial snapshot included (Codex, #61 C1 follow-up)."""
+    return read_through(con, f"{src.prefix}_quarters")
+
+
+def read_through(con: duckdb.DuckDBPyConnection, table: str) -> set[str]:
+    """indexed_quarters for any table of (quarter, ..., indexed_at): also nt8k_quarters."""
+    assert table in tuple(f"{p}_quarters" for p in PREFIXES) + ("nt8k_quarters",), table
     return {r[0] for r in con.execute(f"""
         SELECT quarter FROM (
             SELECT quarter, CAST(indexed_at AS DATE) AS read_on,
                    CAST(make_date(CAST(left(quarter, 4) AS INTEGER), 3 * CAST(right(quarter, 1) AS INTEGER) - 2, 1)
                         + INTERVAL 3 MONTH - INTERVAL 1 DAY AS DATE) AS q_end
-            FROM {src.prefix}_quarters) q
+            FROM {table}) q
         WHERE NOT EXISTS (SELECT 1 FROM (SELECT CAST(unnest(generate_series(
                               CAST(q.read_on AS TIMESTAMP), CAST(q.q_end AS TIMESTAMP), INTERVAL 1 DAY)) AS DATE) AS d)
                           WHERE isodow(d) < 6 AND d NOT IN (SELECT day FROM edgar_holidays))""").fetchall()}
@@ -134,7 +169,7 @@ def pending_filings(con: duckdb.DuckDBPyConnection, src: Source,
     """).fetchall()
 
 
-def _is_submission(raw: bytes, accn: str) -> bool:
+def is_submission(raw: bytes, accn: str) -> bool:
     """Whether a body is the whole submission of `accn`: an SEC header naming that accession,
     and the closing </SEC-DOCUMENT> (a body cut short would read as "no XML"; review M12-B8 C1).
     Filings to about 2010 wrap it in a "-----BEGIN PRIVACY-ENHANCED MESSAGE-----" envelope,
@@ -158,7 +193,7 @@ def fetch_filings(con: duckdb.DuckDBPyConnection, src: Source, get: Callable[[st
             now = datetime.now()
             try:
                 raw = get(FILING_URL.format(path=path))
-                if not _is_submission(raw, accn):
+                if not is_submission(raw, accn):
                     # A 200 body that is not this filing (an upstream HTML error page): a skip
                     # would be permanent and read as a known 0, so it fails and is retried.
                     raise ValueError(f"{accn}: the response is not the SEC submission")

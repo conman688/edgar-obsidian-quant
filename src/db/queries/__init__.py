@@ -47,6 +47,8 @@ from src.db.queries.insiders import (  # noqa: F401
     insider_flow_sql,
     cluster_buys_sql,
     insider_holdings,
+    insider_stake_sql,
+    STAKE_RECENT_DAYS,
 )
 from src.db.queries.events import (  # noqa: F401
     EVENT_ITEMS,
