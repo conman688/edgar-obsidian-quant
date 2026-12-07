@@ -486,3 +486,20 @@ def test_fetch_text_with_cik_reads_only_those_issuers(con, monkeypatch):        
     cli.cmd_fetch_text(Namespace(vault=None, cik=[CIK], as_of=AS_OF), con)
     assert sec.calls and all(f"/data/{CIK}/" in u for u in sec.calls)
     assert con.execute("SELECT list(DISTINCT cik) FROM quarantine_checks").fetchone()[0] == [CIK]
+
+
+# --- ROADMAP item 12: an unverified cover never falls back to an older or one-class count ------
+
+@pytest.mark.parametrize("tag, shares, end", [
+    (COVER, 1, "2023-03-18"),                                         # FOXA: a 2019 cover count of 1 share
+    ((GAAP, "CommonStockSharesOutstanding", "shares"), 600_000, "2024-06-30"),   # one class's balance sheet
+])
+def test_unverified_classes_give_no_market_cap_even_with_another_count(con, tag, shares, end):
+    tags = no_cover_company()
+    tags[tag] = [inst(end, shares)]
+    add_company(con, CIK, "ACME", tags)
+    add_buy(con, CIK, "f4-acme")
+    read(con, [(A, 1_000_000, "2024-07-25"), (B, 1_000_000, "2024-07-25")], [(A, "ACME"), (B, "ACMEB")])
+    r = screen_rows(con)["ACME"]
+    assert r["mcap"] is None and r["ev"] is None and r["net_cash_to_mcap"] is None
+    assert "multi_class_unverified" in r["issues"] and r["status"] == "quarantine"

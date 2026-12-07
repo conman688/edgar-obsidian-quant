@@ -383,14 +383,18 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS) -> str:
                held.cik IS NOT NULL AS held_source_action,
                -- Cover shares are counted before the price date; a split in between
                -- (NVDA: May 24 count, June 10 split) must scale them to the price's basis.
-               -- M11 2b: a proved cover-class count replaces an older or non-DEI count.
+               -- M11 2b: a proved cover-class count replaces an older or non-DEI count. Counted classes
+               -- with no proved case give no market cap: the older or one-class count they replace is
+               -- not a fallback (ROADMAP item 12, FOXA: a 2019 count of 1 share, $68).
                CASE WHEN (cu.cover_method IS NOT NULL AND cu.cover_current)
                     THEN px.close_raw * cu.cover_shares_adj
+                    WHEN cu.cover_current THEN NULL
                     ELSE px.close_raw * sh.value * split_factor(px.cik, sh.period_end)
                          / split_factor(px.cik, px.price_date) END AS mcap,
                -- The count on the price's split basis, for the share floor (review C1: dividing mcap
                -- by the price again gives 999.9999999999999 for 1,000 shares at $1,048.63).
                CASE WHEN (cu.cover_method IS NOT NULL AND cu.cover_current) THEN cu.cover_shares_adj
+                    WHEN cu.cover_current THEN NULL
                     ELSE sh.value * split_factor(px.cik, sh.period_end) / split_factor(px.cik, px.price_date)
                     END AS shares_adj,
                CASE WHEN (cu.cover_method IS NOT NULL AND cu.cover_current) THEN 'cover_shares:' || cu.cover_method ELSE sh.tag END AS shares_tag,
@@ -445,6 +449,7 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS) -> str:
                    CASE WHEN (cu.cover_method IS NOT NULL AND cu.cover_current)
                         THEN {{'item': 'shares', 'tag': 'cover_shares:' || cu.cover_method,
                                'period_end': cu.cover_dei_date, 'accns': [cu.cover_accn]}}
+                        WHEN cu.cover_current THEN NULL
                         ELSE {{'item': 'shares', 'tag': sh.tag, 'period_end': sh.period_end, 'accns': [sh.accn]}} END,
                    {{'item': 'cash', 'tag': cash.tag, 'period_end': cash.period_end, 'accns': [cash.accn]}},
                    {{'item': 'st_investments', 'tag': sti.tag, 'period_end': sti.period_end,
