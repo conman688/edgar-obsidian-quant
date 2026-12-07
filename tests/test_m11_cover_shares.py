@@ -503,3 +503,4 @@ def test_unverified_classes_give_no_market_cap_even_with_another_count(con, tag,
     r = screen_rows(con)["ACME"]
     assert r["mcap"] is None and r["ev"] is None and r["net_cash_to_mcap"] is None
     assert "multi_class_unverified" in r["issues"] and r["status"] == "quarantine"
+    assert "shares" not in [x["item"] for x in r["sources"]]          # the unused count is not a source
