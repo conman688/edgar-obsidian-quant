@@ -1424,6 +1424,14 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
           `fsn_through`, so a newer 10-K filed by as_of is skipped and the older label shows
           (reviewer, verified: 56 companies at 2026-10-31, 23 reading `gc`). NULL when a newer
           10-K or 10-KT was filed between `gc_10k_filed` and as_of.
+          Done (`fix/going-concern-newer-10k`): `gc_newer_10k_filed` from the notes zips' own
+          submissions or companyfacts; label and sentence NULL when set; the company note says why.
+          Not informational only: M13 step 5 reads `going_concern` (`m13.labels`). Live,
+          read-only: 2026-10-31, 57 readings unknown, `gc` 1,112 to 1,089; 2026-12-04, 144
+          unknown, `gc` 1,115 to 1,100. Coverage (`fsn_through`) unchanged. Over 2012-2026
+          month-ends 46-88% of readings are now unknown (the zips' known dates trail filings by
+          up to about 13 months); step 5 is unaffected, as `going_concern` is first known
+          2021-01-31 with 47 unknown months after it, so it is not tested either way.
       11. Latent, low: a NULL percent on a holder's latest 13D/G ends the stake (`holders.py:197`);
           13F CUSIP mapping reads sightings after as_of (`holders.py:56`); missing impairment or
           acquisitions read as 0 in forensics (`forensics.py:84-85`, vault only); the live screen
