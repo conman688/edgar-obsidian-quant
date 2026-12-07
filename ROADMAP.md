@@ -882,7 +882,10 @@ Phase B: medium effort (after Phase A)
      Loaded 2026-12-06 15:20 MST (`ingest form4 --since 2008q4`, under the run lock, after backup
      `edgar-2026-12-06.duckdb`): 12 quarters, 1,286,043 rows; Form 4 now 2008q4-2026q4 (73).
      Both `low_insider_stake` and `cluster_sell` are now known on 178 of 178 rebalance months.
-     Next: the build PR, then steps 4 and 5 re-run in full (plan, Order of work 2 and 4).
+     Built (`feat/m13-low-stake`): `m13.SIGNALS` gains `low_insider_stake` (`LOW_STAKE` 0.10),
+     its label in `m13.labels` and its coverage in `m13.source_coverage` (`stake_known_sql`).
+     Live, read-only: known on 178 of 178 months; shortlist 2026-10-31 GIII negative, DINO
+     positive. No return computed. Next: steps 4 and 5 re-run in full (plan, Order of work 4).
 
 Phase C: optional, low value for this screener
 - FINRA Reg SHO daily short-sale volume (from 2018-08; volume, not open positions).
