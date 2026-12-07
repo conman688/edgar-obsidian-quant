@@ -427,3 +427,50 @@ def test_the_note_says_which_checks_had_no_tagged_value(fcon, tmp_path):
     note = tmp_path / "Companies" / "ACME.md"
     assert fm(note)["forensic_unknown"] == ["acquisitive", "impairment"]
     assert "Not checked (no value tagged for the year): acquisitive, impairment." in note.read_text()
+
+
+# --- impairment lines beyond AssetImpairmentCharges (after fix 11) ------------------------
+
+def retag_impairment(con, lines: dict[str, float]) -> None:
+    """Replace FY2023's AssetImpairmentCharges (700k) with the given us-gaap lines, same filing."""
+    for tag, v in lines.items():
+        con.execute("INSERT INTO xbrl_facts SELECT * REPLACE (? AS tag, ? AS value) FROM xbrl_facts "
+                    "WHERE tag = 'AssetImpairmentCharges'", [tag, v])
+    con.execute("DELETE FROM xbrl_facts WHERE tag = 'AssetImpairmentCharges'")
+
+
+def test_a_long_lived_asset_impairment_is_read_as_an_impairment_line(fcon):
+    """Live (10-Ks filed 2025-06 to 2026-12): 740 filers tag ImpairmentOfLongLivedAssetsHeldForUse,
+    which was never read: their impairment check was always "not checked"."""
+    retag_impairment(fcon, {"ImpairmentOfLongLivedAssetsHeldForUse": 700_000})
+    f = forensics(fcon, [CIK], AS_OF)[CIK]
+    assert (f["asset_impairment"], f["asset_impairment_tag"]) == (700_000, "ImpairmentOfLongLivedAssetsHeldForUse")
+    assert "impairment" in assess(f, {"mcap": 12_000_000, "cash_like": 6_000_000})["flags"]
+
+
+def test_the_largest_line_is_read_never_the_sum(fcon):
+    """Lines overlap (AssetImpairmentCharges can include the long-lived and intangible lines), so
+    only the largest one is compared with 5% of market cap."""
+    retag_impairment(fcon, {"ImpairmentOfLongLivedAssetsHeldForUse": 300_000,
+                            "ImpairmentOfIntangibleAssetsExcludingGoodwill": 400_000})
+    f = forensics(fcon, [CIK], AS_OF)[CIK]
+    assert (f["asset_impairment"], f["asset_impairment_tag"]) == (400_000, "ImpairmentOfIntangibleAssetsExcludingGoodwill")
+    assert "impairment" not in assess(f, {"mcap": 12_000_000, "cash_like": 6_000_000})["flags"]   # 5% is 600k
+
+
+def test_mixed_lines_are_not_impairment_lines(fcon):
+    """Restructuring or gains on sale mixed with impairment overstate it: never read."""
+    retag_impairment(fcon, {"RestructuringCostsAndAssetImpairmentCharges": 5_000_000})
+    f = forensics(fcon, [CIK], AS_OF)[CIK]
+    assert (f["asset_impairment"], f["asset_impairment_tag"]) == (None, None)
+
+
+def test_the_note_names_the_largest_impairment_line(fcon, tmp_path):
+    from src.obsidian.sync import sync_vault
+    from tests.test_m4_screen import add_buy
+    add_buy(fcon, CIK, "0001234-24-000001")
+    retag_impairment(fcon, {"ImpairmentOfLongLivedAssetsHeldForUse": 300_000,
+                            "ImpairmentOfIntangibleAssetsExcludingGoodwill": 400_000})
+    sync_vault(fcon, tmp_path, AS_OF)
+    text = (tmp_path / "Companies" / "ACME.md").read_text()
+    assert "| Other impairment, largest line | $400k (ImpairmentOfIntangibleAssetsExcludingGoodwill) |" in text

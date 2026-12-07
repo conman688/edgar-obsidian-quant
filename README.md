@@ -202,7 +202,8 @@ then lists the sentences that are new or removed against the prior 10-K (numbers
 masked, below 0.8 similarity counts as new), and forensics from facts already loaded: buybacks,
 acquisitions and impairments of the latest fiscal year, the debt maturity schedule, and flags
 `debt_wall` (due within 2 years above cash), `acquisitive` (10% of market cap),
-`impairment` (5% of market cap). Flags are for checking by hand; they do not change the screen.
+`impairment` (5% of market cap, one line: goodwill, or the largest of 13 other us-gaap impairment
+lines, never their sum since they overlap). Flags are for checking by hand; they do not change the screen.
 A value with no tag for the year is not read as 0: the note lists that check as not checked
 (`forensic_unknown`), since a year may have none or tag it under a concept not read here.
 
