@@ -872,10 +872,17 @@ Phase B: medium effort (after Phase A)
    the most shares, from their newest Form 4 filing day. Built on `feat/insider-stake`.
    - Live 2026-12-05: 3,472 of 4,164 rows have a holder and 2,124 a stake (324 at 10% or more);
      567 are one share class and 756 have an untrusted share count; 3 are above 100%.
-   - Status: PR #103, self-review `reviews/M12-12-insider-stake.md`.
+   - Status: merged 2026-12-06 (PR #103), self-review `reviews/M12-12-insider-stake.md`.
    - Spot checks: AMZN Bezos 8.2%, NVDA Huang 3.4%, ORCL Ellison 38.3%, GIII Goldfarb 12.1%.
    - Gaps: Form 3 is not loaded (A1b), so a holder who has not traded since the IPO is unknown.
-   - Next, only with a pre-registration: the stake as an M13 candidate signal on the value screen.
+     Skipped (user, 2026-12-06). Of the 686 live rows with no holder, 527 are foreign filers,
+     which never file Forms 3 or 4. That leaves at most 159 rows, all failing the screen.
+   - Next: `low_insider_stake` as a sixth M13 step-5 signal, pre-registered in
+     `reports/m13-stake-plan-2026-12-06.md`. Before the load below, it was first known 2013-10-31.
+     Loaded 2026-12-06 15:20 MST (`ingest form4 --since 2008q4`, under the run lock, after backup
+     `edgar-2026-12-06.duckdb`): 12 quarters, 1,286,043 rows; Form 4 now 2008q4-2026q4 (73).
+     Both `low_insider_stake` and `cluster_sell` are now known on 178 of 178 rebalance months.
+     Next: the build PR, then steps 4 and 5 re-run in full (plan, Order of work 2 and 4).
 
 Phase C: optional, low value for this screener
 - FINRA Reg SHO daily short-sale volume (from 2018-08; volume, not open positions).
