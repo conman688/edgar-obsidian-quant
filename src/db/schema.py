@@ -1000,6 +1000,11 @@ CONCEPT_SEED: list[tuple[str, str, str, str, int]] = [
     ("impairment_software", "us-gaap", "CapitalizedComputerSoftwareImpairments1", "USD", 1),
     ("impairment_oil_gas", "us-gaap", "ImpairmentOfOilAndGasProperties", "USD", 1),
     ("acquisitions_paid", "us-gaap", "PaymentsToAcquireBusinessesNetOfCashAcquired", "USD", 1),
+    # Cash paid for businesses when net of cash is not tagged (live 10-Ks filed 2025-06 to 2026-12:
+    # 130 filers tag only the gross line, 27 only the one with affiliates). Never
+    # BusinessCombinationConsiderationTransferred1: it includes shares issued.
+    ("acquisitions_paid", "us-gaap", "PaymentsToAcquireBusinessesGross", "USD", 2),
+    ("acquisitions_paid", "us-gaap", "PaymentsToAcquireBusinessesAndInterestInAffiliates", "USD", 3),
     ("buybacks_paid", "us-gaap", "PaymentsForRepurchaseOfCommonStock", "USD", 1),
     ("sbc", "us-gaap", "ShareBasedCompensation", "USD", 1),
     # Maturity buckets are relative to the balance-sheet date: year N = fiscal year end + N.
