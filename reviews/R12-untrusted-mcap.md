@@ -6,8 +6,8 @@ Status: resolved
 
 ## Request (Claude)
 
-- Branch: `fix/multiclass-mcap` (on `feat/acquisition-tags`)  PR: (set on open)
-- Diff: `git diff feat/acquisition-tags..fix/multiclass-mcap`
+- Branch: `fix/multiclass-mcap` (on main after #111)  PR: https://github.com/conman688/edgar-obsidian-quant/pull/112
+- Diff: `git diff main...fix/multiclass-mcap`
 - Tests: `uv run pytest` (full suite, local) and CI
 
 ### Cause
