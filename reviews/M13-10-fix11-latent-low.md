@@ -6,7 +6,7 @@ Status: resolved
 
 ## Request (Claude)
 
-- Branch: `fix/latent-low`  PR: (set on open)
+- Branch: `fix/latent-low`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/109
 - Diff: `git diff origin/main..fix/latent-low`
 - Tests: `uv run pytest` (full suite, local) and CI
 
