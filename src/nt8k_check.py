@@ -7,7 +7,9 @@ with it are `filings_nt` and `filings_8k` from submissions.zip.
   the same source and the same filing date. Listed and loaded with different dates: a conflict,
   never matched. Loaded and listed in no quarter: unlisted. Neither is credited.
 - Per quarter and source (part 2): I is the listed pairs of CIKs with a close in that quarter, M
-  those matched; the quarter passes when M >= 99% of I (an empty I passes only when read).
+  those matched; the quarter passes when M >= 99% of I and the unlisted pairs U are at most 1%
+  of I + U, U counting loaded pairs filed before the quarter's read bound (amendment 2026-12-06).
+  An empty I passes only when read, with no unlisted pair.
 - A month is known for a source (part 1) when every quarter its window touches was read and
   passes, and no EDGAR business day lies between each quarter's bound and the window's end there.
 - A pick's label (part 3): positive on a matched positive pair in the window; else unknown on an
@@ -34,6 +36,9 @@ RED_FLAG_ITEMS = ("4.01", "4.02", "2.06", "3.01")
 assert len({EVENT_ITEMS[i][2] for i in RED_FLAG_ITEMS}) == 1      # one window serves all four
 WINDOW_DAYS = {"late_filing": LATE_FILING_DAYS, "8k_red_flag": EVENT_ITEMS[RED_FLAG_ITEMS[0]][2]}
 MIN_MATCHED_PCT = 99
+# Plan amendment 2026-12-06 (review fix 5): unlisted pairs above this share of listed plus unlisted
+# fail the quarter, so an index listing nothing no longer passes the 99% bar on its own.
+MAX_UNLISTED_PCT = 1
 _NT = ", ".join(f"'{f}'" for f in NT_NOTICE_FORMS)
 _8K = ", ".join(f"'{f}'" for f in EIGHT_K_FORMS)
 _SRC = "CASE WHEN form_type IN (" + _NT + ") THEN 'late_filing' ELSE '8k_red_flag' END"
@@ -66,8 +71,11 @@ def _quarter_checks(con: duckdb.DuckDBPyConnection, read: set[str]) -> dict:
                                count(*) FILTER (WHERE l.filed <> i.filed OR (l.filed = i.filed AND i.n_dates > 1))
                                    AS conflicts
                         FROM i LEFT JOIN loaded l USING (accn, cik, src) GROUP BY 1, 2),
+             -- unlisted: loaded pairs filed before the quarter's read bound (indexed_at: the index
+             -- lists the filings before that day) and listed in no quarter (amendment 2026-12-06).
              unlisted AS (SELECT {q_loaded} AS quarter, l.src, count(*) AS unlisted
                           FROM loaded l JOIN priced p ON p.cik = l.cik AND p.quarter = {q_loaded}
+                          JOIN nt8k_quarters nq ON nq.quarter = {q_loaded} AND l.filed < CAST(nq.indexed_at AS DATE)
                           WHERE NOT EXISTS (SELECT 1 FROM idx WHERE idx.accn = l.accn AND idx.cik = l.cik
                                                                 AND idx.src = l.src)
                           GROUP BY 1, 2)
@@ -80,7 +88,8 @@ def _quarter_checks(con: duckdb.DuckDBPyConnection, read: set[str]) -> dict:
         for src in SOURCES:
             n, m, c, u = got.get((src, q), (0, 0, 0, 0))
             out[(src, q)] = {"listed": n, "matched": m, "share": m / n if n else None,
-                             "pass": 100 * m >= MIN_MATCHED_PCT * n, "conflicts": c, "unlisted": u}
+                             "pass": 100 * m >= MIN_MATCHED_PCT * n and 100 * u <= MAX_UNLISTED_PCT * (n + u),
+                             "conflicts": c, "unlisted": u}
     return out
 
 

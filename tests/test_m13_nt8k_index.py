@@ -255,6 +255,47 @@ def test_an_empty_quarter_passes_only_when_read(db):
     assert ix.month_known("late_filing", AS_OF) is False      # 2024q3 never read
 
 
+def test_a_quarter_listing_nothing_fails_when_loaded_pairs_are_unlisted(db):
+    """Review fix 5 (plan amendment 2026-12-06): SEC serves 2012q2-q4 header only, so the quarter
+    lists no pair while thousands of loaded 8-Ks are unlisted. That is not a passing quarter."""
+    read(db, "2024q3", [])
+    load_8k(db, 1, date(2024, 7, 3), "2.02")
+    load_nt(db, 2, date(2024, 8, 14))
+    ix = nt8k_check.load(db)
+    for src in ("8k_red_flag", "late_filing"):
+        c = ix.checks[(src, "2024q3")]
+        assert (c["listed"], c["unlisted"], c["pass"]) == (0, 1, False)
+
+
+@pytest.mark.parametrize("unlisted, ok", [(1, True), (2, False)])
+def test_unlisted_pairs_above_one_percent_fail_the_quarter(db, unlisted, ok):
+    """100 - unlisted pairs listed and matched, plus `unlisted` loaded pairs listed nowhere: 1 of
+    100 (1%) passes, 2 of 100 fails."""
+    read(db, "2024q3", priced_8ks(db, "2024q3", date(2024, 7, 1), 100 - unlisted, 100 - unlisted))
+    for n in range(unlisted):
+        load_8k(db, 900 + n, date(2024, 7, 3), "2.02")
+    c = nt8k_check.load(db).checks[("8k_red_flag", "2024q3")]
+    assert (c["matched"], c["unlisted"], c["pass"]) == (100 - unlisted, unlisted, ok)
+
+
+def test_a_pair_filed_after_the_quarters_read_bound_is_not_unlisted(db):
+    """The current quarter is read mid-quarter (the live 2026q4 bound is 2026-12-05) and the daily
+    keeps loading 8-Ks after it. Those are not missing from the index, so they never fail the
+    quarter; the bound already limits which months are known."""
+    read(db, "2024q3", [eightk(date(2024, 7, 1), 1)], through=date(2024, 8, 1))
+    load_8k(db, 1, date(2024, 7, 1), "2.02")
+    load_8k(db, 2, date(2024, 8, 20), "2.02")                 # after the bound
+    c = nt8k_check.load(db).checks[("8k_red_flag", "2024q3")]
+    assert (c["matched"], c["unlisted"], c["pass"]) == (1, 0, True)
+
+
+def test_a_month_touching_a_quarter_with_unlisted_pairs_is_unknown(db):
+    read_all(db)
+    assert nt8k_check.load(db).month_known("8k_red_flag", AS_OF) is True
+    load_8k(db, 1, date(2024, 7, 3), "2.02")
+    assert nt8k_check.load(db).month_known("8k_red_flag", AS_OF) is False
+
+
 # ---- coverage --------------------------------------------------------------------------------
 
 def test_no_index_evidence_keeps_both_signals_unproved(db):

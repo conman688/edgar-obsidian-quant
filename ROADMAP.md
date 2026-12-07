@@ -1336,6 +1336,8 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
    restore 2012q2-q4, then item 10's "before step 5" fixes. SEC's 2012q2 form.gz was still 214 bytes
    (header only) on 2026-12-06 08:03 MST. When restored: `ingest nt8k-index` and `ingest 13dg`,
    check the quarter table, item 10 fixes 5 and 6, then step 5.
+   Decided (user, 2026-12-06): wait for SEC, then one re-run with every eligible signal
+   (`low_insider_stake` included), not a re-run now without `late_filing` and `8k_red_flag`.
 9. Optional (user, 2026-12-05): a survivorship correction for the backtest. The user decides after
    reading the M13 item 3 replay report. Not built.
    - Why: the price layer lacks most delisted names (gap 57.2% in the M13 run). The picks and the
@@ -1388,6 +1390,13 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
          are unlisted (`nt8k_check._quarter_checks`; 2012q2-q4 had 13,390 unlisted 8-Ks). Also
          fail a quarter when unlisted pairs exceed 1% of listed plus unlisted. A stricter gate is a
          plan change: a dated amendment to reports/m13-nt8k-plan-2026-12-04.md first.
+         Done (`fix/m13-nt8k-unlisted-gate`): amendment 2026-12-06 in the plan, then
+         `MAX_UNLISTED_PCT` (1) in `nt8k_check`, counting unlisted pairs filed before the quarter's
+         read bound only (the daily keeps loading 8-Ks after the current quarter's bound). Live,
+         read-only: 0 of 128 checks fail, before and after. The 13,390 unlisted 8-Ks of 2012q2-q4
+         did no harm: header-only bytes give a bound at the quarter's first day, so those months
+         were already unknown (`late_filing` 11, `8k_red_flag` 20 unknown months). SEC still serves
+         2012q2-q4 header only (214-218 bytes, checked 2026-12-06 22:20 MST): step 5 still waits.
       6. Done for 13dg, 144 and Form 4 (#101: `cli._quarter_index`, form.gz by `get_exact` and
          `verified_text`); `short_interest.py` not changed. 13dg, 144 and Form 4 read form.idx with
          content decoding: the gzip trailer was not checked.
