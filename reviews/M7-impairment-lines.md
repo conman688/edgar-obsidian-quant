@@ -6,7 +6,7 @@ Status: resolved
 
 ## Request (Claude)
 
-- Branch: `feat/impairment-tags`  PR: (set on open)
+- Branch: `feat/impairment-tags`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/110
 - Diff: `git diff origin/main..feat/impairment-tags`
 - Tests: `uv run pytest` (full suite, local) and CI
 
