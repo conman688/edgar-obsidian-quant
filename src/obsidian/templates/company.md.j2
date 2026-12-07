@@ -74,7 +74,7 @@ Shown for reading only: it never changes status or rank. 13F lists long position
 ## 5% holders (13D/13G)
 
 {% if c.holders_13d is none %}No Schedule 13D or 13G filings are loaded for {{ c.as_of }}.
-{% else %}Holders of 5% or more, by their latest filing on or before {{ c.as_of }}: {{ c.holders_13d }} on Schedule 13D{% if c.holders_13d %} (largest {{ c.top_filer_13d or "an unnamed filer" }}, {{ "%.1f" | format(c.max_pct_13d) }}%, filed {{ c.last_filed_13d }}){% endif %}{% if c.holders_13g is none %}; Schedule 13G is loaded only from 2024-12-18{% else %} and {{ c.holders_13g }} on Schedule 13G{% if c.holders_13g %} (largest {{ "%.1f" | format(c.max_pct_13g) }}%){% endif %}{% endif %}.
+{% else %}Holders of 5% or more, by their latest filing on or before {{ c.as_of }}: {{ c.holders_13d }} on Schedule 13D{% if c.holders_13d %} (largest {{ c.top_filer_13d or "an unnamed filer" }}, {% if c.max_pct_13d is none %}percent unreadable{% else %}{{ "%.1f" | format(c.max_pct_13d) }}%{% endif %}, filed {{ c.last_filed_13d }}){% endif %}{% if c.holders_13g is none %}; Schedule 13G is loaded only from 2024-12-18{% else %} and {{ c.holders_13g }} on Schedule 13G{% if c.holders_13g %} (largest {% if c.max_pct_13g is none %}percent unreadable{% else %}{{ "%.1f" | format(c.max_pct_13g) }}%{% endif %}){% endif %}{% endif %}{% if c.stakes_unread %}; {{ c.stakes_unread }} more holder{{ "'s" if c.stakes_unread == 1 else "s'" }} latest amendment{{ "" if c.stakes_unread == 1 else "s" }} {{ "has" if c.stakes_unread == 1 else "have" }} no readable percent{% endif %}.
 {% endif %}
 
 Shown for reading only: it never changes status or rank. 13D holders may seek control; 13G holders are passive. Members of a group can each file, so one block of shares can count more than once. See [[SEC Schedules 13D and 13G]].
@@ -191,6 +191,7 @@ Read by fixed rules from the 10-K's text, not by a person, and from SEC's bulk z
 {% elif fx.stale %}Latest fiscal year ends {{ fx.fy_end }}: too old to judge.
 {% else %}Fiscal year ending {{ fx.fy_end }}{% if fa.flags %}. Check by hand: {{ fa.flags | join(", ") }}{% endif %}.
 {% if "debt_wall" in fa.unknown %}Debt due within 2 years against cash: unknown (cash or a maturity bucket is missing).
+{% endif %}{% set unchecked = fa.unknown | reject("equalto", "debt_wall") | list %}{% if unchecked %}Not checked (no value tagged for the year): {{ unchecked | join(", ") }}.
 {% endif %}
 | | |
 |---|---|
