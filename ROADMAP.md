@@ -1446,6 +1446,26 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
           13F CUSIP mapping reads sightings after as_of (`holders.py:56`); missing impairment or
           acquisitions read as 0 in forensics (`forensics.py:84-85`, vault only); the live screen
           reads a cluster completed on as_of as a verified fail (`screen.py:101`, one-day delay).
+          Done (`fix/latent-low`), two fixed and two won't-fix (Claude, 2026-12-07):
+          - 13D/G: an initial filing with no readable percent counts as a stake (Rule 13d-1: filed
+            only above 5%); a holder whose latest amendment has none is counted in `stakes_unread`,
+            neither held nor ended; `new_13d` is NULL when only such a holder could be new. Live,
+            read-only, 2026-12-04: 76 holders (76 issuers) are unread; `holders_13d` rises at 7
+            issuers and `holders_13g` at 2; `new_13d` unchanged (124, none NULL); the screen's
+            4,164 rows keep status and rank. No M13 input: `m13.labels` sets `new_13d` to None.
+          - Forensics: a missing acquisitions value, or a missing impairment line with no known line
+            at 5%, is listed in `forensic_unknown` and the note says "Not checked". Live 2026-12-04:
+            2,302 of 3,250 assessable companies have no acquisitions tag for their year; impairment
+            is unknown for 2,817 (793 10-Ks since 2025-06 tag ImpairmentOfLongLivedAssetsHeldForUse,
+            not read here). Widening the concepts is a separate item if wanted.
+          - 13F CUSIP mapping: won't fix. The mapping is keyed on today's ticker (`price_status`),
+            so it needs later sightings to tie a ticker to its old CUSIPs. Clamped to as_of, META at
+            2021-12-31 would map to the Roundhill ETF's 53656F417 (seen as META from 2021-07-02)
+            and lose Meta's 30303M102 (seen as META from 2022-06-13). Informational, no M13 input.
+          - Same-day cluster: won't fix. The index read on as_of lists only earlier filings, so no
+            row's "no cluster" can be checked through as_of on the day; unknown would quarantine
+            every row each day. The backtest reads month-ends after the fact and sees them; live,
+            the cluster shows the next day (entry timing is fix 7's sensitivity).
     - Tests that cannot fail. Done (#102; `SecClient._send`'s status tests came with #99): the nine
       tests, and M10's, add two companies tied with ACME (`add_tied`) and compare the ordered
       (cik, rank) list; `screen_rows` fails on a duplicated ticker; the prices fixture's

@@ -595,3 +595,53 @@ def test_c2_a_pending_filing_older_than_the_stake_window_does_not_hide_the_count
     assert screen_rows(con, date(2024, 9, 30))["ACME"]["holders_13d"] == 0
     # On 2024-09-28 the window is filed > 2021-09-29: the pending filing is inside, so unknown.
     assert screen_rows(con, date(2024, 9, 28))["ACME"]["holders_13d"] is None
+
+
+# --- M13 item 10 fix 11: an unreadable percent never ends or hides a stake -------------------
+
+def unreadable_docs(initial_pct=8.0):
+    """FILER's 13D on 2024-07-01, then a 13D/A on 2024-08-01 whose percent is unreadable (above
+    100: live, 1,309 amendments and 235 initial filings have no readable percent)."""
+    return {A1: ("SCHEDULE 13D", date(2024, 7, 1), submission_xml(A1, "SCHEDULE 13D", date(2024, 7, 1),
+                                                                  xml13d(persons=((80_000.0, initial_pct),)))),
+            A2: ("SCHEDULE 13D/A", date(2024, 8, 1), submission_xml(A2, "SCHEDULE 13D/A", date(2024, 8, 1),
+                                                                    xml13d(persons=((90_000.0, 900.0),), amend_no=1,
+                                                                           form="SCHEDULE 13D/A")))}
+
+
+def test_an_initial_13d_without_a_readable_percent_is_a_stake(con):
+    """An initial 13D is filed only above 5% (Rule 13d-1), so the stake stands; its size is unknown."""
+    docs = unreadable_docs(initial_pct=800.0)
+    load(con, {A1: docs[A1]})
+    assert stake(con, A1)["pct"] is None
+    r = screen_rows(con)["ACME"]
+    assert (r["holders_13d"], r["max_pct_13d"], r["top_filer_13d"], r["stakes_unread"]) == (
+        1, None, "FUND 1649553 LP", 0)
+    assert "new_13d" in r["signals"]
+
+
+def test_an_amendment_without_a_readable_percent_leaves_the_stake_unknown_not_ended(con):
+    load(con, unreadable_docs())
+    r = screen_rows(con)["ACME"]
+    assert (r["holders_13d"], r["stakes_unread"]) == (0, 1)
+    assert "new_13d" not in r["signals"]
+    got = con.execute(f"SELECT new_13d FROM ({queries.stakes_sql()})", {"as_of": AS_OF}).fetchall()
+    assert got == [(None,)]                      # the initial 13D of 2024-07-01 may still stand: unknown
+
+
+def test_the_note_names_unreadable_stakes(con, tmp_path):
+    add_buy(con, CIK, "b1")
+    load(con, unreadable_docs())
+    sync_vault(con, tmp_path / "vault", AS_OF)
+    note = (tmp_path / "vault" / "Companies" / "ACME.md").read_text()
+    assert ("Holders of 5% or more, by their latest filing on or before 2024-09-03: 0 on Schedule 13D "
+            "and 0 on Schedule 13G; 1 more holder's latest amendment has no readable percent.") in note
+    assert dict(split_note(note)[0])["stakes_unread"] == 1
+
+
+def test_the_note_shows_a_stake_of_unknown_size(con, tmp_path):
+    add_buy(con, CIK, "b1")
+    load(con, {A1: unreadable_docs(initial_pct=800.0)[A1]})
+    sync_vault(con, tmp_path / "vault", AS_OF)
+    note = (tmp_path / "vault" / "Companies" / "ACME.md").read_text()
+    assert "1 on Schedule 13D (largest FUND 1649553 LP, percent unreadable, filed 2024-07-01)" in note

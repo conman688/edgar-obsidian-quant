@@ -362,14 +362,14 @@ def test_sections_cut_by_an_older_parser_are_fetched_again_once():              
 
 def test_unknown_cash_does_not_claim_debt_exceeds_cash():                            # C2
     f = {"stale": False, "debt_due": [100, None, None, None, None, None],
-         "goodwill_impairment": None, "asset_impairment": None, "acquisitions": None, "buybacks": None}
+         "goodwill_impairment": 0, "asset_impairment": 0, "acquisitions": 0, "buybacks": None}
     r = assess(f, {"mcap": 1000, "cash_like": None})
     assert "debt_wall" not in r["flags"] and r["unknown"] == ["debt_wall"]
 
 
 def test_a_missing_maturity_bucket_makes_the_debt_wall_unknown_unless_known_debt_suffices():  # C2
     f = {"stale": False, "debt_due": [100, None, None, None, None, None],
-         "goodwill_impairment": None, "asset_impairment": None, "acquisitions": None, "buybacks": None}
+         "goodwill_impairment": 0, "asset_impairment": 0, "acquisitions": 0, "buybacks": None}
     assert assess(f, {"mcap": 1000, "cash_like": 150})["unknown"] == ["debt_wall"]      # year 2 could be 60
     r = assess(f, {"mcap": 1000, "cash_like": 50})                                      # 100 alone exceeds 50
     assert r["flags"] == ["debt_wall"] and r["unknown"] == []
@@ -389,3 +389,41 @@ def test_note_says_when_the_debt_wall_cannot_be_checked(fcon, tmp_path):        
     assert "against cash: unknown" in note.read_text()          # 4M due in year 1 < 6M cash; year 2 missing
     assert fm(note)["forensic_flags"] == ["acquisitive", "impairment"]
     assert fm(note)["forensic_unknown"] == ["debt_wall"]
+
+
+# --- M13 item 10 fix 11: a missing flow is not checked, never read as 0 -------------------
+
+def _flows(acq=None, goodwill=None, other=None) -> dict:
+    return {"stale": False, "debt_due": [0, 0, None, None, None, None], "buybacks": None,
+            "acquisitions": acq, "goodwill_impairment": goodwill, "asset_impairment": other}
+
+
+def test_missing_acquisitions_leave_acquisitive_unknown_not_clear():
+    r = assess(_flows(goodwill=0, other=0), {"mcap": 1000, "cash_like": 10})
+    assert r["flags"] == [] and r["unknown"] == ["acquisitive"]
+    r = assess(_flows(acq=50, goodwill=0, other=0), {"mcap": 1000, "cash_like": 10})
+    assert r["flags"] == [] and r["unknown"] == []                      # 5% < 10%: a known clear
+
+
+@pytest.mark.parametrize("goodwill, other, flags, unknown", [
+    (None, None, [], ["impairment"]),
+    (10, None, [], ["impairment"]),                                    # the other line could be 5%
+    (None, 60, ["impairment"], []),                                    # one line alone is 6%
+    (10, 0, [], []),
+])
+def test_an_impairment_line_missing_leaves_the_check_unknown_unless_another_line_flags(goodwill, other, flags, unknown):
+    r = assess(_flows(acq=0, goodwill=goodwill, other=other), {"mcap": 1000, "cash_like": 10})
+    assert (r["flags"], r["unknown"]) == (flags, unknown)
+
+
+def test_the_note_says_which_checks_had_no_tagged_value(fcon, tmp_path):
+    from src.obsidian.sync import sync_vault
+    from tests.test_m4_screen import add_buy
+    from tests.test_m6_vault import fm
+    add_buy(fcon, CIK, "0001234-24-000001")
+    fcon.execute("DELETE FROM xbrl_facts WHERE tag IN ('PaymentsToAcquireBusinessesNetOfCashAcquired', "
+                 "'AssetImpairmentCharges')")
+    sync_vault(fcon, tmp_path, AS_OF)
+    note = tmp_path / "Companies" / "ACME.md"
+    assert fm(note)["forensic_unknown"] == ["acquisitive", "impairment"]
+    assert "Not checked (no value tagged for the year): acquisitive, impairment." in note.read_text()

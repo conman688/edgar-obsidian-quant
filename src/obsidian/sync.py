@@ -442,7 +442,7 @@ def sync_vault(con: duckdb.DuckDBPyConnection, vault: Path, as_of: date, filters
             "short_interest_pct": _r(r["short_interest_pct"]), "days_to_cover": _r(r["days_to_cover"], 2),
             "inst_holders": r["inst_holders"], "inst_pct": _r(r["inst_pct"]), "inst_pct_note": r["inst_pct_note"],
             "top_insider_stake": _r(r["top_insider_stake"]), "top_insider_stake_note": r["top_insider_stake_note"],
-            "holders_13d": r["holders_13d"], "holders_13g": r["holders_13g"],
+            "holders_13d": r["holders_13d"], "holders_13g": r["holders_13g"], "stakes_unread": r["stakes_unread"],
             # No total when a notice was left out of it (review C4): the sum would be incomplete.
             "form144_90d_usd": _r(r["form144_90d_usd"], 0) if not r["form144_unchecked_90d"] else None,
             "form144_unchecked_90d": r["form144_unchecked_90d"],

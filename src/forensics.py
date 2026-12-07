@@ -68,8 +68,11 @@ def assess(f: dict, row: dict) -> dict:
     """Ratios to market cap and flags, given the company's screen row (mcap, cash_like).
 
     `unknown` names the checks that cannot be made: `debt_wall` when cash is unknown, or a
-    maturity bucket within WALL_YEARS is missing and the known debt alone does not exceed cash.
-    A missing input never counts as zero."""
+    maturity bucket within WALL_YEARS is missing and the known debt alone does not exceed cash;
+    `acquisitive` when acquisitions are missing; `impairment` when an impairment line is missing
+    and no known line flags. A missing input never counts as zero: a year with no tag may have
+    none, or tag it under a concept not read here (live 2026-12-04: 793 10-Ks since 2025-06 tag
+    ImpairmentOfLongLivedAssetsHeldForUse). M13 item 10 fix 11."""
     mcap, cash = row.get("mcap"), row.get("cash_like")
     if f["stale"] or not mcap:
         return {"buyback_yield": None, "acquisitions_to_mcap": None, "due_soon": None, "flags": [], "unknown": []}
@@ -81,11 +84,15 @@ def assess(f: dict, row: dict) -> dict:
         flags.append("debt_wall")                    # true whatever the missing buckets hold
     elif cash is None or not complete:
         unknown.append("debt_wall")
-    impairment = max(f["goodwill_impairment"] or 0.0, f["asset_impairment"] or 0.0)
-    if (f["acquisitions"] or 0.0) >= ACQUISITIVE * mcap:
+    if f["acquisitions"] is None:
+        unknown.append("acquisitive")
+    elif f["acquisitions"] >= ACQUISITIVE * mcap:
         flags.append("acquisitive")
-    if impairment >= IMPAIRMENT * mcap:
+    lines = (f["goodwill_impairment"], f["asset_impairment"])
+    if any(v is not None and v >= IMPAIRMENT * mcap for v in lines):
         flags.append("impairment")
+    elif None in lines:
+        unknown.append("impairment")
     return {"buyback_yield": f["buybacks"] / mcap if f["buybacks"] is not None else None,
             "acquisitions_to_mcap": f["acquisitions"] / mcap if f["acquisitions"] is not None else None,
             "due_soon": known if complete else None, "flags": flags, "unknown": unknown}

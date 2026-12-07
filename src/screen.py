@@ -323,6 +323,8 @@ def informational_sql(ranked: str, insider_window_days: int = 90, checks: bool =
            CASE WHEN cov.has_13d THEN st.top_filer_13d END AS top_filer_13d,
            CASE WHEN cov.has_13g THEN coalesce(st.holders_13g, 0) END AS holders_13g,
            CASE WHEN cov.has_13g THEN st.max_pct_13g END AS max_pct_13g,
+           -- holders whose latest amendment has no readable percent: neither counted nor ended
+           CASE WHEN cov.has_13d THEN coalesce(st.stakes_unread, 0) END AS stakes_unread,
            -- Form 144 notices of proposed sales (M12-B8); NULL where the window is not loaded.
            -- Summed exactly as DECIMAL, then shown as DOUBLE.
            CASE WHEN cov144.has_144 THEN CAST(coalesce(f144.usd, 0) AS DOUBLE) END AS form144_90d_usd,
