@@ -187,11 +187,24 @@ def test_health_warns_on_drift_failures_stale_prices_throttling_and_backup(tmp_p
     ("weekly", "2026-11-06", "2026-11-14", True),   # the weekly's own refresh did not move prices: 8 days
 ])
 def test_stale_price_limit_follows_the_weekly_price_cadence(job, latest, today, warns):
-    """Prices refresh only in the Saturday weekly, so a daily may see a close up to 8 days old
-    (Friday holiday); the weekly itself must see a fresh close (acceptance-2026-11-21 exception)."""
+    """A daily that does not refresh prices (no vault) may see a close up to 8 days old (Friday
+    holiday); the weekly itself must see a fresh close (acceptance-2026-11-21 exception)."""
     con = connect(":memory:")
     con.execute("INSERT INTO prices VALUES (1, 'A', ?, 10, NULL, 't')", [date.fromisoformat(latest)])
     r = ops.run_steps(con, job, [], date.fromisoformat(today))
+    assert any(w.startswith("latest price is") for w in r["warnings"]) is warns, r["warnings"]
+
+
+@pytest.mark.parametrize("step, status, latest, today, warns", [
+    ("ingest prices --strict", "ok", "2026-11-12", "2026-11-13", False),   # Thursday's close on Friday
+    ("ingest prices --strict", "ok", "2026-11-05", "2026-11-09", False),   # Monday after a Friday holiday: 4 days
+    ("ingest prices --strict", "ok", "2026-11-06", "2026-11-13", True),    # refreshed, still last week's close
+    ("ingest form4", "ok", "2026-11-06", "2026-11-13", False),            # no refresh: the 8-day cadence
+])
+def test_a_daily_that_refreshed_prices_must_see_a_recent_close(step, status, latest, today, warns):
+    con = connect(":memory:")
+    con.execute("INSERT INTO prices VALUES (1, 'A', ?, 10, NULL, 't')", [date.fromisoformat(latest)])
+    r = ops.run_steps(con, "daily", [(step, lambda: None)], date.fromisoformat(today))
     assert any(w.startswith("latest price is") for w in r["warnings"]) is warns, r["warnings"]
 
 
@@ -219,7 +232,9 @@ def get(url):
     with open(log, "a") as f:
         f.write(url + "\n")
     time.sleep(float(sys.argv[4]))
-    return b"<SEC-DOCUMENT>\n<XML>\n" + xml.split(b"\n", 1)[1] + b"\n</XML>\n</SEC-DOCUMENT>"
+    accn = url.rsplit("/", 1)[1].removesuffix(".txt")       # a whole submission (form_index.is_submission)
+    return (f"<SEC-DOCUMENT>\n<SEC-HEADER>\nACCESSION NUMBER: {accn}\n</SEC-HEADER>\n<XML>\n".encode()
+            + xml.split(b"\n", 1)[1] + b"\n</XML>\n</SEC-DOCUMENT>")
 fs.fetch_filings(con, get, batch_size=5)
 """
 
@@ -280,9 +295,83 @@ def test_sec_client_counts_throttled_responses(monkeypatch):
     assert c.get("https://www.sec.gov/x") == b"ok" and c.throttled == 2
 
 
+class _Resp:
+    """A requests.Response stand-in whose raise_for_status raises on 4xx/5xx."""
+    def __init__(self, code):
+        self.status_code, self.content = code, b"ok"
+
+    def close(self):
+        pass
+
+    def raise_for_status(self):
+        import requests
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"{self.status_code}", response=self)
+
+
+@pytest.mark.parametrize("code", [500, 502, 504])
+def test_sec_client_retries_server_errors(monkeypatch, code):
+    """ROADMAP item 10: 320 13dg filings failed on one 502/504 each (2026-12-05 weekend load)."""
+    from src.ingestion import sec
+    codes = iter([code, code, 200])
+    c = sec.SecClient("Test test@example.com", rate_per_s=1000)
+    monkeypatch.setattr(c._session, "get", lambda *a, **k: _Resp(next(codes)))
+    monkeypatch.setattr(sec.time, "sleep", lambda s: None)
+    assert c.get("https://www.sec.gov/x") == b"ok"
+    assert (c.dropped, c.throttled) == (2, 0)
+
+
+def test_sec_client_server_error_on_every_attempt_is_an_http_error_not_throttling(monkeypatch):
+    """Throttled stops a whole facts phase (facts_daily); a 502 that persists is one failed request."""
+    import requests
+    from src.ingestion import sec
+    c = sec.SecClient("Test test@example.com", rate_per_s=1000)
+    monkeypatch.setattr(c._session, "get", lambda *a, **k: _Resp(502))
+    monkeypatch.setattr(sec.time, "sleep", lambda s: None)
+    with pytest.raises(requests.HTTPError, match="502"):
+        c.get("https://www.sec.gov/x", retries=3)
+    assert c.dropped == 3
+
+
+@pytest.mark.parametrize("code", [400, 404])
+def test_sec_client_does_not_retry_client_errors(monkeypatch, code):
+    import requests
+    from src.ingestion import sec
+    calls = []
+    c = sec.SecClient("Test test@example.com", rate_per_s=1000)
+    monkeypatch.setattr(c._session, "get", lambda *a, **k: calls.append(1) or _Resp(code))
+    with pytest.raises(requests.HTTPError):
+        c.get("https://www.sec.gov/x")
+    assert len(calls) == 1
+
+
+def test_run_lock_waits_for_a_held_lock_within_its_bound(tmp_path):
+    """ROADMAP item 10: `run forward` gave up at once when the daily still held the lock."""
+    import threading
+    lock = tmp_path / ".run.lock"
+    held = open(lock, "w")
+    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    threading.Timer(0.5, held.close).start()
+    t = time.monotonic()
+    with ops.run_lock(lock, wait=30):
+        assert time.monotonic() - t >= 0.5
+    assert time.monotonic() - t < 10
+
+
+def test_run_lock_gives_up_after_its_wait(tmp_path):
+    lock = tmp_path / ".run.lock"
+    with open(lock, "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        t = time.monotonic()
+        with pytest.raises(ops.RunLocked, match="after waiting"):
+            with ops.run_lock(lock, wait=1.5):
+                pass
+        assert time.monotonic() - t >= 1.5
+
+
 def test_schedule_writes_weekly_and_daily_launchd_jobs_without_installing(tmp_path):
     paths = ops.write_schedule(tmp_path / "launchd", repo=Path("/repo"), uv="/bin/uv")
-    weekly, daily = (plistlib.loads(p.read_bytes()) for p in paths)
+    weekly, daily, _ = (plistlib.loads(p.read_bytes()) for p in paths)      # forward: test_m13_forward_schedule
     assert weekly["Label"] == "com.edgar-obsidian-quant.weekly" and weekly["WorkingDirectory"] == "/repo"
     assert weekly["ProgramArguments"][:2] == ["/usr/bin/caffeinate", "-i"]
     assert weekly["ProgramArguments"][-2:] == ["run", "weekly"] and "--env-file" in weekly["ProgramArguments"]
@@ -291,7 +380,7 @@ def test_schedule_writes_weekly_and_daily_launchd_jobs_without_installing(tmp_pa
     assert [d["Weekday"] for d in daily["StartCalendarInterval"]] == [1, 2, 3, 4, 5]
     assert weekly["StandardOutPath"] == "/repo/data/logs/weekly.log"
     assert weekly["EnvironmentVariables"]["PYTHONUNBUFFERED"] == "1"    # a killed run still leaves its log
-    assert [p.parent for p in paths] == [tmp_path / "launchd"] * 2          # written here, not installed
+    assert [p.parent for p in paths] == [tmp_path / "launchd"] * 3          # written here, not installed
 
 
 # --- the run command ------------------------------------------------------------------

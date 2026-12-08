@@ -43,13 +43,15 @@ def test_to_raw_compounds_multiple_splits():
 
 
 def seed(con):
+    # `tickers` is SEC's current list, so it never holds a delisted name: NODATA is a listed company
+    # the price source has no rows for.
     con.executemany("INSERT INTO tickers VALUES (?, ?, ?, ?, DATE '2026-11-01')", [
         (1, "GOOGL", "Alphabet", "Nasdaq"), (1, "GOOG", "Alphabet", "Nasdaq"),
         (2, "NVDA", "Nvidia", "Nasdaq"), (3, "JPM", "JPMorgan", "NYSE"),
-        (4, "GONE", "Delisted Co", "NYSE"), (5, "OTCX", "Pink Co", "OTC")])
+        (4, "NODATA", "Unpriced Co", "NYSE"), (5, "OTCX", "Pink Co", "OTC")])
     con.executemany("INSERT INTO companies VALUES (?, ?, ?, NULL, NULL, NULL, NULL, [], ?, ?, FALSE)", [
         (1, "Alphabet", 7370, ["GOOGL", "GOOG"], False), (2, "Nvidia", 3674, ["NVDA"], False),
-        (3, "JPMorgan", 6021, ["JPM"], True), (4, "Delisted Co", 3674, ["GONE"], False),
+        (3, "JPMorgan", 6021, ["JPM"], True), (4, "Unpriced Co", 3674, ["NODATA"], False),
         (5, "Pink Co", 3674, ["OTCX"], False)])
     con.executemany("INSERT INTO loaded_filings (cik, accn, n_facts) VALUES (?, ?, 1)", [(c, f"a{c}") for c in range(1, 6)])
 
@@ -66,9 +68,9 @@ class FakeYahoo:
 def test_universe_picks_primary_ticker_and_skips_financials_and_otc():
     con = connect(":memory:")
     seed(con)
-    assert [(c, t) for c, t, _ in prices.universe(con)] == [(4, "GONE"), (1, "GOOGL"), (2, "NVDA")]
+    assert [(c, t) for c, t, _ in prices.universe(con)] == [(1, "GOOGL"), (4, "NODATA"), (2, "NVDA")]
     assert [t for _, t, _ in prices.universe(con, exchanges=("NYSE", "Nasdaq", "OTC"))] == \
-        ["GONE", "GOOGL", "NVDA", "OTCX"]
+        ["GOOGL", "NODATA", "NVDA", "OTCX"]
     assert [t for _, t, _ in prices.universe(con, tickers=["goog", "jpm"])] == ["GOOG", "JPM"]  # explicit wins
 
 
@@ -78,7 +80,7 @@ def test_load_then_refresh_is_idempotent_and_tracks_coverage():
     googl = yahoo([("2026-10-28", 170.0, 1e6, 0.0, 0.0), ("2026-10-29", 171.0, 1e6, 0.0, 0.0)])
     fake = FakeYahoo({"NVDA": NVDA, "GOOGL": googl})
     s = prices.load(con, pause_s=0, download=fake)
-    assert (s.companies, s.priced, s.no_data, s.splits) == (3, 2, 1, 1) and s.missing == ["GONE"]
+    assert (s.companies, s.priced, s.no_data, s.splits) == (3, 2, 1, 1) and s.missing == ["NODATA"]
     assert fake.calls[0][1] == prices.HISTORY_START
     rows = lambda: con.execute("SELECT count(*) FROM prices").fetchall()[0][0]
     assert rows() == 6
@@ -95,7 +97,7 @@ def test_load_then_refresh_is_idempotent_and_tracks_coverage():
     assert con.execute("SELECT close_raw FROM prices WHERE cik = 1 ORDER BY price_date DESC LIMIT 1"
                        ).fetchall()[0][0] == 172.0
     status = dict(con.execute("SELECT ticker, status FROM price_status").fetchall())
-    assert status == {"GOOGL": "ok", "NVDA": "ok", "GONE": "no_data"}
+    assert status == {"GOOGL": "ok", "NVDA": "ok", "NODATA": "no_data"}
     first = con.execute("SELECT first_date FROM price_status WHERE cik = 2").fetchall()[0][0]
     assert first == date(2024, 6, 6)                       # refresh never moves first_date later
 
@@ -461,3 +463,83 @@ def test_first_load_still_stores_actions_before_the_first_close():
     prices.load(con, pause_s=0, download=FakeYahoo({"NVDA": src}))
     assert con.execute("SELECT ex_date FROM dividends WHERE cik = 2").fetchall() == [(date(2026, 11, 4),)]
     assert con.execute("SELECT count(*) FROM price_actions_held").fetchall() == [(0,)]
+
+
+# --- provider outage bound for the strict daily (review DAILY-vault-publish C6) --------------
+
+def outage_universe(n: int = 6):
+    con = connect(":memory:")
+    con.executemany("INSERT INTO companies (cik, name, is_financial, is_shell) VALUES (?, ?, FALSE, FALSE)",
+                    [(c, f"Co {c}") for c in range(1, n + 1)])
+    con.executemany("INSERT INTO tickers VALUES (?, ?, ?, 'NYSE', DATE '2026-11-01')",
+                    [(c, f"T{c}", f"Co {c}") for c in range(1, n + 1)])
+    con.executemany("INSERT INTO loaded_filings (cik, accn) VALUES (?, ?)", [(c, f"a{c}") for c in range(1, n + 1)])
+    return con
+
+
+def scripted(outcomes: list[str]):
+    """One outcome per batch: 'down' raises; 'ticker' returns a TickerError for every ticker (yfinance's
+    error-capture path); 'partial' errors the first ticker and prices the rest; 'nodata' returns no
+    frames (Yahoo's valid "no data" answer); 'ok' returns a close."""
+    calls = []
+    close = yahoo([("2026-11-20", 10.0, 100.0, 0.0, 0.0)])
+
+    def download(tickers, start):
+        kind = outcomes[len(calls)]
+        calls.append(tickers)
+        if kind == "down":
+            raise ConnectionError("provider down")
+        if kind == "ticker":
+            return {t: prices.TickerError(f"{t}: failed") for t in tickers}
+        if kind == "partial":
+            return {t: prices.TickerError(f"{t}: failed") if i == 0 else close for i, t in enumerate(tickers)}
+        if kind == "nodata":
+            return {}
+        return {t: close for t in tickers}
+    return download, calls
+
+
+def test_strict_bound_stops_after_consecutive_whole_batch_failures():
+    con = outage_universe()
+    download, calls = scripted(["down"] * 6)
+    s = prices.load(con, batch_size=1, pause_s=0, download=download, stop_after_failed_batches=3)
+    assert len(calls) == 3 and s.errors == 3 and s.not_attempted == 3
+    assert con.execute("SELECT count(*) FROM price_status WHERE status = 'error'").fetchall() == [(3,)]
+    assert con.execute("SELECT count(*) FROM price_status").fetchall() == [(3,)]   # the rest untouched
+
+
+def test_bound_counts_only_consecutive_whole_batch_failures():
+    con = outage_universe()
+    download, calls = scripted(["down", "ok", "down", "down", "ok", "down"])
+    s = prices.load(con, batch_size=1, pause_s=0, download=download, stop_after_failed_batches=3)
+    assert len(calls) == 6 and s.not_attempted == 0 and s.errors == 4
+
+
+def test_a_batch_whose_every_ticker_errors_counts_as_failed():         # C6 re-check
+    con = outage_universe(8)
+    download, calls = scripted(["ticker"] * 4)
+    s = prices.load(con, batch_size=2, pause_s=0, download=download, stop_after_failed_batches=3)
+    assert len(calls) == 3 and s.errors == 6 and s.not_attempted == 2
+
+
+def test_mixed_whole_batch_failures_in_a_row_count_together():
+    con = outage_universe(8)
+    download, calls = scripted(["down", "ticker", "down", "ok"])
+    s = prices.load(con, batch_size=2, pause_s=0, download=download, stop_after_failed_batches=3)
+    assert len(calls) == 3 and s.not_attempted == 2
+
+
+@pytest.mark.parametrize("kind", ["partial", "nodata"])
+def test_partial_errors_and_no_data_are_not_an_outage(kind):
+    con = outage_universe(8)
+    download, calls = scripted([kind] * 4)
+    s = prices.load(con, batch_size=2, pause_s=0, download=download, stop_after_failed_batches=3)
+    assert len(calls) == 4 and s.not_attempted == 0
+    assert s.errors == (4 if kind == "partial" else 0)
+
+
+def test_without_a_bound_every_batch_is_tried():                   # weekly and standalone runs
+    con = outage_universe()
+    download, calls = scripted(["down"] * 6)
+    s = prices.load(con, batch_size=1, pause_s=0, download=download)
+    assert len(calls) == 6 and s.not_attempted == 0 and s.errors == 6
