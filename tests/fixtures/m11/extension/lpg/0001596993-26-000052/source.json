@@ -1,0 +1,25 @@
+{
+ "ticker": "LPG",
+ "accn": "0001596993-26-000052",
+ "source": [
+  {
+   "file": "lpg-20260930x10q_htm.xml",
+   "url": "https://www.sec.gov/Archives/edgar/data/1596993/000159699326000052/lpg-20260930x10q_htm.xml",
+   "sha256": "c85fab07a66eead2a69ecb8ab0842d656f03c88cdc0b6f331a74edc484a8d8e9",
+   "bytes": 1750469
+  },
+  {
+   "file": "lpg-20260930_cal.xml",
+   "url": "https://www.sec.gov/Archives/edgar/data/1596993/000159699326000052/lpg-20260930_cal.xml",
+   "sha256": "503257b2818c84df4c459c2c0d8b81d91cfa8998d8921805737ca2aca3a8b049",
+   "bytes": 54749
+  },
+  {
+   "file": "0001596993-26-000052/R7.htm",
+   "url": "https://www.sec.gov/Archives/edgar/data/1596993/000159699326000052/R7.htm",
+   "sha256": "1203b8275d3077726d2088ef590ec8190b4db684eec58ef748edb628ed1b20ee",
+   "bytes": 116456
+  }
+ ],
+ "trimmed_instance": "facts of 14 cash-flow and capex elements with their contexts and units, from lpg-20260930x10q_htm.xml"
+}

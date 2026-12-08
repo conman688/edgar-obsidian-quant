@@ -42,7 +42,7 @@ def test_journal_note_has_the_template_and_the_screen_snapshot(con, tmp_path):
     snap = meta["snapshot"]
     assert snap["status"] == "shortlist" and snap["rank"] == 1
     assert snap["ev_ebit"] == pytest.approx(7 / 3, rel=1e-3)
-    assert snap["close_raw"] == 12.0 and snap["price_date"] == date(2024, 8, 30)
+    assert snap["close_raw"] == 12.0 and snap["price_date"] == AS_OF          # the fixture closes on AS_OF (fix 5)
     assert snap["mcap"] == 12_000_000
     body = path.read_text()
     for heading in ("## Thesis", "## What the market believes", "## Why it is wrong", "## Kill criteria",

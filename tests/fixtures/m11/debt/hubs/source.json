@@ -1,0 +1,39 @@
+{
+ "ticker": "HUBS",
+ "accn": "0001193125-26-447363",
+ "source": [
+  {
+   "ticker": "HUBS",
+   "accn": "0001193125-26-447363",
+   "url": "https://www.sec.gov/Archives/edgar/data/1404655/000119312526447363/index.json",
+   "sha256": "c0b42d3c01234fa4ca0be2235beb04bee959e0302b4918d7eba2f2c21461b452",
+   "bytes": 8579,
+   "fetched_at": "2026-12-03T01:17:53+00:00"
+  },
+  {
+   "ticker": "HUBS",
+   "accn": "0001193125-26-447363",
+   "url": "https://www.sec.gov/Archives/edgar/data/1404655/000119312526447363/hubs-20260930_htm.xml",
+   "sha256": "14b64e8cc3e8354be0941c482d23d673d52884d39c1e1673c917ef614d3caab7",
+   "bytes": 2649291,
+   "fetched_at": "2026-12-03T01:17:53+00:00"
+  },
+  {
+   "ticker": "HUBS",
+   "accn": "0001193125-26-447363",
+   "url": "https://www.sec.gov/Archives/edgar/data/1404655/000119312526447363/FilingSummary.xml",
+   "sha256": "d80bd79347c906b7e495e78b44d7eba75f6f120ce613fb659b76ee0d9078609c",
+   "bytes": 50928,
+   "fetched_at": "2026-12-03T01:17:53+00:00"
+  },
+  {
+   "ticker": "HUBS",
+   "accn": "0001193125-26-447363",
+   "url": "https://www.sec.gov/Archives/edgar/data/1404655/000119312526447363/R2.htm",
+   "sha256": "e064d3665216f8fc14ac5563d14defba4c938615ad5f09e7c1aec31676245c9d",
+   "bytes": 135400,
+   "fetched_at": "2026-12-03T01:17:53+00:00"
+  }
+ ],
+ "trimmed_instance": "facts of the R2 elements and their contexts and units, from hubs-20260930_htm.xml"
+}

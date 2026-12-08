@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xbrl
+  xmlns="http://www.xbrl.org/2003/instance"
+  xmlns:country="http://xbrl.sec.gov/country/2026"
+  xmlns:dei="http://xbrl.sec.gov/dei/2026"
+  xmlns:ecd="http://xbrl.sec.gov/ecd/2026"
+  xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+  xmlns:link="http://www.xbrl.org/2003/linkbase"
+  xmlns:lpg="http://dorianlpg.com/20260930"
+  xmlns:srt="http://fasb.org/srt/2026"
+  xmlns:us-gaap="http://fasb.org/us-gaap/2026"
+  xmlns:utr="http://www.xbrl.org/2009/utr"
+  xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+  xmlns:xlink="http://www.w3.org/1999/xlink"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<context id="Duration_10_2_2026_To_10_13_2026_us-gaap_SubsequentEventTypeAxis_us-gaap_SubsequentEventMember_F8DaEjapDUmNFtJySTnBpg">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001596993</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="us-gaap:SubsequentEventTypeAxis">us-gaap:SubsequentEventMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2026-10-02</startDate>
+            <endDate>2026-10-13</endDate>
+        </period>
+    </context>
+<context id="Duration_4_1_2025_To_9_30_2025_emwGLaMjhk--hM5N_9mcbQ">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001596993</identifier>
+        </entity>
+        <period>
+            <startDate>2025-04-01</startDate>
+            <endDate>2025-09-30</endDate>
+        </period>
+    </context>
+<context id="Duration_4_1_2026_To_9_30_2026_Rn4TRlR8BUeHMltqAD0Blw">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0001596993</identifier>
+        </entity>
+        <period>
+            <startDate>2026-04-01</startDate>
+            <endDate>2026-09-30</endDate>
+        </period>
+    </context>
+<unit id="Unit_Standard_USD_5tisrBjZyUObTAKD9pZCrQ">
+        <measure>iso4217:USD</measure>
+    </unit>
+<us-gaap:NetCashProvidedByUsedInOperatingActivities
+      contextRef="Duration_4_1_2026_To_9_30_2026_Rn4TRlR8BUeHMltqAD0Blw"
+      decimals="0"
+      id="Tc_JZSY7ZbVL0SZHuBuHGYrVQ_23_3"
+      unitRef="Unit_Standard_USD_5tisrBjZyUObTAKD9pZCrQ">235357675</us-gaap:NetCashProvidedByUsedInOperatingActivities>
+<us-gaap:NetCashProvidedByUsedInOperatingActivities
+      contextRef="Duration_4_1_2025_To_9_30_2025_emwGLaMjhk--hM5N_9mcbQ"
+      decimals="0"
+      id="Tc_HaeHj_a-UkaAXoubGSV6SA_23_6"
+      unitRef="Unit_Standard_USD_5tisrBjZyUObTAKD9pZCrQ">47220965</us-gaap:NetCashProvidedByUsedInOperatingActivities>
+<lpg:PaymentsForVesselsUnderConstruction
+      contextRef="Duration_4_1_2026_To_9_30_2026_Rn4TRlR8BUeHMltqAD0Blw"
+      decimals="0"
+      id="Tc_YKHBhkzdZ0Cvk9kJnrnMdw_25_3"
+      unitRef="Unit_Standard_USD_5tisrBjZyUObTAKD9pZCrQ">57256911</lpg:PaymentsForVesselsUnderConstruction>
+<lpg:PaymentsForVesselsUnderConstruction
+      contextRef="Duration_4_1_2025_To_9_30_2025_emwGLaMjhk--hM5N_9mcbQ"
+      decimals="0"
+      id="Tc_Mv7N6ak2PEyNJfdpyTWhiA_25_6"
+      unitRef="Unit_Standard_USD_5tisrBjZyUObTAKD9pZCrQ">16312969</lpg:PaymentsForVesselsUnderConstruction>
+<us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment
+      contextRef="Duration_4_1_2026_To_9_30_2026_Rn4TRlR8BUeHMltqAD0Blw"
+      decimals="0"
+      id="Tc_npzPvlb4dkWCQ5YCY_DhpQ_26_3"
+      unitRef="Unit_Standard_USD_5tisrBjZyUObTAKD9pZCrQ">247177233</us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment>
+<us-gaap:NetCashProvidedByUsedInInvestingActivities
+      contextRef="Duration_4_1_2026_To_9_30_2026_Rn4TRlR8BUeHMltqAD0Blw"
+      decimals="0"
+      id="Tc_OjwMGILnNUmWRNHVST539w_27_3"
+      unitRef="Unit_Standard_USD_5tisrBjZyUObTAKD9pZCrQ">189920322</us-gaap:NetCashProvidedByUsedInInvestingActivities>
+<us-gaap:NetCashProvidedByUsedInInvestingActivities
+      contextRef="Duration_4_1_2025_To_9_30_2025_emwGLaMjhk--hM5N_9mcbQ"
+      decimals="0"
+      id="Tc_wm7jxtYiAkCXrokK5yrd-Q_27_6"
+      unitRef="Unit_Standard_USD_5tisrBjZyUObTAKD9pZCrQ">-16312969</us-gaap:NetCashProvidedByUsedInInvestingActivities>
+<us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment
+      contextRef="Duration_10_2_2026_To_10_13_2026_us-gaap_SubsequentEventTypeAxis_us-gaap_SubsequentEventMember_F8DaEjapDUmNFtJySTnBpg"
+      decimals="-5"
+      id="Narr_7WBf8mMBgk-N1ql8FHWkFQ"
+      unitRef="Unit_Standard_USD_5tisrBjZyUObTAKD9pZCrQ">167400000</us-gaap:ProceedsFromSaleOfPropertyPlantAndEquipment>
+</xbrl>

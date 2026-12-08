@@ -56,7 +56,7 @@ def cheap_company(debt=True, shares_tag=(DEI, "EntityCommonStockSharesOutstandin
     return tags
 
 
-def add_company(con, cik, ticker, tags, price_now=12.0, financial=False):
+def add_company(con, cik, ticker, tags, price_now=12.0, financial=False, close_on_as_of=True):
     load_docs(con, [doc_for(cik, tags)])
     con.execute("INSERT INTO companies (cik, name, is_financial, is_shell) VALUES (?, ?, ?, FALSE)",
                 [cik, f"{ticker} Corp", financial])
@@ -64,7 +64,14 @@ def add_company(con, cik, ticker, tags, price_now=12.0, financial=False):
                 [cik, ticker, AS_OF])
     con.executemany("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, ?, ?, ?, 't')",
                     [(cik, ticker, date(2024, 1, 2), 30.0), (cik, ticker, date(2024, 8, 15), price_now),
-                     (cik, ticker, date(2024, 8, 30), price_now)])
+                     (cik, ticker, date(2024, 8, 30), price_now)]
+                    # AS_OF (Tue 2024-09-03) is an expected session (shortlist fix 5): screens at AS_OF
+                    # need its close, or every row reads price_feed_stale. Tests that build their own
+                    # price history after 08-30 (daily publish, vault, journal) leave it out.
+                    + ([(cik, ticker, AS_OF, price_now)] if close_on_as_of else []))
+    # Form 4 complete for every quarter a fixture screens (shortlist fix 5); tests of a gap delete it.
+    con.execute("""INSERT OR IGNORE INTO form4_quarters SELECT '2024q' || q, 'dataset', TIMESTAMP '2099-01-01'
+                   FROM range(1, 5) t(q)""")
 
 
 def add_buy(con, cik, accn, filed=date(2024, 8, 16), price=12.0):
@@ -81,7 +88,38 @@ def val_row(con, as_of=AS_OF, cik=CIK):
 
 def screen_rows(con, as_of=AS_OF, filters=Filters()):
     rel = screen(con, as_of, filters)
-    return {r["ticker"]: r for r in (dict(zip(rel.columns, t)) for t in rel.fetchall())}
+    rows = [dict(zip(rel.columns, t)) for t in rel.fetchall()]
+    by_ticker = {r["ticker"]: r for r in rows}
+    assert len(by_ticker) == len(rows), f"duplicated screen rows: {[r['ticker'] for r in rows]}"
+    return by_ticker
+
+
+# Two companies tied with ACME on every metric (cheap_company and one buy each), one CIK below it and
+# one above. Their ranks come from the CIK tiebreak alone, so data that moved ACME's rank or place
+# either way changes the ordered list; with ACME alone its rank is always 1.
+TIED = ((CIK - 1, "AAA"), (CIK + 1, "ZZZ"))
+TIED_RANKS = [(CIK - 1, 1), (CIK, 2), (CIK + 1, 3)]
+
+
+def add_tied(con):
+    for cik, ticker in TIED:
+        add_company(con, cik, ticker, cheap_company())
+        add_buy(con, cik, f"tied-{cik}")
+
+
+def screen_list(con, keep=lambda r: (r["status"], r["failed_filters"], r["issues"], r["flags"]), as_of=AS_OF):
+    """Every screen row in the screen's own order, as (cik, rank, *keep(row)): a list, so order
+    and duplicated rows count."""
+    rel = screen(con, as_of, Filters())
+    return [(r["cik"], r["rank"], *keep(r)) for r in (dict(zip(rel.columns, t)) for t in rel.fetchall())]
+
+
+def assert_screen_unchanged(build):
+    """build(with_data) -> screen_list of a screen with ACME and the tied companies. The data must change no
+    status, rank, order or row, and the three must rank 1, 2, 3 by CIK (the tie is real)."""
+    before, after = build(False), build(True)
+    assert after == before
+    assert [(cik, rank) for cik, rank, *_ in before] == TIED_RANKS
 
 
 # --- valuation fixes ---------------------------------------------------------
