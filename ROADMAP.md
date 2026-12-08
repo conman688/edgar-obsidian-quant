@@ -1555,6 +1555,20 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
     Not built: pricing a second class (FOX) for the ROADMAP's second proved case.
 13. Triage the open PRs #52, #32, #31, #29, #26, #25, #15 against main (the M9 gate that held #25
     and #26 has passed; #25 looks superseded by M11): a recommendation each, the user decides.
+    Done (user, 2026-12-07: "as recommended"). Closed #25 (superseded by M11 #71-#84) and #31
+    (F0-F5 mostly built or decided since). Merged #29, #32 and #15 (#15: its price-break tests
+    moved to a fixture with closes through 08-30, since main's fixture adds an AS_OF close; no
+    assertion changed). Open: #26 (NCI in EV; it changes EV and so the M13 picks: before step 5
+    with a dated plan note, or after, is the user's call) and #52 (Codex's, for his return).
+    CIK 835011 repair written to live 2026-12-07 20:16 MST (user yes the same day), per the #32
+    runbook from `fix/cik835011-repair` at d18b864 (repair blob 30622fd as reviewed; main's ops and
+    schema, matching the live schema). Plan hash 989ef926...27f33; preflight not_applied, result
+    committed, post-check applied; other CIKs unchanged. Written: 4,228 prices (MGPI 2010-01-04 to
+    2026-10-23) and 48 dividends; CASK's 26 closes kept. Backup on /Volumes/External
+    (edgar-pre-repair-835011-20261207T201630503451.duckdb, sha256 45638948...a647). Evidence:
+    edgar-obsidian-quant-checks/cik835011-apply-2026-12-07/ with SHA256SUMS.
+    CI: both #15 and #32 hit the 40-minute job limit once with four jobs running at once, and
+    passed on rerun (35-40 minutes on GitHub now).
 14. Optional: the goodwill impairment line stays "Not checked" for 2,147 of 3,518 companies with no
     GoodwillImpairmentLoss tag; most likely have no goodwill. Clearing it needs evidence (the
     goodwill balance): a judgment call for the user.
