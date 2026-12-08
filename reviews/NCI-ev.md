@@ -142,3 +142,22 @@ The fix removes the market-cap cutoff and marks a recently dropped nonzero NCI l
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
+
+## Merge note (self-review, Claude, 2026-12-08; Codex out until about 2026-12-09)
+
+- The user chose "Before step 5" on 2026-12-08. That is the explicit yes this PR was held for. The
+  M9 gate passed earlier.
+- Main 8d9dd90 merged in cleanly, with no conflicts. Re-read the diff against main: NCI counts in
+  `ev`, `ev_ebit` and the `nonpositive_ev` check. `net_cash_to_mcap` is unchanged. `nci_stale` is
+  excluded from the output.
+- concept_map is joined at query time (`pit.py`), so live needs no re-ingest. The daily
+  `sync_concept_map` writes the new seed rows on its first run after deploy.
+- Tests: `tests/test_nci_ev.py`, `tests/test_m12_insider_sells.py` (the pins) and
+  `tests/test_m11_cover_shares.py`: 93 passed. The full suite runs on CI.
+- Live, read-only, as_of 2026-12-07, main against the branch:
+  - 0 status changes;
+  - the same shortlist (DINO 3.15 to 3.17, LPG, GIII);
+  - `stale_nci` on 54 companies, all of them fail;
+  - EV difference equals NCI for every company.
+- M13: the dated note `reports/m13-nci-amendment-2026-12-08.md` is committed before the step 5
+  re-run.
