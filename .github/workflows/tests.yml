@@ -9,7 +9,9 @@ jobs:
     runs-on: ubuntu-latest
     # The suite ran 14:11 on main f22e890 (864 tests). On #83 f15d8b9 (1,088 tests) both jobs were
     # cut at 30m15s; the pull_request run had printed "1088 passed in 1803.99s" (30m04s) just before.
-    timeout-minutes: 40
+    # On 2026-12-08 main 3ed09ae printed "1438 passed in 2079.89s" (34m40s) and #15 4c6395b took 37m37s;
+    # #113 ad4fa86 was cut at 40m with 90% done. 60 leaves room for the suite to keep growing.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
