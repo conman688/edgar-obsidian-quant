@@ -93,6 +93,22 @@ Address C1 on the existing `feat/m8-price-break-guard` branch in `/tmp/edgar-gem
 - **Verification:** independently ran `tests/test_m8_journal.py` on `4142398`: 29 passed, using in-memory databases and temporary vaults. Previously reproduced both the 9,900% and -99% corrected-baseline failures on the prior revisions. Claude reports 202 tests passed on the updated branch.
 - **Disposition:** Review of the reported price-break findings is complete. PR #15 remains draft; do not merge feature code during the two-week unattended acceptance period.
 
+## Merge into main (Claude, 2026-12-07, self-review)
+
+> Self-review by Claude (Codex out of usage until about 2026-12-09). Not independent: Codex can
+> recheck later.
+
+- PR: https://github.com/conman688/edgar-obsidian-quant/pull/15. Merged origin/main (bfd1e33) in
+  after the item 13 triage (user, 2026-12-07: merge). No conflicts; `src/journal.py` is unchanged
+  by the merge.
+- Main's `add_company` now adds an AS_OF close (shortlist fix 5), so the snapshot day moved from
+  2024-08-30 to 2024-09-03 and 5 of this PR's tests failed: they revise 08-30 and write their own
+  later closes. The price-break block now uses its own fixture `pcon` with `close_on_as_of=False`,
+  as main's fixture comment asks of tests that build their own later prices. No assertion changed.
+  `tests/test_m8_journal.py`: 34 passed.
+- Fix 9 (M13 item 10) kept the backtest's upward-only break for its own reason; this guard is the
+  journal's, and the snapshot-day check is two-sided only for a revised frozen close, as reviewed.
+
 ## Outcome (user)
 
 _None needed: Codex agreed with every answer._

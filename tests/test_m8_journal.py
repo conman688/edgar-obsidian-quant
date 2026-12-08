@@ -191,132 +191,142 @@ def test_timestamps_in_a_journal_do_not_stop_sync_or_fetch_text(con, tmp_path): 
 
 # --- M8 price-break guard -------------------------------------------------------
 
+@pytest.fixture
+def pcon():
+    """Closes through 2024-08-30 only, so the snapshot day (d0) is 08-30: these tests write their own later
+    closes (main's fixture adds an AS_OF close for the screen, shortlist fix 5)."""
+    c = connect(":memory:")
+    add_company(c, CIK, "ACME", cheap_company(), close_on_as_of=False)
+    add_buy(c, CIK, "0001234-24-000001")
+    return c
+
+
 @pytest.mark.parametrize("break_rows", [
     [("2024-09-03", 120.0), ("2024-11-29", 120.0)],                          # 10x on first comparison after snapshot d0
     [("2024-09-03", 15.0), ("2024-10-15", 150.0), ("2024-11-29", 150.0)],    # 10x inside the interval
 ])
-def test_price_break_in_interval_makes_both_returns_unavailable(con, tmp_path, break_rows):
-    path = write_journal(con, tmp_path, "ACME", AS_OF)
+def test_price_break_in_interval_makes_both_returns_unavailable(pcon, tmp_path, break_rows):
+    path = write_journal(pcon, tmp_path, "ACME", AS_OF)
     before = path.read_bytes()
     for d, v in break_rows:
-        con.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, 'ACME', ?, ?, 't')",
+        pcon.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, 'ACME', ?, ?, 't')",
                     [CIK, date.fromisoformat(d), v])
-    con.execute("INSERT INTO dividends VALUES (?, DATE '2024-11-01', 1.0, 't')", [CIK])
-    got = since(con, read_journals(tmp_path / "Journal", LATER), LATER)[0]
+    pcon.execute("INSERT INTO dividends VALUES (?, DATE '2024-11-01', 1.0, 't')", [CIK])
+    got = since(pcon, read_journals(tmp_path / "Journal", LATER), LATER)[0]
     assert got["price_date"] == date(2024, 11, 29) and got["close_raw"] == break_rows[-1][1]
     assert got["price_change"] is None and got["total_return"] is None
-    sync_vault(con, tmp_path, LATER)
+    sync_vault(pcon, tmp_path, LATER)
     row = next(line for line in (tmp_path / "Dashboard.md").read_text().splitlines() if f"[[ACME-{AS_OF}]]" in line)
     assert row.rstrip().endswith("| - | - |")
     assert path.read_bytes() == before
 
 
-def test_ordinary_move_and_split_are_not_price_breaks(con, tmp_path):
-    write_journal(con, tmp_path, "ACME", AS_OF)
+def test_ordinary_move_and_split_are_not_price_breaks(pcon, tmp_path):
+    write_journal(pcon, tmp_path, "ACME", AS_OF)
     # 1-for-10 reverse split on 2024-10-01: raw price jumps 10x (12 -> 120), split-adjusted is flat (120 -> 120).
     # Then an ordinary +50% move to 180 on 2024-11-29 plus a $6 dividend.
-    con.execute("INSERT INTO splits VALUES (?, DATE '2024-10-01', 0.1, 't')", [CIK])
-    con.execute("INSERT INTO dividends VALUES (?, DATE '2024-11-01', 6.0, 't')", [CIK])
-    con.executemany("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, 'ACME', ?, ?, 't')",
+    pcon.execute("INSERT INTO splits VALUES (?, DATE '2024-10-01', 0.1, 't')", [CIK])
+    pcon.execute("INSERT INTO dividends VALUES (?, DATE '2024-11-01', 6.0, 't')", [CIK])
+    pcon.executemany("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, 'ACME', ?, ?, 't')",
                     [(CIK, date(2024, 10, 1), 120.0), (CIK, date(2024, 11, 29), 180.0)])
-    got = since(con, read_journals(tmp_path / "Journal", LATER), LATER)[0]
+    got = since(pcon, read_journals(tmp_path / "Journal", LATER), LATER)[0]
     assert got["price_change"] == pytest.approx(180 / 120 - 1)
     assert got["total_return"] == pytest.approx((180 + 6) / 120 - 1)
 
 
-def test_price_breaks_outside_interval_or_after_as_of_do_not_affect_returns(con, tmp_path):
+def test_price_breaks_outside_interval_or_after_as_of_do_not_affect_returns(pcon, tmp_path):
     # Break on or before snapshot price_date (2024-08-29: 1.0 -> 2024-08-30: 12.0 is 12x at d0).
-    con.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) "
+    pcon.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) "
                 "VALUES (?, 'ACME', DATE '2024-08-29', 1.0, 't')", [CIK])
-    write_journal(con, tmp_path, "ACME", AS_OF)
-    move_on(con)
+    write_journal(pcon, tmp_path, "ACME", AS_OF)
+    move_on(pcon)
     # Break after LATER (2024-12-03: 9.0 -> 90.0).
-    con.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) "
+    pcon.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) "
                 "VALUES (?, 'ACME', DATE '2024-12-03', 90.0, 't')", [CIK])
-    got = since(con, read_journals(tmp_path / "Journal", LATER), LATER)[0]
+    got = since(pcon, read_journals(tmp_path / "Journal", LATER), LATER)[0]
     assert got["price_change"] == pytest.approx(9 / 6 - 1)
     assert got["total_return"] == pytest.approx((9 + 0.5) / 6 - 1)
 
 
-def test_multiple_journals_same_cik_only_affected_interval_breaks(con, tmp_path):
-    write_journal(con, tmp_path, "ACME", AS_OF)                     # d0 = 2024-08-30 (12.0)
-    con.executemany("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, 'ACME', ?, ?, 't')",
+def test_multiple_journals_same_cik_only_affected_interval_breaks(pcon, tmp_path):
+    write_journal(pcon, tmp_path, "ACME", AS_OF)                     # d0 = 2024-08-30 (12.0)
+    pcon.executemany("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, 'ACME', ?, ?, 't')",
                     [(CIK, date(2024, 10, 1), 120.0),               # 10x break on 2024-10-01
                      (CIK, date(2024, 11, 29), 150.0)])
-    con.execute("INSERT INTO dividends VALUES (?, DATE '2024-11-01', 6.0, 't')", [CIK])
+    pcon.execute("INSERT INTO dividends VALUES (?, DATE '2024-11-01', 6.0, 't')", [CIK])
     mid = date(2024, 10, 15)
-    write_journal(con, tmp_path, "ACME", mid)                       # d0 = 2024-10-01 (120.0)
+    write_journal(pcon, tmp_path, "ACME", mid)                       # d0 = 2024-10-01 (120.0)
     journals = read_journals(tmp_path / "Journal", LATER)
     assert [j["decided"] for j in journals] == [AS_OF, mid]
-    first, second = since(con, journals, LATER)
+    first, second = since(pcon, journals, LATER)
     assert first["price_change"] is None and first["total_return"] is None
     assert second["price_change"] == pytest.approx(150 / 120 - 1)
     assert second["total_return"] == pytest.approx((150 + 6) / 120 - 1)
 
 
-def _revise_snapshot_day(con, close):
-    con.execute("UPDATE prices SET close_raw = ? WHERE cik = ? AND price_date = DATE '2024-08-30'", [close, CIK])
+def _revise_snapshot_day(pcon, close):
+    pcon.execute("UPDATE prices SET close_raw = ? WHERE cik = ? AND price_date = DATE '2024-08-30'", [close, CIK])
 
 
-def test_revised_snapshot_day_close_cannot_hide_a_break_from_the_frozen_close(con, tmp_path):   # Codex C1
+def test_revised_snapshot_day_close_cannot_hide_a_break_from_the_frozen_close(pcon, tmp_path):   # Codex C1
     # Frozen close 12 on 2024-08-30; the database later revises that day to 1200 and the next close is 1200.
     # The return divides by the frozen 12, so the first comparison must use it: 1200 / 12 is a 100x break.
-    write_journal(con, tmp_path, "ACME", AS_OF)
-    _revise_snapshot_day(con, 1200.0)
-    con.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) "
+    write_journal(pcon, tmp_path, "ACME", AS_OF)
+    _revise_snapshot_day(pcon, 1200.0)
+    pcon.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) "
                 "VALUES (?, 'ACME', DATE '2024-09-03', 1200.0, 't')", [CIK])
-    got = since(con, read_journals(tmp_path / "Journal", LATER), LATER)[0]
+    got = since(pcon, read_journals(tmp_path / "Journal", LATER), LATER)[0]
     assert got["price_change"] is None and got["total_return"] is None
 
 
-def test_deleted_snapshot_day_close_still_compares_the_first_close_with_the_frozen_one(con, tmp_path):   # Codex C1
-    write_journal(con, tmp_path, "ACME", AS_OF)
-    con.execute("DELETE FROM prices WHERE cik = ? AND price_date = DATE '2024-08-30'", [CIK])
-    con.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES "
+def test_deleted_snapshot_day_close_still_compares_the_first_close_with_the_frozen_one(pcon, tmp_path):   # Codex C1
+    write_journal(pcon, tmp_path, "ACME", AS_OF)
+    pcon.execute("DELETE FROM prices WHERE cik = ? AND price_date = DATE '2024-08-30'", [CIK])
+    pcon.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES "
                 "(?, 'ACME', DATE '2024-08-29', 120.0, 't'), (?, 'ACME', DATE '2024-09-03', 120.0, 't')", [CIK, CIK])
-    got = since(con, read_journals(tmp_path / "Journal", LATER), LATER)[0]
+    got = since(pcon, read_journals(tmp_path / "Journal", LATER), LATER)[0]
     assert got["price_change"] is None and got["total_return"] is None
 
 
-def test_revised_snapshot_day_close_with_no_later_close_is_checked_against_the_frozen_close(con, tmp_path):   # Codex C1 recheck
+def test_revised_snapshot_day_close_with_no_later_close_is_checked_against_the_frozen_close(pcon, tmp_path):   # Codex C1 recheck
     # No close after 2024-08-30: the latest close is the revised snapshot day itself (1200 against the frozen 12).
-    path = write_journal(con, tmp_path, "ACME", AS_OF)
+    path = write_journal(pcon, tmp_path, "ACME", AS_OF)
     before = path.read_bytes()
-    _revise_snapshot_day(con, 1200.0)
-    got = since(con, read_journals(tmp_path / "Journal", LATER), LATER)[0]
+    _revise_snapshot_day(pcon, 1200.0)
+    got = since(pcon, read_journals(tmp_path / "Journal", LATER), LATER)[0]
     assert got["price_date"] == date(2024, 8, 30) and got["close_raw"] == 1200.0
     assert got["price_change"] is None and got["total_return"] is None
     assert path.read_bytes() == before
 
 
-def test_unrevised_snapshot_day_with_no_later_close_has_a_zero_return(con, tmp_path):   # Codex C1 recheck
-    write_journal(con, tmp_path, "ACME", AS_OF)
-    got = since(con, read_journals(tmp_path / "Journal", LATER), LATER)[0]
+def test_unrevised_snapshot_day_with_no_later_close_has_a_zero_return(pcon, tmp_path):   # Codex C1 recheck
+    write_journal(pcon, tmp_path, "ACME", AS_OF)
+    got = since(pcon, read_journals(tmp_path / "Journal", LATER), LATER)[0]
     assert got["price_date"] == date(2024, 8, 30)
     assert got["price_change"] == pytest.approx(0.0) and got["total_return"] == pytest.approx(0.0)
 
 
 @pytest.mark.parametrize("revised, later", [(0.12, 0.12), (0.12, None), (1.2, 12.0)])
-def test_snapshot_day_close_revised_10x_down_makes_returns_unknown(con, tmp_path, revised, later):   # Codex C1 recheck 2
+def test_snapshot_day_close_revised_10x_down_makes_returns_unknown(pcon, tmp_path, revised, later):   # Codex C1 recheck 2
     # The database's snapshot-day close now disagrees with the frozen 12 by 10x or more: one of them is wrong,
     # so neither return is reliable (frozen 12 -> 0.12 -> 0.12 used to show -99%).
-    path = write_journal(con, tmp_path, "ACME", AS_OF)
+    path = write_journal(pcon, tmp_path, "ACME", AS_OF)
     before = path.read_bytes()
-    _revise_snapshot_day(con, revised)
+    _revise_snapshot_day(pcon, revised)
     if later is not None:
-        con.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) "
+        pcon.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) "
                     "VALUES (?, 'ACME', DATE '2024-09-03', ?, 't')", [CIK, later])
-    got = since(con, read_journals(tmp_path / "Journal", LATER), LATER)[0]
+    got = since(pcon, read_journals(tmp_path / "Journal", LATER), LATER)[0]
     assert got["price_change"] is None and got["total_return"] is None
     assert path.read_bytes() == before
 
 
-def test_small_revision_of_the_snapshot_day_close_keeps_the_return(con, tmp_path):   # Codex C1 recheck 2
-    write_journal(con, tmp_path, "ACME", AS_OF)
-    _revise_snapshot_day(con, 12.6)                     # a 5% correction is not a break
-    con.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) "
+def test_small_revision_of_the_snapshot_day_close_keeps_the_return(pcon, tmp_path):   # Codex C1 recheck 2
+    write_journal(pcon, tmp_path, "ACME", AS_OF)
+    _revise_snapshot_day(pcon, 12.6)                     # a 5% correction is not a break
+    pcon.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) "
                 "VALUES (?, 'ACME', DATE '2024-09-03', 6.0, 't')", [CIK])   # a real -50% move
-    got = since(con, read_journals(tmp_path / "Journal", LATER), LATER)[0]
+    got = since(pcon, read_journals(tmp_path / "Journal", LATER), LATER)[0]
     assert got["price_change"] == pytest.approx(6 / 12 - 1)
 
 
