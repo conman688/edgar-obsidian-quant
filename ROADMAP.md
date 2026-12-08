@@ -219,7 +219,7 @@ dividend of 2026-08-11, both matching a hand calculation from raw prices. A seco
 for the same date is refused; JPM (a bank) is refused. Syncing the real vault wrote only
 `Dashboard.md` (new table, no decisions yet), then 0 of 781 files.
 
-### M9 Operations (size: S, done except the two-week check)
+### M9 Operations (size: S, done)
 
 - Weekly `launchd` job: ingest, screen, sync. Daily job: Form 4 only.
 - Health report: row-count drift, failed ledger entries, stale prices, SEC throttling events.
@@ -245,9 +245,10 @@ refetches at most the one uncommitted batch (`tests/test_m9_ops.py`).
 
 Installed 2026-11-05: `EOQ_BACKUP_DIR=/Volumes/External/edgar-obsidian-quant-backups` in `.env`,
 both launchd agents bootstrapped (weekly Saturday 07:00, daily weekdays 21:00). The jobs run the
-code checked out in the repository folder, so keep `main` checked out there. Open: the "two
-unattended weeks" check, 2026-11-06 to about 2026-11-19; `run_log` and `Reports/Health.md`
-show each run.
+code checked out in the repository folder, so keep `main` checked out there. The "two
+unattended weeks" check ran from 2026-11-06; its last window ended 2026-11-22 20:26:59 MST, the
+gate M10 (merged 2026-11-22) and M11 (done 2026-12-04) were deployed after. `run_log` and
+`Reports/Health.md` show each run.
 
 ### M10 Footnote checks: related-party only (size: S; merged 2026-11-22; live and checked 2026-11-28)
 
@@ -1299,6 +1300,52 @@ backtesting, Obsidian). Claude and Codex assess each one for fit, invariants, li
 with numbers on a sample: `reviews/R1-repo-candidates.md`. Research only until the M9 two-week
 check ends; anything adopted becomes its own milestone.
 
+### Idea I1: congressional stock purchases (not planned; user, 2026-11-10; revised 2026-11-21 after review)
+
+An option for later, not scheduled: add members of Congress's disclosed stock purchases (STOCK
+Act periodic transaction reports, PTRs) as a separate signal next to Form 4.
+
+Not the same signal as Form 4:
+- Form 4 is filed by a company's own insiders (Section 16 officers, directors and 10% holders)
+  about that company's shares.
+- A PTR is filed by a member of Congress about trades by them, their spouse or a dependent, in
+  any company. It says nothing about the issuer's insiders and would never count toward the
+  screen's insider-buy rule. It would only ever be its own field.
+
+Why it is not planned yet:
+- Timing: a PTR is due within 30 days of the member learning of the trade, and in no case more
+  than 45 days after it ([House PTR guidance](https://ethics.house.gov/periodic-transaction-report-calculator/)).
+  For a trade on Oct 1 known that day, the deadline is Oct 31. Actual filing and publication can
+  be later. Form 4 is due within 2 business days ([SEC Form 4 instructions](https://www.sec.gov/files/form4.pdf)).
+- Amounts are ranges, not shares and prices.
+- Many trades are made by a spouse or an adviser.
+- Assumptions, not checked here:
+  - members' trades are thought to be mostly in large companies, while the screen finds small,
+    cheap ones (the yield test below measures the overlap);
+  - published results on returns after disclosure are said to be mixed. No study is cited here;
+    a revival must cite specific sources before relying on either point.
+
+Sources:
+- the House Clerk's yearly index and reports, free, partly scanned PDFs;
+- the Senate eFD search, which asks you to accept its terms first, so scraping it is harder;
+- third-party feeds, paid or restricted.
+
+First step if revived: a read-only yield test, point-in-time.
+- Keep three dates per report: trade date, filing date, and the **date the chosen public source
+  first had it** (a publication date the source states, or the first date we observed it there).
+  The filing date alone does not prove public availability: the House allows public inspection
+  within 30 days of receipt and website publication within 45 days of filing
+  ([House public access guidance](https://ethics.house.gov/manual/retention-of-and-public-access-to-reports/)).
+- Count the vault and shortlist tickers with a congressional purchase whose **public-availability
+  date is on or before the screen's `as_of`**, and whose trade date is in the 90 days before
+  `as_of`. Example: a trade on Oct 1, filed Oct 15, first in the source Oct 20, is not counted
+  on Oct 16 and is counted from Oct 20.
+- A report with no proved public-availability date (only a filing date) is never counted as
+  known. It is reported separately as unknown availability, with its trade and filing dates.
+- A trade made public after `as_of` is never counted: it was not knowable on that date.
+- Build only if that number is material, as its own milestone and with the user's yes. This idea
+  approves no pilot or build.
+
 ### Research R2: data sources and variables (2026-11-25)
 
 Deep-research report on data that could be added beyond XBRL facts and Form 4 purchases: more
@@ -1323,7 +1370,7 @@ M13 after shortlist fixes 2-6
 
 M1 and M3 can run in parallel. M5 (backtest) should finish before trusting M4's defaults.
 
-Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
+Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
 
 1. Done: #69, #70 and #66 merged; all are in the deployed checkout (d788b6e on 2026-12-04).
 2. Done: M11 Phase 1 (#71).
@@ -1337,8 +1384,9 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
    `late_filing` and `8k_red_flag`). Built in #96; header-only index bodies refused in #97. Loaded
    on live 2026-12-05 (step 4). Step 5 (new copy and re-run, approved 2026-12-05) waits for SEC to
    restore 2012q2-q4, then item 10's "before step 5" fixes. SEC's 2012q2 form.gz was still 214 bytes
-   (header only) on 2026-12-06 08:03 MST. When restored: `ingest nt8k-index` and `ingest 13dg`,
-   check the quarter table, item 10 fixes 5 and 6, then step 5.
+   (header only) on 2026-12-06 08:03 MST, and 2012q2-q4 still 214-218 bytes on 2026-12-07. When restored: `ingest nt8k-index` and `ingest 13dg`,
+   check the quarter table, then step 5 (item 10's fixes are all in; fix 7 is a sensitivity line in
+   the step 5 report).
    Decided (user, 2026-12-06): wait for SEC, then one re-run with every eligible signal
    (`low_insider_stake` included), not a re-run now without `late_filing` and `8k_red_flag`.
 9. Optional (user, 2026-12-05): a survivorship correction for the backtest. The user decides after
@@ -1367,8 +1415,8 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
      exits at the last close), and the gap's denominator (`backtest.py:399-418`) counts OTC-only
      and never-listed filers: report it on float of $75M or more, per year.
 10. Review fixes (2026-12-05 Opus subagent review, assessed by Claude; review doc
-    https://claude.ai/artifact/1H7Juu8swVJnBHKZXJxcTj). Each is a test-first PR. Fixes 1-4 are done;
-    the rest are not built.
+    https://claude.ai/artifact/1H7Juu8swVJnBHKZXJxcTj). Each is a test-first PR. All are done (#99,
+    #106, #107, #108, #109) except fix 7, a sensitivity line in the step 5 report; fix 9 is won't fix.
     - Before 2026-12-31 (step 6's first forward record; a month-end missed is lost). Done: #99,
       self-reviewed (reviews/M13-7-before-month-end.md; Codex re-check when back), merged and
       deployed 2026-12-06 as c66d0c3. The 13dg and 144 retries after it are in M12's 2026-12-06
@@ -1446,6 +1494,40 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
           13F CUSIP mapping reads sightings after as_of (`holders.py:56`); missing impairment or
           acquisitions read as 0 in forensics (`forensics.py:84-85`, vault only); the live screen
           reads a cluster completed on as_of as a verified fail (`screen.py:101`, one-day delay).
+          Done (`fix/latent-low`), two fixed and two won't-fix (Claude, 2026-12-07):
+          - 13D/G: an initial filing with no readable percent counts as a stake (Rule 13d-1: filed
+            only above 5%); a holder whose latest amendment has none is counted in `stakes_unread`,
+            neither held nor ended; `new_13d` is NULL when only such a holder could be new. Live,
+            read-only, 2026-12-04: 76 holders (76 issuers) are unread; `holders_13d` rises at 7
+            issuers and `holders_13g` at 2; `new_13d` unchanged (124, none NULL); the screen's
+            4,164 rows keep status and rank. No M13 input: `m13.labels` sets `new_13d` to None.
+          - Forensics: a missing acquisitions value, or a missing impairment line with no known line
+            at 5%, is listed in `forensic_unknown` and the note says "Not checked". Live 2026-12-04:
+            2,302 of 3,250 assessable companies have no acquisitions tag for their year; impairment
+            is unknown for 2,817 (793 10-Ks since 2025-06 tag ImpairmentOfLongLivedAssetsHeldForUse,
+            not read here). Widening the concepts is a separate item if wanted.
+            Done (`feat/impairment-tags`, user 2026-12-07): 12 more impairment lines, each its own
+            concept; the largest line is read, never the sum. Lines mixed with restructuring or
+            gains on sale are not read. Live, read-only, 2026-12-04, of 3,518 fresh companies:
+            an other-impairment line is read for 2,103 (816 before); `impairment` flags 351 (223
+            before, 128 new, 0 lost); unknown 2,336 (2,817 before), 2,147 of them because
+            GoodwillImpairmentLoss is not tagged; the screen is unchanged.
+            Acquisitions (`feat/acquisition-tags`, user 2026-12-07): the cash paid is also read
+            from PaymentsToAcquireBusinessesGross, then PaymentsToAcquireBusinessesAndInterestIn-
+            Affiliates, when net of cash is not tagged (never consideration transferred, which
+            includes shares). Live, read-only, 2026-12-04, of 3,518 fresh companies: not checked
+            2,205 (2,302 before); `acquisitive` flags 125 (107, 18 new, 0 lost). Most of the rest
+            likely made no acquisition, so tag nothing: not read as 0. `acquisitions_paid` also
+            explains the generic capex total (`capex_scope_unclear`); the screen is unchanged at
+            2014-06-30, 2018-12-31, 2022-06-30 and 2026-12-04 (0 rows of 2,024 to 4,164).
+          - 13F CUSIP mapping: won't fix. The mapping is keyed on today's ticker (`price_status`),
+            so it needs later sightings to tie a ticker to its old CUSIPs. Clamped to as_of, META at
+            2021-12-31 would map to the Roundhill ETF's 53656F417 (seen as META from 2021-07-02)
+            and lose Meta's 30303M102 (seen as META from 2022-06-13). Informational, no M13 input.
+          - Same-day cluster: won't fix. The index read on as_of lists only earlier filings, so no
+            row's "no cluster" can be checked through as_of on the day; unknown would quarantine
+            every row each day. The backtest reads month-ends after the fact and sees them; live,
+            the cluster shows the next day (entry timing is fix 7's sensitivity).
     - Tests that cannot fail. Done (#102; `SecClient._send`'s status tests came with #99): the nine
       tests, and M10's, add two companies tied with ACME (`add_tied`) and compare the ordered
       (cik, rank) list; `screen_rows` fails on a duplicated ticker; the prices fixture's
@@ -1454,6 +1536,28 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-06):
       (cik, rank) list. `screen_rows` keys by ticker, hiding duplicated rows. The prices fixture
       puts a delisted company in `tickers`, which SEC's list never holds. `SecClient._send`'s
       status handling has no test.
+11. Forensics tag coverage (user, 2026-12-07; vault only, after fix 11's "Not checked"):
+    impairment lines (`feat/impairment-tags`) and acquisitions (`feat/acquisition-tags`), each a
+    test-first PR with a self-review. Records are under item 10 fix 11.
+12. Next (user, 2026-12-07, recommended before step 5): FOXA's market cap. Live 2026-12-04 the
+    screen's `mcap` for Fox Corp (CIK 1754301, quarantined) is $1.28B or less, against about $25B;
+    `acquisitive` and `impairment` flag on it. Find the cause (share classes or share count), count
+    the companies it touches live and at past month-ends, then fix test-first. It feeds every
+    valuation ratio, so the backtest.
+    Done (`fix/multiclass-mcap`, self-reviewed in reviews/R12-untrusted-mcap.md). Cause: FOXA tags
+    two cover classes, only FOXA is priced (`multi_class_unverified`), and valuation fell back to
+    a 2019 DEI count of 1 share ($68). Unverified classes now give no market cap, as README says;
+    one list of untrusted share issues feeds the gates, 13F/short/stake shares and forensics,
+    which no longer rates against an untrusted cap. Live, read-only: 15 rows at 2026-12-04 and 3
+    at 2026-10-31 lose the fallback, 0 at 2014-06-30, 2018-12-31 and 2022-06-30; status and rank
+    unchanged at all five, so no backtest pick moves. Forensics 2026-12-04: `impairment` 351 to
+    186, `acquisitive` 125 to 88 (all on fail or quarantine rows; `share_jump` behind 125).
+    Not built: pricing a second class (FOX) for the ROADMAP's second proved case.
+13. Triage the open PRs #52, #32, #31, #29, #26, #25, #15 against main (the M9 gate that held #25
+    and #26 has passed; #25 looks superseded by M11): a recommendation each, the user decides.
+14. Optional: the goodwill impairment line stays "Not checked" for 2,147 of 3,518 companies with no
+    GoodwillImpairmentLoss tag; most likely have no goodwill. Clearing it needs evidence (the
+    goodwill balance): a judgment call for the user.
 
 Each needs the user's yes separately, at any point in the order:
 - deploying merged work (standing yes since 2026-12-03 for reviewed merges);

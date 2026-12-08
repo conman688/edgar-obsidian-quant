@@ -254,14 +254,15 @@ def test_backtest_metrics_sql_is_unchanged_so_its_snapshot_cache_survives():
     # (shortlist fix 5), no-SIC investment companies (shortlist fix 6a), the priced security's
     # identity (shortlist fix 6b), cover shares per class (M11 2b), debt confirmed zero (M11 2c),
     # reviewed company-specific capex (M11 2d), the insider price checked against the latest close
-    # within 5 days (M13 item 10 fix 8) and noncontrolling interest in EV (PR #26):
+    # within 5 days (M13 item 10 fix 8), no market cap from unverified cover classes (ROADMAP item 12)
+    # and noncontrolling interest in EV (PR #26):
     # every cached snapshot recomputes once.
     import hashlib
     from src.screen import metrics_sql
     assert hashlib.sha256(metrics_sql(90, "as_last_known").encode()).hexdigest() == \
-        "c2aad067ab906c7aa08bdaedab08525b0847ba3acbd0be20f3dd0f5e5d5c4ccd"
+        "cc7d009f50087bf7786a19c91c1d30dd871b389d0b372db293b0983aef64b0ec"
     assert hashlib.sha256(metrics_sql(90, "as_first_reported").encode()).hexdigest() == \
-        "97f5c62b86c06d4fafaf380a436ca337c83f77a015396c1e3a7dbebe9beecab1"
+        "30810b87a9a68bb825f74b590968457329fe65949724dce5466b889ff54d39db"
 
 
 def test_backtest_snapshot_cache_from_before_a1_is_reused(con, tmp_path):

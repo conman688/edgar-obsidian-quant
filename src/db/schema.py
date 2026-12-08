@@ -996,7 +996,26 @@ CONCEPT_SEED: list[tuple[str, str, str, str, int]] = [
     # Capital-allocation forensics: already in companyfacts, so no per-filing fetch or LLM needed.
     ("goodwill_impairment", "us-gaap", "GoodwillImpairmentLoss", "USD", 1),
     ("asset_impairment", "us-gaap", "AssetImpairmentCharges", "USD", 1),
+    # Forensics reads each impairment line as its own concept and takes the largest (forensics.py).
+    ("impairment_lla_held", "us-gaap", "ImpairmentOfLongLivedAssetsHeldForUse", "USD", 1),
+    ("impairment_lla_disposal", "us-gaap", "ImpairmentOfLongLivedAssetsToBeDisposedOf", "USD", 1),
+    ("impairment_intangibles", "us-gaap", "ImpairmentOfIntangibleAssetsExcludingGoodwill", "USD", 1),
+    ("impairment_intangibles_finite", "us-gaap", "ImpairmentOfIntangibleAssetsFinitelived", "USD", 1),
+    ("impairment_intangibles_indefinite", "us-gaap", "ImpairmentOfIntangibleAssetsIndefinitelivedExcludingGoodwill",
+     "USD", 1),
+    ("impairment_goodwill_intangibles", "us-gaap", "GoodwillAndIntangibleAssetImpairment", "USD", 1),
+    ("impairment_tangible", "us-gaap", "TangibleAssetImpairmentCharges", "USD", 1),
+    ("impairment_other_assets", "us-gaap", "OtherAssetImpairmentCharges", "USD", 1),
+    ("impairment_leases", "us-gaap", "OperatingLeaseImpairmentLoss", "USD", 1),
+    ("impairment_real_estate", "us-gaap", "ImpairmentOfRealEstate", "USD", 1),
+    ("impairment_software", "us-gaap", "CapitalizedComputerSoftwareImpairments1", "USD", 1),
+    ("impairment_oil_gas", "us-gaap", "ImpairmentOfOilAndGasProperties", "USD", 1),
     ("acquisitions_paid", "us-gaap", "PaymentsToAcquireBusinessesNetOfCashAcquired", "USD", 1),
+    # Cash paid for businesses when net of cash is not tagged (live 10-Ks filed 2025-06 to 2026-12:
+    # 130 filers tag only the gross line, 27 only the one with affiliates). Never
+    # BusinessCombinationConsiderationTransferred1: it includes shares issued.
+    ("acquisitions_paid", "us-gaap", "PaymentsToAcquireBusinessesGross", "USD", 2),
+    ("acquisitions_paid", "us-gaap", "PaymentsToAcquireBusinessesAndInterestInAffiliates", "USD", 3),
     ("buybacks_paid", "us-gaap", "PaymentsForRepurchaseOfCommonStock", "USD", 1),
     ("sbc", "us-gaap", "ShareBasedCompensation", "USD", 1),
     # Maturity buckets are relative to the balance-sheet date: year N = fiscal year end + N.

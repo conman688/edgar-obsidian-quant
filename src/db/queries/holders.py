@@ -11,8 +11,11 @@ from datetime import date
 # M12-A3: short interest as a share of shares outstanding that counts as high, and how old the
 # newest cycle may be (3 cycles) before a company is treated as having none.
 HIGH_SHORT_INTEREST = 0.10
-# Screen issues that make the cover-page share count unusable as a denominator.
-UNTRUSTED_SHARE_ISSUES = ("stale_shares", "share_jump", "foreign_filer")
+# Screen issues that make the share count unusable as a denominator: missing, stale, jumped, a
+# 20-F/40-F count, a typo count, one class's balance-sheet count, or classes counted but not priced
+# (ROADMAP item 12, FOXA: a 2019 count of 1 share). The screen's market-cap gates read the same list.
+UNTRUSTED_SHARE_ISSUES = ("missing_shares", "stale_shares", "share_jump", "foreign_filer", "implausible_shares",
+                          "one_class_shares", "multi_class_unverified")
 SHORT_INTEREST_MAX_AGE_DAYS = 45
 
 
@@ -180,29 +183,37 @@ def stakes_sql() -> str:
     """Per issuer, the stakes of 5% or more at $as_of (M12-B7): each filer's latest Schedule 13D or
     13G filed on or before as_of (never by event date) stands, so an amendment below 5% ends the
     stake and a filer moving from 13G to 13D counts once, under 13D. A filing listed under its
-    subject only has no filer: it stands for itself. Unreadable percents count as no stake.
+    subject only has no filer: it stands for itself.
+    An unreadable percent (NULL) never ends or hides a stake (M13 item 10 fix 11): an initial
+    13D or 13G is filed only above 5% (Rule 13d-1), so it counts, of unknown size; an amendment
+    may report an exit, so its holder counts in stakes_unread, not in holders_13d or holders_13g.
     A stake whose latest filing is more than STAKE_MAX_AGE_DAYS old is not counted: filers often stop
     filing without an exit (live JOB: 17 of 20 such 13D stakes were last filed 2005-2017).
-    new_13d: a holder of a 13D stake whose initial 13D was filed in the last NEW_13D_DAYS."""
+    new_13d: a holder of a 13D stake whose initial 13D was filed in the last NEW_13D_DAYS; NULL
+    when no counted holder is new but an unread one could be."""
     return f"""
     WITH s AS (SELECT *, coalesce(CAST(filer_cik AS VARCHAR), accn) AS holder FROM sched13_stakes
                WHERE filed <= $as_of AND issuer_cik IS NOT NULL),
          last AS (SELECT * FROM s
                   QUALIFY row_number() OVER (PARTITION BY issuer_cik, holder
                                              ORDER BY filed DESC, accepted DESC NULLS LAST, accn DESC) = 1),
-         on_ AS (SELECT l.*, n.holder IS NOT NULL AS new_ FROM last l
+         on_ AS (SELECT l.*, n.holder IS NOT NULL AS new_, l.pct IS NULL AND l.amendment AS unread FROM last l
                  LEFT JOIN (SELECT DISTINCT issuer_cik, holder FROM s
                             WHERE form = '13D' AND NOT amendment AND filed > $as_of - INTERVAL {NEW_13D_DAYS} DAY) n
                    USING (issuer_cik, holder)
-                 WHERE l.pct >= {STAKE_MIN_PCT} AND l.filed > $as_of - INTERVAL {STAKE_MAX_AGE_DAYS} DAY)
+                 WHERE (l.pct >= {STAKE_MIN_PCT} OR l.pct IS NULL)
+                   AND l.filed > $as_of - INTERVAL {STAKE_MAX_AGE_DAYS} DAY)
     SELECT issuer_cik AS cik,
-           count(*) FILTER (WHERE form = '13D') AS holders_13d,
-           max(pct) FILTER (WHERE form = '13D') AS max_pct_13d,
-           max(filed) FILTER (WHERE form = '13D') AS last_filed_13d,
-           arg_max(filer_name, pct) FILTER (WHERE form = '13D') AS top_filer_13d,
-           count(*) FILTER (WHERE form = '13G') AS holders_13g,
-           max(pct) FILTER (WHERE form = '13G') AS max_pct_13g,
-           bool_or(form = '13D' AND new_) AS new_13d
+           count(*) FILTER (WHERE form = '13D' AND NOT unread) AS holders_13d,
+           max(pct) FILTER (WHERE form = '13D' AND NOT unread) AS max_pct_13d,
+           max(filed) FILTER (WHERE form = '13D' AND NOT unread) AS last_filed_13d,
+           -- a stake of unknown size names the top filer only when no counted 13D has a percent
+           arg_max(filer_name, coalesce(pct, -1)) FILTER (WHERE form = '13D' AND NOT unread) AS top_filer_13d,
+           count(*) FILTER (WHERE form = '13G' AND NOT unread) AS holders_13g,
+           max(pct) FILTER (WHERE form = '13G' AND NOT unread) AS max_pct_13g,
+           count(*) FILTER (WHERE unread) AS stakes_unread,
+           CASE WHEN bool_or(form = '13D' AND new_ AND NOT unread) THEN TRUE
+                WHEN bool_or(form = '13D' AND new_ AND unread) THEN NULL ELSE FALSE END AS new_13d
     FROM on_ GROUP BY issuer_cik
     """
 

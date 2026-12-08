@@ -165,10 +165,14 @@ basis, as a share of shares outstanding. Only the newest filing day counts: a tr
 never files a zero row. Holders with no Form 4 in 2 years, and 10% owners that are not officers or
 directors, are left out. NULL means unknown, never 0: Form 3 is not loaded, so an insider who has
 not traded since the IPO has no row. No share is given for a holding in one share class
-(`share_class`) or an untrusted share count (`untrusted_shares`); above 100% is shown and flagged.
+(`share_class`) or an untrusted share count (`untrusted_shares`: missing, stale, jumped, a 20-F/40-F
+count, a typo count, one class's balance-sheet count, or classes counted but not priced, the same list
+the market-cap gates read); above 100% is shown and flagged.
 Informational: it never changes a filter, status or rank. A "5% holders (13D/13G)" line
 counts the filers whose latest Schedule 13D or 13G, filed by the sync date, reports 5% or more,
-with the largest 13D holder (signal `new_13d` for an initial 13D in the last 90 days). `ingest 13dg`
+with the largest 13D holder (signal `new_13d` for an initial 13D in the last 90 days). An initial
+filing with no readable percent still counts (it is filed only above 5%); a holder whose latest
+amendment has no readable percent is neither counted nor dropped but named in `stakes_unread`. `ingest 13dg`
 loads it by hand (XML schedules from 2024-12-18, legacy 13D text from 2001); it is not scheduled.
 A "Form 144 notices" line sums the notices of proposed sales filed in the 90 days to the sync
 date: sellers, proposed value, the part under a 10b5-1 plan, and (signal `form144_pending`) the
@@ -203,7 +207,13 @@ then lists the sentences that are new or removed against the prior 10-K (numbers
 masked, below 0.8 similarity counts as new), and forensics from facts already loaded: buybacks,
 acquisitions and impairments of the latest fiscal year, the debt maturity schedule, and flags
 `debt_wall` (due within 2 years above cash), `acquisitive` (10% of market cap),
-`impairment` (5% of market cap). Flags are for checking by hand; they do not change the screen.
+`impairment` (5% of market cap, one line: goodwill, or the largest of 13 other us-gaap impairment
+lines, never their sum since they overlap). Flags are for checking by hand; they do not change the screen.
+A value with no tag for the year is not read as 0: the note lists that check as not checked
+(`forensic_unknown`), since a year may have none or tag it under a concept not read here.
+`acquisitive` and `impairment` are also not checked when the market cap itself is untrusted (a share
+count or quote issue other than an old quote): FOXA's two counted classes left a 2019 count of 1
+share, a $68 market cap against which every line was large. The note names the issue.
 
 Company-specific capex (M11 Phase 2d): companyfacts carries no filer taxonomy, so a capex total a
 filer tags only with its own element is missing. `extension_facts` holds reviewed rows only
