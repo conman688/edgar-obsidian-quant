@@ -35,6 +35,24 @@ class Sec(Protocol):
     def get(self, url: str) -> bytes: ...
 
 
+class RunCache:
+    """One `fetch-text` run's documents, by URL (filing folder and name): a document one family
+    read is never fetched again by another in that run (M11 C5). Memory only, so a later run has
+    no cache. `folders`, when given, limits what is kept to those filings' folders, so the many
+    10-K instances M10 reads are not all held at once."""
+
+    def __init__(self, sec: Sec, folders: set[str] | None = None):
+        self._sec, self._folders, self._docs = sec, folders, {}
+
+    def get(self, url: str) -> bytes:
+        if url in self._docs:
+            return self._docs[url]
+        body = self._sec.get(url)
+        if self._folders is None or url.rsplit("/", 1)[0] + "/" in self._folders:
+            self._docs[url] = body
+        return body
+
+
 class _Text(HTMLParser):
     """Visible text, one line per block element. Inline XBRL puts its hidden facts in a
     display:none <ix:header>; both that and scripts are skipped."""

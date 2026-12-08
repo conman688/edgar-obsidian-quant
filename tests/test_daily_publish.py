@@ -7,6 +7,7 @@ The daily runs the real `ingest form4` against a fake SEC client: the data set p
 quarters, the current quarter's form.idx lists one Form 4, and its document either loads or
 fails. It runs the real `ingest prices` with a fake provider in place of Yahoo."""
 import functools
+import gzip
 import json
 from datetime import date, timedelta
 from pathlib import Path
@@ -16,17 +17,21 @@ import pytest
 
 from src import cli, config
 from src.db.schema import connect
-from src.ingestion import form4_sources, prices
+from src.ingestion import form4_sources, form_index, prices
 from src.ingestion.companyfacts import load_docs
 from src.obsidian.sync import sync_vault, write_journal
 from src.obsidian.writer import split_note
 from tests.test_failure_modes import CIK, fact, form4_xml
+from tests.test_form4_sources import submission
 from tests.test_m4_screen import AS_OF, GAAP, add_buy, add_company, cheap_company, doc_for
 from tests.test_prices import yahoo
 
 NEW_ACCN = "0001234-24-000099"
 NEW_PATH = f"edgar/data/{CIK}/{NEW_ACCN}.txt"
-INDEX = f"4          ACME Corp          {CIK}   2024-09-02  {NEW_PATH}\n"
+# Every real form.idx starts with this header; a body without it is refused as an error page.
+IDX_HEAD = ("Form Type   Company Name                                                  CIK         Date Filed  File Name\n"
+            + "-" * 140 + "\n")
+INDEX = IDX_HEAD + f"{'4':<17}ACME Corp          {CIK}   2024-09-02  {NEW_PATH}\n"   # form type: 17 wide
 LABOR_DAY = date(2024, 9, 2)           # NYSE closed: the provider has no row for it
 CLOSE_TODAY = 11.0                     # the close on each new trading day (stored: 12.0 on 2024-08-30)
 
@@ -56,17 +61,24 @@ class FakeSec:
     def get(self, url: str) -> bytes:
         if url == form4_sources.DATASETS_PAGE:
             return b"<html></html>"
-        if url == form4_sources.INDEX_URL.format(year=2024, n=3):
-            return INDEX.encode()
-        if "full-index" in url:          # other quarters: one Form 4 of an issuer outside the universe
-            q = url.split("/")[-3] + url.split("/")[-2]
-            return f"4          OTHER Corp          1   2023-01-03  edgar/data/1/0000000001-{q}.txt\n".encode()
         assert url == form4_sources.FILING_URL.format(path=NEW_PATH), url
         if self.document_fails:
             raise ConnectionError("document fetch failed")
         xml = form4_xml(CIK * 10 + 1, "NEW BUYER", "Chief Financial Officer",
                         [("2024-08-30", "P", 5000, 12.0, "A", 9000, "D", "", False)], doc_flag=0)
-        return xml
+        return submission(NEW_ACCN, xml)              # SEC serves the whole .txt submission
+
+    def get_exact(self, url: str) -> tuple[bytes, dict]:
+        """Each quarter's form.gz, as sent: 2024q3 lists the new Form 4; the others one Form 4 of an
+        issuer outside the universe, dated in that quarter."""
+        year, n = int(url.split("/")[-3]), int(url.split("/")[-2][-1])
+        if (year, n) == (2024, 3):
+            text = INDEX
+        else:
+            start = form_index.quarter_bounds(f"{year}q{n}")[0]
+            text = IDX_HEAD + f"{'4':<17}OTHER Corp          1   {start}  edgar/data/1/0000000001-{year % 100:02d}-{n:06d}.txt\n"
+        raw = gzip.compress(text.encode("latin-1"))
+        return raw, {"Content-Length": str(len(raw))}
 
 
 def fm(path: Path) -> dict:
@@ -85,7 +97,7 @@ def env(tmp_path, monkeypatch):
     db = tmp_path / "data" / "edgar.duckdb"
     db.parent.mkdir()
     con = connect(str(db))
-    add_company(con, CIK, "ACME", cheap_company())
+    add_company(con, CIK, "ACME", cheap_company(), close_on_as_of=False)
     add_buy(con, CIK, "0001234-24-000001")
     con.execute("INSERT INTO tickers VALUES (?, 'ACME', 'ACME Corp', 'Nasdaq', DATE '2024-08-01')", [CIK])
     con.close()
@@ -131,12 +143,13 @@ def screens(env) -> list[Path]:
     return sorted((env["db"].parent / "screens").glob("*.parquet"))
 
 
-OK3 = [("ingest form4 --strict", "ok"), ("ingest prices --strict", "ok"), ("sync-vault", "ok")]
+OK3 = [("ingest form4 --strict", "ok"), ("ingest prices --strict", "ok"), ("ingest facts-daily", "ok"),
+       ("sync-vault", "ok")]                                       # facts-daily: M12 item 11
 
 
 def test_daily_is_form4_then_prices_then_sync_and_weekly_stays_the_full_refresh():
     assert cli.RUN_STEPS["daily"] == [["ingest", "form4", "--strict"], ["ingest", "prices", "--strict"],
-                                      ["sync-vault"]]
+                                      ["ingest", "facts-daily"], ["sync-vault"]]       # M12 item 11
     assert cli.RUN_STEPS["weekly"] == [["ingest", "all"], ["screen"], ["fetch-text"], ["sync-vault"]]
 
 
@@ -164,7 +177,7 @@ def test_failed_form4_document_publishes_nothing_and_stays_retryable(env):   # C
     code, row = env["run"](AS_OF, document_fails=True)
     assert code == 1 and row[0] == "failed"
     assert steps(row) == [("ingest form4 --strict", "failed"), ("ingest prices --strict", "not run"),
-                          ("sync-vault", "not run")]
+                          ("ingest facts-daily", "not run"), ("sync-vault", "not run")]
     assert "1 Form 4 filings failed" in json.loads(row[1])[0]["message"]
     assert vault_files(env["vault"]) == before                    # dashboard and notes untouched
     health = (env["vault"] / "Reports" / "Health.md").read_text()
@@ -254,7 +267,7 @@ def test_provider_failure_publishes_nothing_and_keeps_the_stored_closes(env, cap
     code, row = env["run"](AS_OF)
     assert code == 1 and row[0] == "failed"
     assert steps(row) == [("ingest form4 --strict", "ok"), ("ingest prices --strict", "failed"),
-                          ("sync-vault", "not run")]
+                          ("ingest facts-daily", "not run"), ("sync-vault", "not run")]
     assert "1 companies failed their price refresh" in json.loads(row[1])[1]["message"]
     assert vault_files(env["vault"]) == before
     con = connect(str(env["db"]))
@@ -300,7 +313,7 @@ def test_dashboard_dates_are_database_wide_and_not_coverage(env):               
     con.close()
     dash = (env["vault"] / "Dashboard.md").read_text()
     assert ("Newest dated records stored in the database (all companies, not only those listed): "
-            "close 2024-08-30, Form 4 filed 2024-08-16, XBRL fact filed 2024-09-02.") in dash
+            "close 2024-08-30, Form 4 filed 2024-08-16, XBRL fact filed 2024-09-02, 8-K filed none, short interest settled none, 13F quarter none, 13D/13G filed none, Form 144 filed none, NT 10-K/10-Q filed none, 10-K going-concern text filed none.") in dash
     assert "Prices refresh on weekdays" in dash
     assert "through" not in dash.split("## Shortlist")[0]
     assert "each company note lists its own close date and sources" in dash
@@ -321,7 +334,7 @@ def test_provider_outage_stops_the_strict_daily_early_and_releases_the_lock(env)
     code, row = env["run"](AS_OF)
     assert code == 1 and env["yahoo"].calls == prices.OUTAGE_BATCHES     # not all 6 batches
     assert steps(row) == [("ingest form4 --strict", "ok"), ("ingest prices --strict", "failed"),
-                          ("sync-vault", "not run")]
+                          ("ingest facts-daily", "not run"), ("sync-vault", "not run")]
     assert "3 not attempted" in json.loads(row[1])[1]["message"]
     assert vault_files(env["vault"]) == before
     con = connect(str(env["db"]))

@@ -16,7 +16,7 @@ import re
 import time
 import zipfile
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
@@ -45,6 +45,7 @@ class LoadStats:
     facts_seen: int = 0
     facts_inserted: int = 0
     filings_changed: int = 0    # known filings whose snapshot changed and were replaced
+    refused: int = 0            # replacements an untrusted bulk was refused (facts_refused)
     seconds: float = 0.0
     skipped: bool = False
 
@@ -84,8 +85,18 @@ def iter_fact_rows(doc: dict) -> Iterator[tuple]:
                     )
 
 
-def _insert_batch(con: duckdb.DuckDBPyConnection, rows: list[tuple]) -> tuple[int, int]:
-    """Insert one batch. Returns (facts inserted, known filings replaced)."""
+def _insert_batch(con: duckdb.DuckDBPyConnection, rows: list[tuple], api: tuple[str, datetime] | None = None,
+                  bulk: tuple[str | None, datetime | None] | None = None) -> tuple[int, int, int]:
+    """Insert one batch. Returns (facts inserted, known filings replaced, replacements refused).
+
+    `api` = (payload sha256, our fetch time): the daily path (M12 item 11). It only inserts
+    filings not yet loaded, never replaces one, and gives each its ordering history.
+    Otherwise a bulk, `bulk` = (zip sha256, its Last-Modified as naive UTC, or None if unknown).
+    Rows without ordering history are replaced on a changed fingerprint as always. A row with
+    ordering history only by a trusted bulk, whose instant is strictly later than its ordered_at;
+    a trusted bulk also advances ordered_at when the fingerprint matches (Codex C6). An untrusted
+    bulk that would change such a row is recorded in facts_refused and changes nothing."""
+    sha, instant = (bulk or (None, None)) if api is None else (api[0], None)
     cols = list(zip(*rows))
     table = pa.Table.from_arrays([pa.array(c, type=f.type) for c, f in zip(cols, ARROW_SCHEMA)],
                                  schema=ARROW_SCHEMA)
@@ -102,58 +113,77 @@ def _insert_batch(con: duckdb.DuckDBPyConnection, rows: list[tuple]) -> tuple[in
             SELECT b.* FROM batch_filings b
             ANTI JOIN loaded_filings l ON l.cik = b.cik AND l.accn = b.accn
         """)
-        con.execute("""
+        trusted = "(l.ordered_at IS NULL OR coalesce(?::TIMESTAMP > l.ordered_at, FALSE))"
+        differs = "b.fingerprint IS DISTINCT FROM l.fingerprint"
+        con.execute(f"""
             CREATE OR REPLACE TEMP TABLE changed_filings AS
             SELECT b.* FROM batch_filings b
             JOIN loaded_filings l ON l.cik = b.cik AND l.accn = b.accn
-            WHERE b.fingerprint IS DISTINCT FROM l.fingerprint
-        """)
+            WHERE {differs} AND {trusted} AND ?
+        """, [instant, api is None])
+        refused = con.execute(f"""
+            INSERT INTO facts_refused
+            SELECT b.cik, b.accn, l.ordered_at, l.source_sha256, ?, ?, now() FROM batch_filings b
+            JOIN loaded_filings l ON l.cik = b.cik AND l.accn = b.accn
+            WHERE {differs} AND NOT {trusted} AND ?
+        """, [sha, instant, instant, api is None]).fetchall()[0][0]
         changed = con.execute("SELECT count(*) FROM changed_filings").fetchall()[0][0]
         if changed:
             con.execute("""DELETE FROM xbrl_facts USING changed_filings c
                            WHERE xbrl_facts.cik = c.cik AND xbrl_facts.accn = c.accn""")
             con.execute("""UPDATE loaded_filings SET n_facts = c.n, fingerprint = c.fingerprint
                            FROM changed_filings c WHERE loaded_filings.cik = c.cik AND loaded_filings.accn = c.accn""")
+        if api is None and instant is not None:
+            # A trusted bulk replaces or confirms: ordering history moves forward, never back.
+            con.execute("""UPDATE loaded_filings SET source = 'bulk', source_sha256 = ?, ordered_at = ?
+                           FROM batch_filings b
+                           WHERE loaded_filings.cik = b.cik AND loaded_filings.accn = b.accn
+                             AND loaded_filings.ordered_at IS NOT NULL AND ?::TIMESTAMP > loaded_filings.ordered_at""",
+                        [sha, instant, instant])
         n = con.execute("""
             INSERT INTO xbrl_facts
             SELECT DISTINCT b.* FROM batch_rows b
             SEMI JOIN (SELECT cik, accn FROM new_filings UNION ALL SELECT cik, accn FROM changed_filings) f
               ON f.cik = b.cik AND f.accn = b.accn
         """).fetchall()[0][0]
-        con.execute("INSERT INTO loaded_filings (cik, accn, n_facts, fingerprint) "
-                    "SELECT cik, accn, n, fingerprint FROM new_filings")
+        con.execute("INSERT INTO loaded_filings (cik, accn, n_facts, fingerprint, source, source_sha256, ordered_at) "
+                    "SELECT cik, accn, n, fingerprint, ?, ?, ? FROM new_filings",
+                    ["api" if api else None, sha if api else None, api[1] if api else None])
         con.commit()
     except BaseException:
         con.rollback()
         raise
     finally:
         con.unregister("batch_rows")
-    return n, changed
+    return n, changed, refused
 
 
 def load_docs(con: duckdb.DuckDBPyConnection, docs: Iterable[dict], batch_rows: int = 500_000,
-              progress: Callable[[LoadStats], None] | None = None) -> LoadStats:
-    """Insert facts from companyfacts documents. Batches always hold whole companies."""
+              progress: Callable[[LoadStats], None] | None = None, api: tuple[str, datetime] | None = None,
+              bulk: tuple[str | None, datetime | None] | None = None) -> LoadStats:
+    """Insert facts from companyfacts documents. Batches always hold whole companies. `api` and
+    `bulk` as in _insert_batch."""
     stats, buf, t0 = LoadStats(), [], time.monotonic()
     for doc in docs:
         stats.files += 1
         buf.extend(iter_fact_rows(doc))
         if len(buf) >= batch_rows:
-            _flush(con, buf, stats)
+            _flush(con, buf, stats, api, bulk)
             buf = []
             if progress:
                 progress(stats)
     if buf:
-        _flush(con, buf, stats)
+        _flush(con, buf, stats, api, bulk)
     stats.seconds = time.monotonic() - t0
     return stats
 
 
-def _flush(con: duckdb.DuckDBPyConnection, buf: list[tuple], stats: LoadStats) -> None:
-    inserted, changed = _insert_batch(con, buf)
+def _flush(con: duckdb.DuckDBPyConnection, buf: list[tuple], stats: LoadStats, api=None, bulk=None) -> None:
+    inserted, changed, refused = _insert_batch(con, buf, api, bulk)
     stats.facts_seen += len(buf)
     stats.facts_inserted += inserted
     stats.filings_changed += changed
+    stats.refused += refused
 
 
 def iter_bulk_zip(path: Path, ciks: set[int] | None = None) -> Iterator[dict]:
@@ -180,7 +210,7 @@ def is_loaded(con: duckdb.DuckDBPyConnection, sha256: str | None) -> bool:
 
 
 def load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, ciks: set[int] | None = None,
-             progress: Callable[[LoadStats], None] | None = None) -> LoadStats:
+             progress: Callable[[LoadStats], None] | None = None, instant: datetime | None = None) -> LoadStats:
     """Load one companyfacts.zip version. A full load of a version already done is skipped."""
     key = _key(sha256)
     full = ciks is None
@@ -189,7 +219,7 @@ def load_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str, ciks: set[
     if full:
         ledger.mark(con, key, "facts", SCHEMA_VERSION, "pending", sha256)
     try:
-        stats = load_docs(con, iter_bulk_zip(path, ciks), progress=progress)
+        stats = load_docs(con, iter_bulk_zip(path, ciks), progress=progress, bulk=(sha256, instant))
     except BaseException as e:
         if full:
             ledger.mark(con, key, "facts", SCHEMA_VERSION, "failed", sha256, error=repr(e)[:500])

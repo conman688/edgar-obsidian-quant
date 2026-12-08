@@ -64,7 +64,14 @@ def _key(sha256: str) -> str:
 
 
 def is_loaded(con: duckdb.DuckDBPyConnection, sha256: str | None) -> bool:
-    return bool(sha256) and ledger.is_done(con, _key(sha256), "companies", SCHEMA_VERSION)
+    """Profiles, 8-Ks (M12-A2), NT notices (M12-B9) and offering filings (M13 item 2) all loaded
+    from this snapshot: no need to download it."""
+    from src import config
+    from src.ingestion import events_8k
+    published = events_8k.provenance([config.RAW_DIR / "submissions.zip.meta.json"], sha256)
+    return (bool(sha256) and ledger.is_done(con, _key(sha256), "companies", SCHEMA_VERSION)
+            and events_8k.is_loaded(con, sha256) and events_8k.nt_is_loaded(con, sha256, published)
+            and events_8k.offering_is_loaded(con, sha256))
 
 
 def load_companies_zip(con: duckdb.DuckDBPyConnection, path: Path, sha256: str) -> int:

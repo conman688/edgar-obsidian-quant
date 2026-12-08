@@ -1,0 +1,39 @@
+{
+ "ticker": "OFLX",
+ "accn": "0001493152-26-049387",
+ "source": [
+  {
+   "ticker": "OFLX",
+   "accn": "0001493152-26-049387",
+   "url": "https://www.sec.gov/Archives/edgar/data/1317945/000149315226049387/index.json",
+   "sha256": "6cbda71f904917c12f93e876b37445b1d160fc0184ed2df07875ff68dce39d10",
+   "bytes": 5418,
+   "fetched_at": "2026-12-03T01:17:52+00:00"
+  },
+  {
+   "ticker": "OFLX",
+   "accn": "0001493152-26-049387",
+   "url": "https://www.sec.gov/Archives/edgar/data/1317945/000149315226049387/form10-q_htm.xml",
+   "sha256": "6a1f800cd72c48903ed3d279bd006d6a4c564668c2989fccf04ec10b6f06968e",
+   "bytes": 634126,
+   "fetched_at": "2026-12-03T01:17:52+00:00"
+  },
+  {
+   "ticker": "OFLX",
+   "accn": "0001493152-26-049387",
+   "url": "https://www.sec.gov/Archives/edgar/data/1317945/000149315226049387/FilingSummary.xml",
+   "sha256": "fa3f19c475f19111b7ea105e8405dd5176ef0b9845b2b1b82afe6dbcf3b9de01",
+   "bytes": 22176,
+   "fetched_at": "2026-12-03T01:17:52+00:00"
+  },
+  {
+   "ticker": "OFLX",
+   "accn": "0001493152-26-049387",
+   "url": "https://www.sec.gov/Archives/edgar/data/1317945/000149315226049387/R2.htm",
+   "sha256": "ed4c76b47662d0dee90777fee4fa3002d1879326869f077987d998f552ebf474",
+   "bytes": 158998,
+   "fetched_at": "2026-12-03T01:17:53+00:00"
+  }
+ ],
+ "trimmed_instance": "facts of the R2 elements and their contexts and units, from form10-q_htm.xml"
+}

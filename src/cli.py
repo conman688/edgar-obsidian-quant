@@ -15,20 +15,24 @@
 from __future__ import annotations
 
 import argparse
+import email.utils
 import functools
+import json
 import shutil
 import sys
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
 from src import backtest, config, ops
 from src.db.pit import concept_sql
 from src.db.schema import connect
-from src.ingestion import companyfacts, form4_sources, prices, reference
+from src.ingestion import (companyfacts, events_8k, factors, form4_sources, form13f, form144, form_index,
+                           going_concern, macro, prices, reference, sched13, short_interest)
 from src.ingestion.sec import SecClient, sha256_file
-from src.ingestion.filing_text import fetch_sections
+from src.ingestion import cover_shares, debt_zero, nt8k_index
+from src.ingestion.filing_text import RunCache, fetch_sections
 from src.ingestion.related_party import fetch_related_party
 from src.journal import REVIEW_DAYS
 from src.obsidian.sync import sync_vault, vault_ciks, write_journal
@@ -87,7 +91,10 @@ def ingest_facts(con, args) -> None:
     def progress(s: companyfacts.LoadStats) -> None:
         print(f"  {s.files:,} companies, {s.facts_inserted:,} facts inserted", flush=True)
 
-    stats = companyfacts.load_zip(con, path, sha, ciks, progress=progress)
+    stats = companyfacts.load_zip(con, path, sha, ciks, progress=progress, instant=_zip_instant(args.zip, sha))
+    if stats.refused:
+        print(f"companyfacts: {stats.refused:,} replacements refused: this archive is not later than the "
+              "daily load they would replace (facts_refused)")
     if stats.skipped:
         print("companyfacts: this version is already loaded")
     else:
@@ -98,6 +105,37 @@ def ingest_facts(con, args) -> None:
     _finish(path, delete and not ciks, args.keep_raw)
 
 
+def _zip_instant(local: str | None, sha: str):
+    """The downloaded companyfacts.zip's Last-Modified as naive UTC, from its metadata sidecar and only
+    for this exact version (M12 item 11); None for a local --zip or a version without one."""
+    if local:
+        return None
+    from datetime import timezone
+    from src.ingestion.sec import _cached_meta
+    meta = _cached_meta(config.RAW_DIR / "companyfacts.zip.meta.json")
+    if meta.get("sha256") != sha or not meta.get("last_modified"):
+        return None
+    try:
+        return email.utils.parsedate_to_datetime(meta["last_modified"]).astimezone(timezone.utc).replace(tzinfo=None)
+    except (TypeError, ValueError):
+        return None
+
+
+def ingest_facts_daily(con, args) -> None:
+    """M12 item 11: the day's periodic filers from the companyfacts API (src/ingestion/facts_daily.py).
+    Never fails the run: what it cannot do now stays pending and is a health warning."""
+    from src.ingestion import facts_daily
+    try:
+        r = facts_daily.run(con, _client(), date.today())
+    except (Exception, SystemExit) as e:                         # noqa: BLE001 - see docstring
+        print(f"facts-daily: not completed ({type(e).__name__}: {e}); pending work stays for the next run")
+        return
+    d, f = r["discover"], r["fetch"]
+    print(f"facts-daily: {d.get('read', 0)} index days read, {d.get('error', 0)} not available; "
+          f"{f.get('attempted', 0)} companies requested, {f.get('loaded', 0)} filings loaded, "
+          f"{f.get('pending', 0)} still pending" + (f", stopped: {f['stopped']}" if f.get("stopped") else ""))
+
+
 def ingest_companies(con, args) -> None:
     path, sha, delete = _fetch_zip(config.SUBMISSIONS_ZIP_URL, "submissions.zip", args.zip,
                                    lambda sha: reference.is_loaded(con, sha))
@@ -105,7 +143,20 @@ def ingest_companies(con, args) -> None:
         return
     n = reference.load_companies_zip(con, path, sha)
     print(f"companies: {n:,} profiles loaded" if n else "companies: this version is already loaded")
+    n = events_8k.load_8k_zip(con, path, sha)
+    print(f"8-K: {n:,} new filings stored" if n else "8-K: no new filings in this version")
+    n = events_8k.load_nt_zip(con, path, sha, _published(path, sha))
+    print(f"NT 10-K/10-Q: {n:,} new notices stored" if n else "NT 10-K/10-Q: no new notices in this version")
+    n = events_8k.load_offering_zip(con, path, sha)
+    print(f"S-3/424B: {n:,} new filings stored" if n else "S-3/424B: no new filings in this version")
     _finish(path, delete, args.keep_raw)
+
+
+def _published(path: Path, sha: str) -> datetime | None:
+    """SEC's Last-Modified for exactly these bytes, from the download's `.meta.json` beside the zip
+    or the standard one (review M12-B9 C2, re-check C3)."""
+    return events_8k.provenance((path.with_name(path.name + ".meta.json"),
+                                 config.RAW_DIR / "submissions.zip.meta.json"), sha)
 
 
 def ingest_tickers(con, args) -> None:
@@ -136,6 +187,15 @@ def ingest_prices(con, args) -> None:
                  "(retried next run)")
 
 
+def _quarter_index(client, quarter: str) -> str:
+    """The quarter's form.idx, read from form.gz as sent and proved whole (Content-Length, the gzip
+    trailer, every line parsing and dated in the quarter), or nt8k_index.BadIndex (a ValueError).
+    form.idx read with content decoding checks no trailer, and it is sorted by form: a body cut
+    short would read the later forms as a known 0."""
+    raw, headers = nt8k_index.fetch(client, quarter)
+    return nt8k_index.verified_text(quarter, raw, headers)
+
+
 def ingest_form4(con, args) -> None:
     """Bulk data sets for quarters SEC has published, per-filing XML for the rest."""
     today = date.today()
@@ -153,8 +213,7 @@ def ingest_form4(con, args) -> None:
             print(f"form4 {q}: data set, {n or 0:,} rows")
             _finish(path, delete, args.keep_raw)
         else:
-            year, n = q[:4], q[-1]
-            text = client.get(form4_sources.INDEX_URL.format(year=year, n=n)).decode("latin-1")
+            text = _quarter_index(client, q)
             print(f"form4 {q}: index, {form4_sources.load_index(con, q, text):,} Form 4 lines")
 
     def progress(s: form4_sources.FetchStats) -> None:
@@ -169,12 +228,134 @@ def ingest_form4(con, args) -> None:
         sys.exit(f"{s.failed:,} Form 4 filings failed (retried next run)")
 
 
+def ingest_short_interest(con, args) -> None:
+    """FINRA short interest (M12-A3). A FINRA failure warns and is retried next run: it never
+    stops the weekly refresh, and the strict daily does not run this step."""
+    s = short_interest.load(con, short_interest.FinraClient())
+    print(f"short interest: {s.files:,} files, {s.rows:,} rows"
+          + (f"; {s.failed:,} failed (retried next run): {s.errors[0]}" if s.failed else ""))
+
+
+def ingest_macro(con, args) -> None:
+    """FRED/ALFRED series and Cboe volatility indexes (M12-A4). A failure, a missing FRED key
+    included, warns and is retried next run: it never stops the weekly refresh, and the strict
+    daily does not run it."""
+    try:
+        s = macro.load_fred(con, macro.FredClient())
+        print(f"macro: FRED {s.rows:,} rows" + (f"; {', '.join(s.failed)} failed (retried next run): {s.errors[0]}"
+                                                if s.failed else ""))
+    except macro.FredError as e:
+        print(f"macro: FRED failed (retried next run): {e}")
+    c = macro.load_cboe(con, macro.CboeClient())
+    print(f"macro: Cboe {c.rows:,} rows" + (f"; {', '.join(c.failed)} failed (retried next run): {c.errors[0]}"
+                                            if c.failed else ""))
+
+
+def ingest_securities(con, args) -> None:
+    """The cover page of each priced, non-financial company's latest 10-K or 10-Q: which security
+    each listed symbol is (shortlist fix 6b). Manual: not part of `ingest all` or any schedule."""
+    from src.ingestion import securities
+    ciks = [c for (c,) in con.execute("""SELECT ps.cik FROM price_status ps JOIN companies c USING (cik)
+                                          WHERE NOT c.is_financial AND NOT c.is_shell ORDER BY 1""").fetchall()]
+    if args.limit:
+        ciks = ciks[:args.limit]
+    got = securities.fetch(con, _client(), ciks, date.today())
+    print("securities: " + ", ".join(f"{k} {v:,}" for k, v in sorted(got.items())))
+
+
+def ingest_13f(con, args) -> None:
+    """13F holdings per quarter (M12-B6): fails-to-deliver files for the CUSIP map, then each
+    data-set zip not loaded yet. Manual: not part of `ingest all` or any schedule."""
+    s = form13f.load(con, form13f.Form13fClient(), config.DATA_DIR / "13f")
+    print(f"13f: {s.ftd_files:,} FTD files, {s.windows:,} windows, {s.cusip_rows:,} CUSIP-symbol pairs"
+          + (f"; {s.failed:,} failed (retried next run): {s.errors[0]}" if s.failed else ""))
+
+
+def _ingest_indexed(con, args, mod, label: str, first: str) -> None:
+    """Index each quarter from --since (default `first`) not read yet, plus the recent ones (they
+    still grow), then fetch every listed filing naming a priced company (form_index). A quarter
+    whose body is refused keeps its earlier lines; the others and the fetch go on, and the run
+    fails at the end (SEC served 2012q2-q4 header only on 2026-12-05)."""
+    today = date.today()
+    current = form4_sources.quarter_of(today)
+    recent = set(form4_sources.quarters(form4_sources.quarter_of(today - timedelta(days=95)), current))
+    have = mod.indexed_quarters(con)
+    client, failed = _client(), []
+    for q in form4_sources.quarters(args.since or first, args.until or current):
+        if q in have and q not in recent:
+            continue
+        try:
+            n = mod.load_index(con, q, _quarter_index(client, q))
+        except ValueError as e:
+            failed.append(q)
+            print(f"{label} {q}: FAILED, earlier lines kept: {e}"[:400], flush=True)
+            continue
+        print(f"{label} {q}: index, {n:,} lines")
+
+    def progress(s: form_index.FetchStats) -> None:
+        print(f"  {s.done + s.skipped + s.failed:,}/{s.pending:,} filings", flush=True)
+
+    s = mod.fetch_filings(con, client.get, args.limit, progress=progress)
+    print(f"{label}: {s.done:,} filings loaded, {s.skipped:,} skipped, {s.failed:,} failed in {s.seconds:,.0f}s")
+    if failed:
+        raise RuntimeError(f"{label}: {len(failed)} quarters failed: {', '.join(failed)}")
+
+
+def ingest_13dg(con, args) -> None:
+    """Schedule 13D/13G stakes (M12-B7). Manual: not part of `ingest all` or any schedule."""
+    _ingest_indexed(con, args, sched13, "13dg", "2001q1")
+
+
+def ingest_144(con, args) -> None:
+    """Form 144 notices (M12-B8), XML era from 2023q2. Manual: not part of `ingest all` or any
+    schedule."""
+    _ingest_indexed(con, args, form144, "144", form144.FIRST_QUARTER)
+
+
+def ingest_nt8k_index(con, args) -> None:
+    """M13 step 5's evidence: each quarter's form.gz from --since (default 2011q1) to --until,
+    except quarters already read through their end (plan reports/m13-nt8k-plan-2026-12-04.md).
+    A body not proved whole changes nothing, and the quarter's earlier evidence stays. Manual: not
+    part of `ingest all` or any schedule; the live run needs Conor's explicit yes (plan, step 4)."""
+    current = form4_sources.quarter_of(date.today())
+    done = nt8k_index.read_through(con)
+    client, failed = _client(), []
+    for q in form4_sources.quarters(args.since or nt8k_index.FIRST_QUARTER, args.until or current):
+        if q in done:
+            continue
+        fetched = datetime.now()
+        try:
+            raw, headers = nt8k_index.fetch(client, q)
+            n = nt8k_index.load_quarter(con, q, raw, headers, fetched)
+        except Exception as e:                     # noqa: BLE001 - reported; the other quarters go on
+            failed.append(q)
+            print(f"nt8k-index {q}: FAILED, earlier evidence kept: {e!r}"[:400], flush=True)
+            continue
+        print(f"nt8k-index {q}: {n:,} NT and 8-K lines, {len(raw):,} bytes", flush=True)
+    if failed:
+        raise RuntimeError(f"nt8k-index: {len(failed)} quarters failed: {', '.join(failed)}")
+
+
+def ingest_fsn(con, args) -> None:
+    """Going-concern doubt in 10-Ks (M12 item 10) from SEC's Financial Statement and Notes zips:
+    each zip not loaded yet, and the newest two again. The first run reads about 28 GB (half an
+    hour); later runs one new monthly zip. Manual: not part of `ingest all` or any schedule."""
+    s = going_concern.ingest(con, _client(), config.RAW_DIR / "fsn", limit=args.limit, keep_raw=args.keep_raw)
+    print(f"fsn: {s.loaded:,} zips loaded, {s.skipped:,} already loaded, {s.tenk:,} new 10-Ks")
+
+
+INGEST_JOBS = {"tickers": [ingest_tickers], "companies": [ingest_companies], "facts": [ingest_facts],
+               "facts-daily": [ingest_facts_daily],
+               "prices": [ingest_prices], "form4": [ingest_form4], "short-interest": [ingest_short_interest],
+               "macro": [ingest_macro], "13f": [ingest_13f], "13dg": [ingest_13dg], "144": [ingest_144], "nt8k-index": [ingest_nt8k_index], "securities": [ingest_securities], "fsn": [ingest_fsn],
+               "all": [ingest_tickers, ingest_companies, ingest_facts, ingest_prices, ingest_form4,
+                       ingest_short_interest, ingest_macro]}
+
+
 def cmd_ingest(args, con=None) -> None:
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
     con = _db(con)
-    jobs = {"tickers": [ingest_tickers], "companies": [ingest_companies], "facts": [ingest_facts],
-            "prices": [ingest_prices], "form4": [ingest_form4],
-            "all": [ingest_tickers, ingest_companies, ingest_facts, ingest_prices, ingest_form4]}[args.what]
+    jobs = INGEST_JOBS[args.what]
     if args.zip and args.what == "all":
         sys.exit("--zip works with a single source, not 'all'")
     for job in jobs:
@@ -286,6 +467,10 @@ def cmd_screen(args, con=None) -> None:
     for r in q[:args.limit]:
         print(f"    {r['ticker']:<7} {(r['name'] or '')[:26]:<26} {_num(r['ev_ebit'], '7.1f')} "
               f"{_num(r['drawdown_52w'], '6.0%')} {_usd(r['insider_buy_90d_usd']):>7}  {','.join(r['issues'] + r['flags'])}")
+        for c in r["issue_checks"] or []:          # M11 Phase 1: why, from stored facts
+            print(f"      {c['issue']}: {c['reason']}  {c['detail']}")
+            for x in c["candidates"] or []:
+                print(f"        {x['kind']:<9} {x['tag']}  {_usd(x['value'])}  {x['accn']}  {x['period_end']}")
     print(f"\nwrote {path}")
 
 
@@ -297,26 +482,133 @@ def cmd_backtest(args, con=None) -> None:
         if computed:
             print(f"  {policy} {d}: snapshot ({time.perf_counter() - t0:,.0f}s)", flush=True)
 
+    snap = Path(args.factors) if args.factors else factors.latest(config.DATA_DIR / "factors")
+    snap = factors.load(snap) if snap else None
+    print(f"factor snapshot: {snap.path if snap else 'none (run fetch-factors for the attribution section)'}")
     md, _ = backtest.run(con, args.start, args.end, Path(args.cache), args.cost_bps,
-                         leak_check=not args.no_leak_check, progress=progress)
+                         leak_check=not args.no_leak_check, progress=progress, factors=snap, sic=args.sic,
+                         lineage=args.lineage)
     path, note = backtest.write_report(md, date.today(), Path(args.reports), config.VAULT_DIR)
     print(md)
     print(f"wrote {path}" + (f" and {note}" if note else " (EOQ_VAULT_DIR not set: no vault note)"))
     print(f"total {time.perf_counter() - t0:,.0f}s")
 
 
+def _m13_copy(args) -> tuple[Path, str]:
+    """The copy to read and its sha256, after refusing the live file by path or by inode (a hard
+    link, Codex C7), before anything reads it."""
+    import hashlib
+    import os
+    if not Path(args.live).is_file():
+        sys.exit(f"--live {args.live} does not exist: name the live database file")
+    db = Path(args.db).resolve()
+    for live in {Path(args.live), Path(config.DB_PATH)}:
+        if live.exists() and (db == live.resolve() or os.path.samefile(db, live)):
+            sys.exit(f"{args.db} is the live database ({live}); m13 reads only the pre-registered copy")
+    h = hashlib.sha256()
+    with open(db, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 24), b""):
+            h.update(chunk)
+    return db, h.hexdigest()
+
+
+def _commit() -> str:
+    import subprocess
+    return subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+
+def cmd_m13(args) -> None:
+    """M13 item 1 on the pre-registered read-only copy (never the live file, never written): the
+    baseline (all variants, both policies), then steps 4 and 5. Writes reports/m13-<date>-baseline.md,
+    reports/m13-<date>.md and .json; the snapshot cache sits beside the copy unless --cache is given."""
+    from src import m13
+    db, digest = _m13_copy(args)
+    con = m13.open_read_only(str(db))
+    out = m13.run_all(con, args.start, args.end, Path(args.cache or db.parent / "m13-cache"), args.cost_bps)
+    meta = {"run_date": date.today().isoformat(), "db": db.name, "db_sha256": digest, "commit": _commit()}
+    rep = Path(args.reports)
+    rep.mkdir(parents=True, exist_ok=True)
+    (rep / f"m13-{meta['run_date']}-baseline.md").write_text(out["baseline"]["md"])
+    report = rep / f"m13-{meta['run_date']}.md"
+    report.write_text(m13.render(out["m13"], meta))
+    (rep / f"m13-{meta['run_date']}.json").write_text(m13.to_json({"meta": meta, "result": out["m13"]}))
+    print(f"wrote {report}")
+
+
+def cmd_m13_replay(args) -> None:
+    """M13 item 3 replay (reports/m13-3-replay-note-2026-12-03.md) on a read-only copy, never the
+    live file: <out>/replay.json, with the copy's sha256, the commit and the invocation."""
+    import json
+
+    from src import m13, m13_replay
+    db, digest = _m13_copy(args)
+    con = m13.open_read_only(str(db))
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    t0 = time.perf_counter()
+    res = m13_replay.replay(con, args.start, args.end, Path(args.cache or out / "cache"), args.strict_start)
+    meta = {"run_date": date.today().isoformat(), "db": str(db), "db_sha256": digest, "commit": _commit(),
+            "argv": sys.argv[1:], "seconds": round(time.perf_counter() - t0)}
+    tmp = out / ".tmp-replay.json"
+    tmp.write_text(json.dumps(m13_replay.to_jsonable({"meta": meta, "result": res}), indent=1, default=str))
+    tmp.replace(out / "replay.json")
+    print(f"wrote {out / 'replay.json'} in {meta['seconds']:,}s")
+
+
+def cmd_m13_forward(args) -> None:
+    """Step 6 for one month-end, by hand, from a read-only copy of that date: reports/forward/<date>.json,
+    written once."""
+    from src import m13
+    problem = m13.forward_date_problem(args.as_of, m13.today())
+    if problem:
+        sys.exit(f"not recorded: {problem}")
+    db, digest = _m13_copy(args)
+    con = m13.open_read_only(str(db))
+    rec = m13.forward(con, args.as_of, [s for s in (args.helped or "").split(",") if s],
+                      commit=_commit(), db_sha256=digest)
+    print(f"wrote {m13.write_forward(rec, Path(args.reports))}")
+
+
+def cmd_fetch_factors(args, con=None) -> None:
+    """Factor returns for the backtest's attribution section (M12-A5). Touches no database."""
+    root, today = Path(args.dir), date.today()
+    kept = (root / today.isoformat() / "manifest.json").exists()
+    snap = factors.load(factors.fetch(factors.FactorClient(), root, today))
+    print(f"factors: snapshot {snap.path}" + (" (kept: already fetched today)" if kept else ""))
+    for name, f in snap.files.items():
+        print(f"  {name}: {f['months']:,} months, {f['first_month']} to {f['newest_month']}, sha256 {f['sha256'][:12]}")
+
+
 def cmd_fetch_text(args, con=None) -> None:
     vault = Path(args.vault) if args.vault else config.VAULT_DIR
     con = _db(con)
-    ciks = args.cik or vault_ciks(con, vault, args.as_of)
+    rows = screen(con, args.as_of).to_arrow_table().to_pylist()
+    ciks = args.cik or vault_ciks(con, vault, args.as_of, rows=rows)
+    # M11 2b: quarantined no_cover_count names only (C6). One run cache for their filings, so an
+    # instance M10 already read is not fetched again (C5).
+    targets = [t for t in cover_shares.targets(rows) if not args.cik or t[0] in args.cik]   # --cik: only those (C5)
+    # M11 2c: quarantined missing or stale debt (none_found, tag_candidates), on the same run cache.
+    dz_targets = [t for t in debt_zero.targets(con, rows, args.as_of) if not args.cik or t[0] in args.cik]
+    cache = RunCache(_client(), {f"https://www.sec.gov/Archives/edgar/data/{c}/{a.replace('-', '')}/"
+                                 for c, a, *_ in targets + dz_targets})
     t0 = time.perf_counter()
     got = fetch_sections(con, _client(), ciks, args.as_of)
     print(f"10-K risk factors for {len(ciks)} companies as of {args.as_of}: "
           f"{got['ok']} found, {got['not_found']} not found, in {time.perf_counter() - t0:.0f}s")
     t0 = time.perf_counter()
-    rp = fetch_related_party(con, _client(), ciks, args.as_of)
+    rp = fetch_related_party(con, cache, ciks, args.as_of)
     print(f"10-K related-party notes: {rp['ok']} found, {rp['not_found']} not tagged, {rp['ambiguous']} ambiguous, "
           f"{rp['error']} could not be read (retried next run), in {time.perf_counter() - t0:.0f}s")
+    t0 = time.perf_counter()
+    cv = cover_shares.fetch_cover(con, cache, targets)
+    print(f"M11 cover shares per class for {len(targets)} quarantined filings: {cv['ok']} with class counts, "
+          f"{cv['not_found']} with none, {cv['error']} could not be read (retried next run), "
+          f"in {time.perf_counter() - t0:.0f}s")
+    t0 = time.perf_counter()
+    dzr = debt_zero.fetch_debt_zero(con, cache, dz_targets)
+    print(f"M11 debt confirmed zero for {len(dz_targets)} quarantined filings: {dzr['ok']} proved, "
+          f"{dzr['not_found']} not proved, {dzr['error']} could not be read (retried next run), "
+          f"in {time.perf_counter() - t0:.0f}s")
 
 
 def cmd_sync_vault(args, con=None) -> None:
@@ -353,11 +645,108 @@ def cmd_journal(args, con=None) -> None:
 # the rest not run, and --strict fails an import if any filing or company failed, so the daily
 # publishes only after both imports are complete.
 RUN_STEPS = {"weekly": [["ingest", "all"], ["screen"], ["fetch-text"], ["sync-vault"]],
-             "daily": [["ingest", "form4", "--strict"], ["ingest", "prices", "--strict"], ["sync-vault"]]}
+             "daily": [["ingest", "form4", "--strict"], ["ingest", "prices", "--strict"], ["ingest", "facts-daily"],
+                       ["sync-vault"]]}
+
+
+# M13 step 6 on a schedule: `run forward` (every day at 22:30, after the daily) records a forward
+# month-end from a copy of that day. Records go where `m13-forward` writes them by hand.
+FORWARD_REPORTS = "reports"
+# How long `run forward` (22:30) waits for a run that holds the lock, such as a daily still running:
+# a month-end not recorded on the day is lost, and the wait still leaves the copy and record to 23:30.
+FORWARD_LOCK_WAIT = 60 * 60
+
+
+def _forward_not_ready(con, today: date) -> str | None:
+    """Why the database cannot record `today`'s month-end, or None. The month-end's market session
+    (calendar.last_session: a weekend or holiday month-end reads the session before, Codex C1) needs
+    its daily run, the last one since then, finished ok, and closes dated that session (C3): an ok
+    daily is no proof of the closes, and a later-dated close is no proof of that session's."""
+    from src.db.calendar import last_session
+    session = last_session(today)
+    st = con.execute("SELECT status FROM run_log WHERE job = 'daily' AND CAST(started AS DATE) BETWEEN ? AND ? "
+                     "ORDER BY started DESC LIMIT 1", [session, today]).fetchall()
+    if not st or st[0][0] != "ok":
+        return (f"the daily run for the {session} session {'is ' + st[0][0] if st else 'has not run'}; "
+                "the record needs that session's closes")
+    if not con.execute("SELECT count(*) FROM prices WHERE price_date = ?", [session]).fetchone()[0]:
+        newest = con.execute("SELECT max(price_date) FROM prices").fetchone()[0]
+        return f"no close dated the {session} session (newest close {newest})"
+    return None
+
+
+def _forward_copy(today: date) -> Path:
+    """Today's read-only copy of the live file, taken under the run lock so no run is mid-write.
+    It is copied to a .part file, checked, and only then renamed into place: a copy at the final
+    path is always complete, so a record that failed after it can be finished from it the same day
+    (Codex C2). The live file is opened read-only with the project's caps (C4) and held open until
+    the copy is taken."""
+    import os
+    import duckdb
+    copy = config.DATA_DIR / "m13-forward" / f"edgar-{today}.duckdb"
+    part = copy.with_name(f".{copy.name}.part")
+    caps = {"memory_limit": config.DB_MEMORY_LIMIT, "threads": config.DB_THREADS}
+    try:
+        with ops.run_lock(config.DATA_DIR / ".run.lock", wait=FORWARD_LOCK_WAIT):
+            if copy.exists():
+                return copy
+            part.unlink(missing_ok=True)                          # a copy cut short earlier
+            wal = Path(str(config.DB_PATH) + ".wal")
+            if wal.exists():
+                sys.exit(f"not recorded: {wal} exists; the file alone is not the database")
+            try:
+                # Held across the check and the copy: the run lock binds only scheduled commands, and
+                # DuckDB's file lock keeps every other writer out while this read-only connection is
+                # open (Codex follow-up), so the copy is the state that was checked.
+                with duckdb.connect(str(config.DB_PATH), read_only=True, config=caps) as con:   # never writes live
+                    problem = _forward_not_ready(con, today)
+                    if problem:
+                        sys.exit(f"not recorded: {problem}")
+                    if wal.exists():                      # written before the connection took its lock
+                        sys.exit(f"not recorded: {wal} exists; the file alone is not the database")
+                    copy.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(config.DB_PATH, part)
+                    with open(part, "rb+") as f:
+                        os.fsync(f.fileno())
+                with duckdb.connect(str(part), read_only=True, config=caps) as con:
+                    problem = _forward_not_ready(con, today)
+                if problem:
+                    raise RuntimeError(f"the copy differs from the live file: {problem}")
+                os.chmod(part, 0o444)
+                os.replace(part, copy)
+            finally:
+                part.unlink(missing_ok=True)
+    except ops.RunLocked as e:
+        sys.exit(f"not started: {e}")
+    return copy
+
+
+def _run_forward() -> None:
+    """On a forward month-end (m13.forward_date_problem: from 2026-12-31, on the day) whose session
+    is ready (_forward_not_ready): record from today's copy exactly as `m13-forward` does. Any other
+    day does nothing. The record is written once: an existing one is kept as it is."""
+    import argparse
+    from src import m13
+    today = m13.today()
+    problem = m13.forward_date_problem(today, today)
+    if problem:
+        print(f"no forward record today: {problem}")
+        return
+    done = Path(FORWARD_REPORTS) / "forward" / f"{today}.json"
+    if done.exists():
+        sys.exit(f"not recorded: {done} already exists; a month-end is recorded once")
+    copy = _forward_copy(today)
+    try:
+        cmd_m13_forward(argparse.Namespace(db=str(copy), live=str(config.DB_PATH), as_of=today, helped="",
+                                           reports=FORWARD_REPORTS))
+    except FileExistsError:                                    # another start wrote it meanwhile
+        sys.exit(f"not recorded: {done} already exists; a month-end is recorded once")
 
 
 def cmd_run(args) -> None:
     """A scheduled run: lock, backup (weekly), the job's steps on one connection, health report."""
+    if args.job == "forward":
+        return _run_forward()
     today = date.today()
     ops.raise_open_files()
     try:
@@ -374,7 +763,7 @@ def cmd_run(args) -> None:
                 # alone (no price fetch, no --strict), which warns on failed filings and retries
                 # them next run.
                 argvs = [[x for x in a if x != "--strict"] for a in argvs
-                         if a != ["sync-vault"] and a[:2] != ["ingest", "prices"]]
+                         if a != ["sync-vault"] and a[:2] not in (["ingest", "prices"], ["ingest", "facts-daily"])]
             steps = [(" ".join(a), functools.partial(_step, parser, a, con)) for a in argvs]
             r = ops.run_steps(con, args.job, steps, today, backup=b,
                               throttled=lambda: _client().throttled if _client.cache_info().currsize else 0,
@@ -423,7 +812,8 @@ def cmd_schedule(args) -> None:
           f"  cp {args.out}/com.edgar-obsidian-quant.*.plist ~/Library/LaunchAgents/\n"
           "  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.edgar-obsidian-quant.weekly.plist\n"
           "  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.edgar-obsidian-quant.daily.plist\n"
-          "To remove: launchctl bootout gui/$(id -u)/com.edgar-obsidian-quant.weekly (and .daily).")
+          "  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.edgar-obsidian-quant.forward.plist\n"
+          "To remove: launchctl bootout gui/$(id -u)/com.edgar-obsidian-quant.weekly (and .daily, .forward).")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -431,13 +821,16 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     ing = sub.add_parser("ingest", help="download and load SEC data")
-    ing.add_argument("what", choices=["tickers", "companies", "facts", "prices", "form4", "all"])
+    ing.add_argument("what", choices=["tickers", "companies", "facts", "facts-daily", "prices", "form4", "short-interest", "macro", "13f", "13dg", "144", "nt8k-index", "fsn", "securities", "all"])
     ing.add_argument("--zip", help="use an already-downloaded zip instead of fetching")
     ing.add_argument("--cik", type=int, action="append", help="load only these CIKs (repeatable)")
     ing.add_argument("--keep-raw", action="store_true", help="keep downloaded zips after loading")
     ing.add_argument("--ticker", action="append", help="prices: only these tickers (repeatable)")
     ing.add_argument("--include-otc", action="store_true", help="prices: also OTC-traded companies")
-    ing.add_argument("--since", help="form4: first quarter to load, e.g. 2024q4 (default: 2 years back)")
+    ing.add_argument("--since", help="form4: first quarter to load, e.g. 2024q4 (default: 2 years back); "
+                                     "13dg: first quarter to index (default 2001q1); 144: (default 2023q2); nt8k-index: (default 2011q1)")
+    ing.add_argument("--until", help="13dg, 144, nt8k-index: last quarter to index (default: the current one)")
+    ing.add_argument("--limit", type=int, help="13dg, 144: fetch at most this many filings; fsn: load at most this many zips")
     ing.add_argument("--xml-limit", type=int, help="form4: fetch at most this many filings as XML")
     ing.add_argument("--strict", action="store_true",
                      help="form4, prices: exit 1 if any filing or company failed (retried next run)")
@@ -471,7 +864,48 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--cache", default=str(config.DATA_DIR / "backtest"), help="snapshot cache folder")
     b.add_argument("--reports", default="reports")
     b.add_argument("--no-leak-check", action="store_true", help="skip the look-ahead control run")
+    b.add_argument("--factors", help="factor snapshot folder (default: the newest under data/factors)")
+    b.add_argument("--sic", choices=("today", "as_of", "as_filed"), default="today",
+                   help="financial exclusion by today's SIC, or by the FSN SIC known each month: as_of dates "
+                        "each reading by its zip, as_filed by its filing (M13 item 3)")
+    b.add_argument("--lineage", action="store_true",
+                   help="read predecessors' facts through reviewed issuer lineage edges (M13 item 3)")
     b.set_defaults(func=cmd_backtest)
+
+    mm = sub.add_parser("m13", help="M13 item 1: baseline, power and signal ablation on a read-only copy (pre-registered)")
+    mm.add_argument("--db", required=True, help="the read-only copy, named in the report by its sha256")
+    mm.add_argument("--live", required=True, help="the live database file, refused by path and by inode")
+    mm.add_argument("--start", type=date.fromisoformat, default=date(2012, 1, 31))
+    mm.add_argument("--end", type=date.fromisoformat, default=date(2026, 10, 31))
+    mm.add_argument("--cost-bps", type=float, default=50, help="one-way trading cost")
+    mm.add_argument("--cache", help="snapshot cache folder (default: m13-cache beside the copy)")
+    mm.add_argument("--reports", default="reports")
+    mm.set_defaults(func=cmd_m13)
+
+    from src import m13_replay
+    mr = sub.add_parser("m13-replay", help="M13 item 3: the SIC and lineage replay on a read-only copy (replay note)")
+    mr.add_argument("--db", required=True, help="the read-only copy, named in the output by its sha256")
+    mr.add_argument("--live", required=True, help="the live database file, refused by path and by inode")
+    mr.add_argument("--out", required=True, help="output folder for replay.json")
+    mr.add_argument("--start", type=date.fromisoformat, default=m13_replay.START)
+    mr.add_argument("--end", type=date.fromisoformat, default=m13_replay.END)
+    mr.add_argument("--strict-start", type=date.fromisoformat, default=m13_replay.STRICT_START,
+                    help="first month-end of the common window (the strict as_of SIC modes are scored from it)")
+    mr.add_argument("--cache", help="snapshot cache folder (default: <out>/cache)")
+    mr.set_defaults(func=cmd_m13_replay)
+
+    mf = sub.add_parser("m13-forward", help="M13 step 6: write reports/forward/<date>.json once, from a read-only copy")
+    mf.add_argument("--db", required=True)
+    mf.add_argument("--live", required=True)
+    mf.add_argument("--as-of", type=date.fromisoformat, required=True)
+    mf.add_argument("--helped", help="signals that helped in step 5, comma-separated (none: no candidate)")
+    mf.add_argument("--reports", default="reports")
+    mf.set_defaults(func=cmd_m13_forward)
+
+    ff = sub.add_parser("fetch-factors", help="download French, q5 and AQR factor returns as a dated snapshot "
+                                              "for the backtest's attribution (no database)")
+    ff.add_argument("--dir", default=str(config.DATA_DIR / "factors"), help="snapshot root folder")
+    ff.set_defaults(func=cmd_fetch_factors)
 
     ft = sub.add_parser("fetch-text", help="fetch Item 1A and the related-party note of the latest two 10-Ks "
                                            "of the vault's companies")
@@ -495,9 +929,9 @@ def build_parser() -> argparse.ArgumentParser:
     st = sub.add_parser("stats", help="row counts and health checks")
     st.set_defaults(func=cmd_stats)
 
-    r = sub.add_parser("run", help="scheduled job: weekly (backup, ingest all, screen, fetch-text, sync-vault) "
-                                   "or daily (Form 4)")
-    r.add_argument("job", choices=sorted(RUN_STEPS))
+    r = sub.add_parser("run", help="scheduled job: weekly (backup, ingest all, screen, fetch-text, sync-vault), "
+                                   "daily (Form 4) or forward (M13 step 6 on a forward month-end)")
+    r.add_argument("job", choices=sorted([*RUN_STEPS, "forward"]))
     r.add_argument("--backup-dir", help="backup folder (default: EOQ_BACKUP_DIR)")
     r.set_defaults(func=cmd_run)
 
