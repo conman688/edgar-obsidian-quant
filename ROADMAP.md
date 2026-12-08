@@ -2,7 +2,8 @@
 
 ## Outcome
 
-One weekly command turns every US SEC filer into a short list of about 20 cheap,
+One weekly command turns every US SEC filer into a short list of 2-3 cheap (user, 2026-12-08;
+first planned as about 20),
 out-of-favour companies with insiders buying their own stock. Each name lands in
 Obsidian with its numbers, insider history, footnote changes and a decision journal.
 Everything runs locally, is deterministic, and costs $0/month. No LLM API.
@@ -1555,6 +1556,20 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
     Not built: pricing a second class (FOX) for the ROADMAP's second proved case.
 13. Triage the open PRs #52, #32, #31, #29, #26, #25, #15 against main (the M9 gate that held #25
     and #26 has passed; #25 looks superseded by M11): a recommendation each, the user decides.
+    Done (user, 2026-12-07: "as recommended"). Closed #25 (superseded by M11 #71-#84) and #31
+    (F0-F5 mostly built or decided since). Merged #29, #32 and #15 (#15: its price-break tests
+    moved to a fixture with closes through 08-30, since main's fixture adds an AS_OF close; no
+    assertion changed). Open: #26 (NCI in EV; it changes EV and so the M13 picks: before step 5
+    with a dated plan note, or after, is the user's call) and #52 (Codex's, for his return).
+    CIK 835011 repair written to live 2026-12-07 20:16 MST (user yes the same day), per the #32
+    runbook from `fix/cik835011-repair` at d18b864 (repair blob 30622fd as reviewed; main's ops and
+    schema, matching the live schema). Plan hash 989ef926...27f33; preflight not_applied, result
+    committed, post-check applied; other CIKs unchanged. Written: 4,228 prices (MGPI 2010-01-04 to
+    2026-10-23) and 48 dividends; CASK's 26 closes kept. Backup on /Volumes/External
+    (edgar-pre-repair-835011-20261207T201630503451.duckdb, sha256 45638948...a647). Evidence:
+    edgar-obsidian-quant-checks/cik835011-apply-2026-12-07/ with SHA256SUMS.
+    CI: both #15 and #32 hit the 40-minute job limit once with four jobs running at once, and
+    passed on rerun (35-40 minutes on GitHub now).
 14. Optional: the goodwill impairment line stays "Not checked" for 2,147 of 3,518 companies with no
     GoodwillImpairmentLoss tag; most likely have no goodwill. Clearing it needs evidence (the
     goodwill balance): a judgment call for the user.
@@ -1565,8 +1580,16 @@ Each needs the user's yes separately, at any point in the order:
   catch-up and `ingest nt8k-index` done 2026-12-05, with the 5xx retries on 2026-12-06;
 - a monthly schedule for M13's forward record: done (#85, installed 2026-12-04);
 - whether the screen stays a 2-3 name watchlist or the "about 20 names" outcome is revisited.
+  Decided (user, 2026-12-08): it stays 2-3 names. The count is not the problem: the wider variants
+  did worse (`value`, 13.4 picks, 0.4%; `insider_fcf`, 60.5 picks, 2.2%). The picks are a research
+  list, not a buy list, until both of these land: the forward record from 2026-12-31 (the only
+  out-of-sample test; a year or more of months) and the survivorship correction (item 9). Why: the
+  M13 default's E is 16.3% with a 95% interval of -0.3% to 43.3%, H is 51.3%, the monthly strategy
+  made 5.6% CAGR against the universe's 9.5% (picks on 99 of 177 months), and 57.2% of active filers
+  have no price on the average date.
 
-CI: the job limit is 40 minutes (#83, 2026-12-03); the full suite runs about 26-34 minutes on GitHub.
+CI: the job limit is 60 minutes (#114, 2026-12-08; 40 from #83 cut #113 and #26 at 90%). Main 3ed09ae
+ran 1,438 tests in 34m40s; #15 took 37m37s.
 
 ## Risks and open questions
 
