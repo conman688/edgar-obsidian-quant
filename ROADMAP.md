@@ -2,7 +2,8 @@
 
 ## Outcome
 
-One weekly command turns every US SEC filer into a short list of about 20 cheap,
+One weekly command turns every US SEC filer into a short list of 2-3 cheap (user, 2026-12-08;
+first planned as about 20),
 out-of-favour companies with insiders buying their own stock. Each name lands in
 Obsidian with its numbers, insider history, footnote changes and a decision journal.
 Everything runs locally, is deterministic, and costs $0/month. No LLM API.
@@ -1579,8 +1580,16 @@ Each needs the user's yes separately, at any point in the order:
   catch-up and `ingest nt8k-index` done 2026-12-05, with the 5xx retries on 2026-12-06;
 - a monthly schedule for M13's forward record: done (#85, installed 2026-12-04);
 - whether the screen stays a 2-3 name watchlist or the "about 20 names" outcome is revisited.
+  Decided (user, 2026-12-08): it stays 2-3 names. The count is not the problem: the wider variants
+  did worse (`value`, 13.4 picks, 0.4%; `insider_fcf`, 60.5 picks, 2.2%). The picks are a research
+  list, not a buy list, until both of these land: the forward record from 2026-12-31 (the only
+  out-of-sample test; a year or more of months) and the survivorship correction (item 9). Why: the
+  M13 default's E is 16.3% with a 95% interval of -0.3% to 43.3%, H is 51.3%, the monthly strategy
+  made 5.6% CAGR against the universe's 9.5% (picks on 99 of 177 months), and 57.2% of active filers
+  have no price on the average date.
 
-CI: the job limit is 40 minutes (#83, 2026-12-03); the full suite runs about 26-34 minutes on GitHub.
+CI: the job limit is 60 minutes (#114, 2026-12-08; 40 from #83 cut #113 and #26 at 90%). Main 3ed09ae
+ran 1,438 tests in 34m40s; #15 took 37m37s.
 
 ## Risks and open questions
 
