@@ -886,6 +886,13 @@ CREATE TABLE IF NOT EXISTS nt8k_quarters (
     indexed_at     TIMESTAMP NOT NULL
 );
 """),
+    (29, """
+-- Where a quarter's nt8k evidence came from: 'full-index' (its quarterly form.gz) or 'daily-index'
+-- (rebuilt from the daily form files when SEC serves the quarterly one header only; 2012q2-q4 since
+-- 2026-12-05; src/ingestion/daily_index.py). For 'daily-index', gz_sha256 and gz_bytes describe the
+-- daily files read and last_modified is the newest of theirs.
+ALTER TABLE nt8k_quarters ADD COLUMN source VARCHAR DEFAULT 'full-index';
+"""),
 
 ]
 

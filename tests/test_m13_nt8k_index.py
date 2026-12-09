@@ -101,8 +101,8 @@ def test_a_quarter_loads_only_nt_and_8k_lines_with_its_record(db):
     raw = gz(form_idx(lines, date(2024, 9, 30)))
     assert nx.load_quarter(db, "2024q3", raw, headers(raw), FETCHED) == 3
     assert db.execute("SELECT form_type FROM nt8k_index ORDER BY accn").fetchall() == [("8-K",), ("8-K/A",), ("NT 10-Q",)]
-    q, lines_n, sha, nbytes, lm, at = db.execute("SELECT * FROM nt8k_quarters").fetchall()[0]
-    assert (q, lines_n, nbytes) == ("2024q3", 3, len(raw)) and len(sha) == 64
+    q, lines_n, sha, nbytes, lm, at, source = db.execute("SELECT * FROM nt8k_quarters").fetchall()[0]
+    assert (q, lines_n, nbytes, source) == ("2024q3", 3, len(raw), "full-index") and len(sha) == 64
     assert lm == datetime(2026, 12, 5, 7, 35, 19)
     assert at == datetime(2024, 10, 1)           # the day after the newest line, not the fetch
 

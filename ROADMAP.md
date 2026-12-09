@@ -1245,8 +1245,10 @@ Progress (2026-12-04):
 - The NT and 8-K completeness check against EDGAR's form.idx (Order item 8) is built (#96) and
   loaded on live (2026-12-05: 64 quarters, every quarter with lines 100% matched, 0 conflicts). SEC
   serves 2012q2-q4 header only since its 2026-12-05 regeneration, so the months whose windows touch
-  them stay unknown; #97 refuses such bodies. The new copy and re-run (step 5, approved) wait for SEC
-  to restore those quarters; the re-run is a new dated note with steps 4 and 5 again.
+  them stay unknown; #97 refuses such bodies. The new copy and re-run (step 5, approved) waited for SEC
+  to restore those quarters; the re-run is a new dated note with steps 4 and 5 again. Since the
+  daily-index rebuild (2026-12-08, `src/ingestion/daily_index.py`) the ingests rebuild a header-only
+  quarter from EDGAR's daily form files instead, so step 5 no longer waits for SEC.
 
 Request (user, 2026-11-29): add these three from an outside review (Google's model, read by Claude).
 Nothing is built. Order: 1, then 2 and 3 in either order.
@@ -1390,6 +1392,12 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
    the step 5 report).
    Decided (user, 2026-12-06): wait for SEC, then one re-run with every eligible signal
    (`low_insider_stake` included), not a re-run now without `late_filing` and `8k_red_flag`.
+   Decided (user, 2026-12-08): stop waiting; rebuild 2012q2-q4 from SEC's daily-index form files
+   (`src/ingestion/daily_index.py`). Checked against the whole 2011q4 and 2012q1 quarterly files:
+   no NT/8-K or SC 13D line missing; the extra lines (5 and 6 NT/8-K) are filings SEC has since
+   removed, which at worst leave a pick unknown. 2012-12-24 (federal closure) has no daily file.
+   Next: with the user's yes, `ingest nt8k-index` and `ingest 13dg` for 2012q2-q4 on live, check
+   the quarter table, then ask the yes for the step 5 copy.
 9. Optional (user, 2026-12-05): a survivorship correction for the backtest. The user decides after
    reading the M13 item 3 replay report. Not built. Plan written (user, 2026-12-08: "Yes, write the
    plan"): `reports/m13-survivorship-plan-2026-12-08.md`. It adds shadow candidates from unpriced

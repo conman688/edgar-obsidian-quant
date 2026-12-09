@@ -44,6 +44,11 @@ class BadIndex(ValueError):
     """A body not proved to be the quarter's whole form.idx: nothing is written."""
 
 
+class EmptyQuarter(BadIndex):
+    """A whole form.idx that lists no filing for a quarter that has ended (SEC's 2012q2-q4 since
+    2026-12-05): `ingest nt8k-index` rebuilds the quarter from the daily index instead."""
+
+
 def verified_text(quarter: str, raw: bytes, headers: dict) -> str:
     """The form.idx text of a form.gz body, or BadIndex."""
     h = {k.lower(): v for k, v in headers.items()}
@@ -57,6 +62,12 @@ def verified_text(quarter: str, raw: bytes, headers: dict) -> str:
         text = gzip.decompress(raw).decode("latin-1")
     except (OSError, EOFError, zlib.error) as e:      # BadGzipFile is an OSError
         raise BadIndex(f"{quarter}: not a whole gzip stream ({e})") from e
+    check_lines(quarter, text)
+    return text
+
+
+def check_lines(quarter: str, text: str) -> None:
+    """BadIndex unless the text is a form.idx whose every line parses and is dated in the quarter."""
     m = _RULE.search(text)
     if not m:
         raise BadIndex(f"{quarter}: not an EDGAR form.idx")
@@ -73,7 +84,6 @@ def verified_text(quarter: str, raw: bytes, headers: dict) -> str:
             raise BadIndex(f"{quarter}: line {i + 1} does not parse: {line[:120]!r}")
         if not start <= filed <= end:
             raise BadIndex(f"{quarter}: line {i + 1} is dated {filed}, outside the quarter")
-    return text
 
 
 def _last_modified(value: str | None) -> datetime | None:
@@ -89,12 +99,31 @@ def load_quarter(con: duckdb.DuckDBPyConnection, quarter: str, raw: bytes, heade
     """Replace one quarter's evidence with a whole body, in one transaction; the lines kept.
     indexed_at is the coverage bound (plan part 1, Codex C5): the day after the newest line of
     any form, never later than the fetch. A header-only body for a quarter that has ended raises
-    BadIndex (form_index.check_lists_filings)."""
+    EmptyQuarter (form_index.check_lists_filings)."""
     text = verified_text(quarter, raw, headers)
     try:
         form_index.check_lists_filings(quarter, text, fetched_at)
-    except ValueError as e:
-        raise BadIndex(str(e)) from e
+    except form_index.EmptyIndex as e:
+        raise EmptyQuarter(str(e)) from e
+    return _store(con, quarter, text, hashlib.sha256(raw).hexdigest(), len(raw),
+                  _last_modified({k.lower(): v for k, v in headers.items()}.get("last-modified")),
+                  fetched_at, "full-index")
+
+
+def load_rebuilt(con: duckdb.DuckDBPyConnection, quarter: str, rebuilt, fetched_at: datetime) -> int:
+    """load_quarter for a quarter rebuilt from the daily index (daily_index.Rebuilt): its text
+    passes the same line checks; gz_sha256 and gz_bytes then describe the daily files read."""
+    check_lines(quarter, rebuilt.text)
+    try:
+        form_index.check_lists_filings(quarter, rebuilt.text, fetched_at)
+    except form_index.EmptyIndex as e:
+        raise BadIndex(f"daily index: {e}") from e
+    return _store(con, quarter, rebuilt.text, rebuilt.sha256, rebuilt.nbytes, rebuilt.last_modified,
+                  fetched_at, "daily-index")
+
+
+def _store(con: duckdb.DuckDBPyConnection, quarter: str, text: str, sha256: str, nbytes: int,
+           last_modified: datetime | None, fetched_at: datetime, source: str) -> int:
     rows = [(quarter, accn, cik, form, filed) for accn, cik, form, filed, _ in
             form_index.parse_form_index(text, frozenset(SOURCE_OF))]
     bound = min(form_index.covered_until(quarter, text), fetched_at)
@@ -103,9 +132,9 @@ def load_quarter(con: duckdb.DuckDBPyConnection, quarter: str, raw: bytes, heade
         con.execute("DELETE FROM nt8k_index WHERE quarter = ?", [quarter])
         if rows:
             con.executemany("INSERT INTO nt8k_index VALUES (?, ?, ?, ?, ?)", rows)
-        con.execute("INSERT OR REPLACE INTO nt8k_quarters VALUES (?, ?, ?, ?, ?, ?)",
-                    [quarter, len(rows), hashlib.sha256(raw).hexdigest(), len(raw),
-                     _last_modified({k.lower(): v for k, v in headers.items()}.get("last-modified")), bound])
+        con.execute("INSERT OR REPLACE INTO nt8k_quarters (quarter, lines, gz_sha256, gz_bytes, last_modified, "
+                    "indexed_at, source) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [quarter, len(rows), sha256, nbytes, last_modified, bound, source])
         con.commit()
     except BaseException:
         con.rollback()
@@ -115,8 +144,10 @@ def load_quarter(con: duckdb.DuckDBPyConnection, quarter: str, raw: bytes, heade
 
 def read_through(con: duckdb.DuckDBPyConnection) -> set[str]:
     """Quarters whose bytes reach their end (no EDGAR business day left after the bound): the
-    ingest does not read these again."""
-    return form_index.read_through(con, "nt8k_quarters")
+    ingest does not read these again. A quarter rebuilt from the daily index is read again, so its
+    quarterly form.gz replaces the rebuild once SEC serves it whole."""
+    rebuilt = {q for (q,) in con.execute("SELECT quarter FROM nt8k_quarters WHERE source = 'daily-index'").fetchall()}
+    return form_index.read_through(con, "nt8k_quarters") - rebuilt
 
 
 def fetch(client, quarter: str) -> tuple[bytes, dict]:
