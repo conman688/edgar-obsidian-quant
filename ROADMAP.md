@@ -1389,7 +1389,7 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
    restore 2012q2-q4, then item 10's "before step 5" fixes. SEC's 2012q2 form.gz was still 214 bytes
    (header only) on 2026-12-06 08:03 MST, and 2012q2-q4 still 214-218 bytes on 2026-12-07. When restored: `ingest nt8k-index` and `ingest 13dg`,
    check the quarter table, then step 5 (item 10's fixes are all in; fix 7 is a sensitivity line in
-   the step 5 report).
+   the step 5 report, built 2026-12-09).
    Decided (user, 2026-12-06): wait for SEC, then one re-run with every eligible signal
    (`low_insider_stake` included), not a re-run now without `late_filing` and `8k_red_flag`.
    Decided (user, 2026-12-08): stop waiting; rebuild 2012q2-q4 from SEC's daily-index form files
@@ -1474,6 +1474,11 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
          as that day (`pit.py:23`, `backtest.py:238`). Reviewer: entering at the next close
          changes 4 default picks; E 16.31% to 16.48%, H 51.27% to 50.94%. Acceptance times are not
          stored. Option: report it as a sensitivity in the step 5 note, not a method change.
+         Built (`feat/m13-fix7-next-close`, 2026-12-09): `m13 run` also ranks the default on a
+         panel that buys at the first close after the as_of close (`panel_sql(..., "next_close")`)
+         and the report gives its E and H, their intervals and the change against the method of
+         record, with the same picks. The method of record's SQL is byte-identical. Not run on
+         live: its numbers come with the step 5 run.
       8. The insider price check is skipped when the trade date has no close
          (`insiders.py:66`, `p.close_raw IS NULL OR ...`). Reviewer: 70 live buys fail against the
          prior 5 days' closes (MESO: $1.42 against $14.81); none shortlisted today. Compare with
