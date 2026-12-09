@@ -85,11 +85,12 @@ def test_ingest_13dg_keeps_going_past_a_refused_quarter_and_fails_at_the_end(con
             raw = gz(HEADER_ONLY if "QTR2" in url else form_idx([line]))
             return raw, headers(raw)
 
-        def get(self, url):
-            raise AssertionError(url)
+        def get(self, url):          # the daily-index rebuild finds no daily file either
+            assert url.endswith("/daily-index/2024/QTR2/index.json"), url
+            return b'{"directory": {"item": []}}'
     monkeypatch.setattr(cli, "_client", Client)
     with pytest.raises(RuntimeError, match="13dg: 1 quarters failed: 2024q2"):
         cli.ingest_13dg(con, SimpleNamespace(since="2024q2", until="2024q3", limit=None))
     out = capsys.readouterr().out
-    assert "13dg 2024q2: FAILED, earlier lines kept" in out
+    assert "13dg 2024q2: FAILED, earlier lines kept: 2024q2: no daily form file for 2024-04-01" in out
     assert "13dg 2024q3: index, 1 lines" in out and "13dg: 0 filings loaded" in out

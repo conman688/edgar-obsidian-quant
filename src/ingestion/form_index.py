@@ -64,6 +64,11 @@ def quarter_bounds(quarter: str) -> tuple[date, date]:
     return start, after - timedelta(days=1)
 
 
+class EmptyIndex(ValueError):
+    """A form.idx listing no filing for a quarter that has ended: not that quarter's index. The
+    ingests then rebuild the quarter from EDGAR's daily index (src/ingestion/daily_index.py)."""
+
+
 def check_lists_filings(quarter: str, text: str, now: datetime) -> None:
     """Raise when a form.idx lists no filing (of any form) for a quarter that ended before `now`.
     EDGAR takes thousands of filings a day, so that body is not the quarter's index: SEC served
@@ -71,7 +76,7 @@ def check_lists_filings(quarter: str, text: str, now: datetime) -> None:
     quarters' rows. A quarter still running may list none yet."""
     end = quarter_bounds(quarter)[1]
     if newest_filed(text) is None and end < now.date():
-        raise ValueError(f"{quarter}: the form.idx lists no filing, and the quarter ended {end}: "
+        raise EmptyIndex(f"{quarter}: the form.idx lists no filing, and the quarter ended {end}: "
                          "not its index; nothing changed")
 
 

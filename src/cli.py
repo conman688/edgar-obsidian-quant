@@ -31,7 +31,7 @@ from src.db.schema import connect
 from src.ingestion import (companyfacts, events_8k, factors, form4_sources, form13f, form144, form_index,
                            going_concern, macro, prices, reference, sched13, short_interest)
 from src.ingestion.sec import SecClient, sha256_file
-from src.ingestion import cover_shares, debt_zero, nt8k_index
+from src.ingestion import cover_shares, daily_index, debt_zero, nt8k_index
 from src.ingestion.filing_text import RunCache, fetch_sections
 from src.ingestion.related_party import fetch_related_party
 from src.journal import REVIEW_DAYS
@@ -284,13 +284,18 @@ def _ingest_indexed(con, args, mod, label: str, first: str) -> None:
     for q in form4_sources.quarters(args.since or first, args.until or current):
         if q in have and q not in recent:
             continue
+        source = "index"
         try:
-            n = mod.load_index(con, q, _quarter_index(client, q))
+            try:
+                n = mod.load_index(con, q, _quarter_index(client, q))
+            except form_index.EmptyIndex:          # SEC's quarterly file is header only
+                source = "daily index"
+                n = mod.load_index(con, q, daily_index.rebuild(client, q, datetime.now()).text)
         except ValueError as e:
             failed.append(q)
             print(f"{label} {q}: FAILED, earlier lines kept: {e}"[:400], flush=True)
             continue
-        print(f"{label} {q}: index, {n:,} lines")
+        print(f"{label} {q}: {source}, {n:,} lines")
 
     def progress(s: form_index.FetchStats) -> None:
         print(f"  {s.done + s.skipped + s.failed:,}/{s.pending:,} filings", flush=True)
@@ -326,12 +331,18 @@ def ingest_nt8k_index(con, args) -> None:
         fetched = datetime.now()
         try:
             raw, headers = nt8k_index.fetch(client, q)
-            n = nt8k_index.load_quarter(con, q, raw, headers, fetched)
+            try:
+                n = nt8k_index.load_quarter(con, q, raw, headers, fetched)
+                source = f"{len(raw):,} bytes"
+            except nt8k_index.EmptyQuarter:            # SEC's quarterly file is header only
+                rebuilt = daily_index.rebuild(client, q, fetched)
+                n = nt8k_index.load_rebuilt(con, q, rebuilt, fetched)
+                source = f"form.gz header only; rebuilt from {rebuilt.files} daily-index files ({rebuilt.nbytes:,} bytes)"
         except Exception as e:                     # noqa: BLE001 - reported; the other quarters go on
             failed.append(q)
             print(f"nt8k-index {q}: FAILED, earlier evidence kept: {e!r}"[:400], flush=True)
             continue
-        print(f"nt8k-index {q}: {n:,} NT and 8-K lines, {len(raw):,} bytes", flush=True)
+        print(f"nt8k-index {q}: {n:,} NT and 8-K lines, {source}", flush=True)
     if failed:
         raise RuntimeError(f"nt8k-index: {len(failed)} quarters failed: {', '.join(failed)}")
 
