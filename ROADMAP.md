@@ -1399,7 +1399,12 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
    Next: with the user's yes, `ingest nt8k-index` and `ingest 13dg` for 2012q2-q4 on live, check
    the quarter table, then ask the yes for the step 5 copy.
 9. Optional (user, 2026-12-05): a survivorship correction for the backtest. The user decides after
-   reading the M13 item 3 replay report. Not built.
+   reading the M13 item 3 replay report. Not built. Plan written (user, 2026-12-08: "Yes, write the
+   plan"): `reports/m13-survivorship-plan-2026-12-08.md`. It adds shadow candidates from unpriced
+   filers (public float of $75M or more, float as a lower-bound market cap) and exits dated from
+   filings (8-K 1.03, 2.01+5.01, 3.01; Forms 25 and 15), with low, central and high assumed exit
+   returns fixed before any run. Build after step 5; loading Forms 25 and 15 onto live needs the
+   user's yes.
    - Why: the price layer lacks most delisted names (gap 57.2% in the M13 run). The picks and the
      benchmark both come from priced companies only, so the bias can go either way and no reported
      number bounds it.
