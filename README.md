@@ -49,7 +49,8 @@ uv run python -m src.cli screen --min-drawdown 0.3 --max-ev-ebit 10 --trace
 
 Ranks priced, non-financial companies (an issuer with no SIC code that reports investment-company
 figures, such as a BDC's NAV per share, counts as financial) on four filters: trailing FCF > 0 (operating cash flow less
-capex and capitalized software), EV/EBIT < 6, net
+capex and capitalized software), EV/EBIT < 6 (EV = market cap + debt - cash + noncontrolling
+interest, equity and redeemable), net
 debt <= 25% of market cap, and a cluster buy by insiders known within 90 days. A drawdown rule
 (`--min-drawdown 0.5`: at least 50% below the 52-week high) is available but off by default;
 the backtest found it worked only after 2020. Every input is point-in-time. Each company gets a status:
@@ -77,7 +78,9 @@ ladder tags), `debt_sources_disagree` (total and current + noncurrent differ by 
 the larger is used), `debt_scope_unproved` (debt read through `DebtAndCapitalLeaseObligations`,
 `LongTermNotesPayable` or `NotesPayableCurrent`, whose scope a filer may not match: UPBD's is
 its facilities only; it blocks a pass, never a failure, since a partial read is a lower bound), `stale_debt` also when a debt line over 5% of debt, reported in the
-last 400 days, is missing from the newest balance sheet, `share_jump` (>40% share change in a
+last 400 days, is missing from the newest balance sheet, `stale_nci` (nonzero noncontrolling
+interest reported in the last 400 days, missing from the newest balance sheet; a redeemable
+class line counts unless the redeemable total is current), `share_jump` (>40% share change in a
 year: missed split or M&A), `foreign_filer` (20-F/40-F: ADS price vs ordinary shares),
 `implausible_shares` (under 1,000 shares or a market cap under $1M: a typo or stub count), `one_class_shares` (market cap from a balance-sheet count, not the cover count: one class of a multi-class filer can price the company far too low), `multi_class_unverified` (M11 2b: the latest 10-K or 10-Q tags cover counts per share class, and neither proved case applies, so no market cap is computed; the counts are shown as `cover_classes` for manual review), `nonpositive_ev` (EV at or below zero, which would pass EV/EBIT trivially), `priced_security_not_common` (the priced symbol is preferred stock, notes or warrants on the company's own cover page: `ingest securities`, manual), `priced_security_conflict` (the cover lists the priced symbol as two kinds of security), `stale_price`, `price_feed_stale` (the newest close of any company is older than the expected session: the latest weekday on or before the screen date that is not an NYSE holiday, from `src/db/calendar.py`), `ticker_change` (the last year's prices were priced under more than one ticker, which may be two securities; journal and backtest returns across a ticker change are unknown), `held_source_action` (a source dividend or split dated before a renamed symbol's first close, where history was already stored, is held in `price_actions_held` instead of being stored: it cannot be tied to either security; returns across it are unknown). Flags, shown but not blocking: `multi_class_risk` (no cover-page share
 count, so a class count or nothing), `ebit_is_pretax` (pre-tax income stands in for EBIT).
