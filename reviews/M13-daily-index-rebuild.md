@@ -68,3 +68,18 @@ Status: resolved (self-review, Claude; Codex out until about 2026-12-09)
 ## Next (needs the user's yes)
 - Live: `ingest nt8k-index --since 2012q2 --until 2012q4` and `ingest 13dg --since 2012q2 --until
   2012q4`, then check `nt8k_quarters`, then the yes for the step 5 DB copy.
+
+## Live run and fix (2026-12-08, #117 deployed at 6aeb21f; the user's yes for the 2012q2-q4 ingests)
+
+- `ingest nt8k-index --since 2012q2 --until 2012q4` under the run lock: 2012q2 23,169 lines (127 daily
+  files), 2012q3 19,265 (124). 2012q4 failed and rolled back on a duplicate key: an 8-K listed in two
+  daily files with two dates. `ingest 13dg` did not run. Log:
+  ~/edgar-obsidian-quant-checks/daily-index-ingest-2026-12-08/.
+- S4, fixed (branch `fix/daily-index-redated`): EDGAR lists a filing again when its date is corrected.
+  The rebuild now keeps each (form, CIK, path) once, as the latest daily file lists it. Checked on the
+  whole quarterly files: all 16 re-dated filings of 2012q1 carry the later date there; with the rule,
+  2011q4 and 2012q1 have no date difference and nothing missing but the 2 known 2015 amendments.
+  Rebuilt 2012q2 and 2012q3 are unchanged (23,169, 19,265); 2012q4 is 20,875 with 0 duplicate
+  (accession, CIK) pairs.
+- The extra lines, fetched with GET (HEAD answers 403 at SEC for any path): 2011q4 15 and 2012q1 51
+  across NT/8-K and SC 13D/13G, all 404. The earlier "403" figures were HEAD answers.

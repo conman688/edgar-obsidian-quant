@@ -226,3 +226,18 @@ def test_a_rebuilt_quarter_is_read_again_so_a_restored_form_gz_replaces_it(db, m
     nx.load_quarter(db, "2012q2", raw, headers(raw), FETCHED)
     assert "2012q2" in nx.read_through(db)
     assert db.execute("SELECT source FROM nt8k_quarters").fetchall() == [("full-index",)]
+
+
+def test_a_filing_listed_again_with_a_corrected_date_keeps_the_latest_files_line():
+    """Live 2026-12-08: the first live 2012q4 load stopped on a duplicate key (an 8-K listed in two
+    daily files with two dates). EDGAR lists a filing again when its date is corrected; in 2012q1 all
+    16 such filings carry the later file's date in the quarterly form.idx. A correction that moves
+    the date out of the quarter takes the line out of it."""
+    p1, p2 = path(1_000_001, 1), path(1_000_002, 2)
+    client = Daily(["2012q4", "2013q1"], skip={date(2012, 12, 24)}, lines={
+        date(2012, 10, 31): [dline("8-K", "ACME CORP", 1_000_001, date(2012, 10, 31), p1)],
+        date(2012, 11, 19): [dline("8-K", "ACME CORP", 1_000_001, date(2012, 10, 30), p1)],
+        date(2012, 12, 31): [dline("8-K", "BETA CORP", 1_000_002, date(2012, 12, 31), p2)],
+        date(2013, 1, 3): [dline("8-K", "BETA CORP", 1_000_002, date(2013, 1, 2), p2)]})
+    r = daily_index.rebuild(client, "2012q4", FETCHED)
+    assert listed(r.text) == [("8-K", 1_000_001, date(2012, 10, 30), p1)]
