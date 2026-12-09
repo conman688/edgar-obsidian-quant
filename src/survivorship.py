@@ -106,3 +106,59 @@ def exit_type_sql(source: str) -> str:
         ORDER BY e.d, {rank} LIMIT 1
     ) fe ON TRUE
     """
+
+
+# ---- shadow candidates (plan part 2) ------------------------------------------------------------
+
+MIN_FLOAT = 75_000_000         # plan: keeps out OTC-only and never-listed filers
+FLOAT_MAX_AGE_DAYS = 456       # plan: the latest public float, at most 15 months old (by its date)
+
+
+def shadow_px_sql() -> str:
+    """The population on $as_of, as valuation_sql's px rows: non-financial, non-shell filers (today's
+    SIC, as the default backtest) with no close by $as_of and a public float of MIN_FLOAT or more
+    dated within FLOAT_MAX_AGE_DAYS, from a filing made by $as_of. close_raw and ticker are NULL;
+    price_date is the float's date.
+
+    Left out (Build): a predecessor of a lineage edge in effect (its successor carries on, priced);
+    a filer with an exit filed after its float's filing and by $as_of (it had already left).
+    Needs prepare()."""
+    return f"""
+    WITH f AS (
+        SELECT cik, period_end AS float_date, value AS float_usd, filed AS float_filed
+        FROM xbrl_facts
+        WHERE taxonomy = 'dei' AND tag = 'EntityPublicFloat' AND unit = 'USD'
+          AND filed <= $as_of AND period_end <= filed
+        QUALIFY row_number() OVER (PARTITION BY cik ORDER BY filed DESC, period_end DESC, value DESC) = 1
+    )
+    SELECT f.cik, NULL::DOUBLE AS close_raw, f.float_date AS price_date, NULL::VARCHAR AS ticker,
+           CAST(f.float_usd AS DOUBLE) AS float_usd
+    FROM f JOIN companies c USING (cik)
+    WHERE NOT c.is_financial AND NOT c.is_shell
+      AND f.float_usd >= {MIN_FLOAT}
+      AND f.float_date >= CAST($as_of AS DATE) - INTERVAL {FLOAT_MAX_AGE_DAYS} DAY
+      AND NOT EXISTS (SELECT 1 FROM prices p WHERE p.cik = f.cik AND p.price_date <= $as_of)
+      AND NOT EXISTS (SELECT 1 FROM issuer_lineage l WHERE l.predecessor_cik = f.cik AND l.effective <= $as_of)
+      AND NOT EXISTS (SELECT 1 FROM sv_events e WHERE e.cik = f.cik AND e.d > f.float_filed AND e.d <= $as_of)
+    """
+
+
+# Issues about the quote or the share count. A shadow row has no quote and takes its market cap from
+# the float, not from shares, so these say nothing about it (Build). Every other issue stands.
+SHADOW_DROP = ("stale_price", "price_feed_stale", "price_break", "ticker_change", "held_source_action",
+               "priced_security_not_common", "priced_security_conflict", "penny_price",
+               "missing_shares", "stale_shares", "share_jump", "implausible_shares", "one_class_shares",
+               "multi_class_unverified")
+
+
+def shadow_metrics_sql(insider_window_days: int = 90, policy="as_first_reported") -> str:
+    """metrics_sql's rows for the population, with `shadow` TRUE. nonpositive_ev is checked on the
+    float-based EV (valuation's own check multiplies the quote, which is NULL here). The insider
+    price check finds no close and is skipped (insiders.py), which the report counts. Binds $as_of."""
+    from src.screen import metrics_sql
+    return f"""
+    SELECT * REPLACE (list_concat(list_filter(issues, lambda x: NOT list_contains({list(SHADOW_DROP)}, x)),
+                                  CASE WHEN round(ev, 2) <= 0 THEN ['nonpositive_ev'] END) AS issues),
+           TRUE AS shadow
+    FROM ({metrics_sql(insider_window_days, policy, shadow_px=f"({shadow_px_sql()})")})
+    """

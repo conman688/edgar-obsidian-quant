@@ -198,3 +198,121 @@ def test_a_lineage_continuation_in_the_window_is_not_an_exit(con):
     con.execute("INSERT INTO issuer_lineage (predecessor_cik, successor_cik, effective) VALUES (?, 1, DATE '2020-09-01')",
                 [CIK])
     assert exit_type(con) == "none"
+
+
+# ---- part 3: shadow candidates -----------------------------------------------------------------
+
+from tests.test_m4_screen import AS_OF, DEI, GAAP, add_buy, add_company, cheap_company, doc_for, flow, inst  # noqa: E402
+
+SHADOW = CIK + 7
+
+
+def float_fact(v: float, end: str = "2023-06-30", filed: str = "2024-02-15", accn_: str = "k-float"):
+    return {(DEI, "EntityPublicFloat", "USD"): [{"end": end, "val": v, "filed": filed, "accn": accn_, "form": "10-K",
+                                                  "fy": 2023, "fp": "FY"}]}
+
+
+def shadow_company(con, cik: int = SHADOW, float_usd: float = 80_000_000, financial: bool = False, **float_kw):
+    """No prices. Cash 6M, debt 1M, EBIT 20M, FCF 16M: on an 80M float, EV/EBIT 3.75."""
+    from src.ingestion.companyfacts import load_docs
+    tags = {
+        (DEI, "EntityCommonStockSharesOutstanding", "shares"): [inst("2024-07-25", 1_000_000)],
+        (GAAP, "CashAndCashEquivalentsAtCarryingValue", "USD"): [inst("2024-06-30", 6_000_000)],
+        (GAAP, "LongTermDebt", "USD"): [inst("2024-06-30", 1_000_000)],
+        (GAAP, "OperatingIncomeLoss", "USD"): flow(20_000_000),
+        (GAAP, "NetCashProvidedByUsedInOperatingActivities", "USD"): flow(18_000_000),
+        (GAAP, "PaymentsToAcquirePropertyPlantAndEquipment", "USD"): flow(2_000_000),
+        **float_fact(float_usd, **float_kw),
+    }
+    load_docs(con, [doc_for(cik, tags)])
+    con.execute("INSERT INTO companies (cik, name, is_financial, is_shell) VALUES (?, 'SHADOW Corp', ?, FALSE)",
+                [cik, financial])
+    con.execute("""INSERT OR IGNORE INTO form4_quarters SELECT '2024q' || q, 'dataset', TIMESTAMP '2099-01-01'
+                   FROM range(1, 5) t(q)""")
+
+
+def population(con, as_of: date = AS_OF) -> list[int]:
+    from src import survivorship as sv
+    sv.prepare(con)
+    return [c for (c,) in con.execute(f"SELECT cik FROM ({sv.shadow_px_sql()}) ORDER BY 1", {"as_of": as_of}).fetchall()]
+
+
+def test_an_unpriced_filer_with_a_float_of_75m_or_more_is_in_the_population(con):
+    shadow_company(con)
+    add_company(con, CIK, "ACME", {**cheap_company(), **float_fact(500_000_000)})      # priced: out
+    shadow_company(con, SHADOW + 1, float_usd=74_000_000)                                  # too small
+    shadow_company(con, SHADOW + 2, financial=True)                                        # financial
+    shadow_company(con, SHADOW + 3, end="2023-05-31")                                      # float too old
+    shadow_company(con, SHADOW + 4, filed="2024-09-04")                                    # filed after as_of
+    assert population(con) == [SHADOW]
+
+
+def test_the_float_date_may_be_15_months_old(con):
+    shadow_company(con, end="2023-06-05")                       # AS_OF - 456 days
+    assert population(con) == [SHADOW]
+    assert population(con, date(2024, 9, 4)) == []
+
+
+def test_a_filer_that_already_exited_is_not_in_the_population(con):
+    shadow_company(con)
+    exit_form(con, "15-12G", date(2024, 5, 1), cik=SHADOW)      # after its float's 10-K, before as_of
+    assert population(con) == []
+
+
+def test_an_exit_before_the_floats_filing_does_not_remove_it(con):
+    shadow_company(con)
+    exit_form(con, "15-12G", date(2023, 5, 1), cik=SHADOW)
+    assert population(con) == [SHADOW]
+
+
+def test_a_predecessor_whose_successor_carries_on_is_not_in_the_population(con):
+    shadow_company(con)
+    con.execute("INSERT INTO issuer_lineage (predecessor_cik, successor_cik, effective) VALUES (?, 1, DATE '2024-08-01')",
+                [SHADOW])
+    assert population(con) == []
+
+
+def shadow_rows(con, as_of: date = AS_OF) -> dict:
+    from src import survivorship as sv
+    from src.screen import Filters, rank_sql
+    sv.prepare(con)
+    rel = con.sql(rank_sql(Filters(), f"({sv.shadow_metrics_sql()})"), params={"as_of": as_of})
+    return {r["cik"]: r for r in (dict(zip(rel.columns, t)) for t in rel.fetchall())}
+
+
+def test_a_shadow_company_screens_on_its_float(con):
+    shadow_company(con)
+    add_buy(con, SHADOW, "sb1")
+    r = shadow_rows(con)[SHADOW]
+    assert r["mcap"] == 80_000_000 and r["ev"] == 75_000_000 and r["ev_ebit"] == 3.75
+    assert r["close_raw"] is None and r["ticker"] is None and r["shadow"] is True
+    assert (r["status"], r["issues"], r["failed_filters"]) == ("shortlist", [], [])
+
+
+def test_a_shadow_company_without_an_insider_buy_fails_as_a_priced_one_would(con):
+    shadow_company(con)
+    r = shadow_rows(con)[SHADOW]
+    assert (r["status"], r["failed_filters"]) == ("fail", ["insider"])
+
+
+def test_a_shadow_companys_data_issues_still_quarantine_it(con):
+    shadow_company(con)
+    add_buy(con, SHADOW, "sb1")
+    con.execute("DELETE FROM xbrl_facts WHERE cik = ? AND tag = 'LongTermDebt'", [SHADOW])
+    r = shadow_rows(con)[SHADOW]
+    assert r["status"] == "quarantine" and r["issues"] == ["missing_debt"]
+
+
+def test_a_shadow_ev_at_or_below_zero_is_an_issue(con):
+    shadow_company(con, float_usd=80_000_000)
+    add_buy(con, SHADOW, "sb1")
+    con.execute("UPDATE xbrl_facts SET value = 90000000 WHERE cik = ? AND tag = 'CashAndCashEquivalentsAtCarryingValue'",
+                [SHADOW])
+    assert "nonpositive_ev" in shadow_rows(con)[SHADOW]["issues"]
+
+
+def test_the_priced_screen_is_unchanged(con):
+    """The live screen and the priced backtest read the same SQL text as before this build."""
+    from src.db.queries import valuation_sql
+    from src.screen import metrics_sql
+    assert "float_usd" not in valuation_sql() and "float_usd" not in metrics_sql(90, "as_first_reported")
