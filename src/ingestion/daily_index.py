@@ -3,8 +3,8 @@ serves header only (2012q2-q4 since its 2026-12-05 regeneration; form_index.Empt
 
 EDGAR publishes one form file a business day (daily-index/{year}/QTR{n}/form.YYYYMMDD.idx, .idx.gz
 from 2013). A daily file lists what was disseminated that day, so it can carry lines dated earlier:
-the quarter is rebuilt from the daily files of the quarter and of the next one, keeping each line
-dated in the quarter once. Checked against the whole quarterly files of 2011q4 and 2012q1
+the quarter is rebuilt from the daily files of the quarter and of the next one, keeping each filing
+(form, CIK, path) once, as the latest file lists it, when that date is in the quarter. Checked against the whole quarterly files of 2011q4 and 2012q1
 (2026-12-08): every NT 10-K, NT 10-Q, 8-K and 8-K/A line is there; the extra lines are filings SEC
 has since removed (5 and 6), which the quarterly file no longer lists. For SC 13D/13G the rebuild
 misses 2 of 36,694 lines in 2012q1 (amendments filed in 2015, dated 2012-02-02).
@@ -132,18 +132,22 @@ def rebuild(client, quarter: str, now: datetime) -> Rebuilt:
         raise BadIndex(f"{quarter} has not ended: its daily index is still growing")
     yesterday = now.date() - timedelta(days=1)
     files = _files(client, quarter, end) + _files(client, _next(quarter), yesterday)
-    digest, nbytes, newest, seen = hashlib.sha256(), 0, None, {}
+    digest, nbytes, newest, latest = hashlib.sha256(), 0, None, {}
     for url, name in files:
         stored, text, modified = _body(client, url, name, quarter)
         digest.update(stored)
         nbytes += len(stored)
         newest = max(newest, modified) if newest and modified else newest or modified
+        # Files are read oldest first. EDGAR lists a filing again when its date is corrected, and the
+        # quarterly form.idx carries the later date (all 16 such filings of 2012q1): the latest
+        # file's line wins, and it counts in this quarter only if that date is in it.
         for form, company, cik, filed, path in _lines(text, name, quarter):
-            if start <= filed <= end:
-                seen.setdefault((form, cik, filed, path), company)
+            latest[(form, cik, path)] = (filed, company)
     # A space after the name and the CIK even when they fill their columns: lines are read from the right.
     lines = [f"{form:<17}{company:<61} {cik:<11} {filed.isoformat()}  {path}"
-             for (form, cik, filed, path), company in sorted(seen.items())]
+             for (form, cik, filed, path), company in sorted(
+                 ((form, cik, filed, path), company) for (form, cik, path), (filed, company) in latest.items()
+                 if start <= filed <= end)]
     text = _HEADER.format(files=len(files), first=files[0][1] if files else "-",
                           last=files[-1][1] if files else "-") + "".join(line + "\n" for line in lines)
     return Rebuilt(text, digest.hexdigest(), nbytes, newest, len(files))
