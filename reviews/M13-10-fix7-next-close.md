@@ -7,7 +7,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `feat/m13-fix7-next-close`  PR: PR_URL
+- Branch: `feat/m13-fix7-next-close`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/119
 - Diff: `git diff main...feat/m13-fix7-next-close`
 - Tests: `uv run pytest` -> 1,482 passed locally with -n 4; 1 failed (`test_m13_forward_schedule::test_a_month_end_is_recorded_from_a_read_only_copy_taken_under_the_lock`), which fails on main too here: the sandbox runs as root, so `os.access(copy, os.W_OK)` is true for a read-only file. CI decides; the 11 new tests in `tests/test_m13_next_close.py` all
   failed before the code.
