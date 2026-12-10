@@ -1447,6 +1447,23 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
      - Then, if coverage is worth it, a plan note fixed before any run: how a real price replaces
        an assumed return, and what the reading rule (part 5) becomes for the picks still
        unpriced.
+   - Coverage check done (2026-12-10; `~/edgar-obsidian-quant-checks/wiki/check/`, `coverage.py`,
+     `coverage2.py` and their JSON). The WIKI file came from Kaggle (user's download).
+     - The 200 shadow picks are 36 companies. Publix alone is 82 picks.
+     - Tickers were mapped by hand from company names (Claude; not yet checked against filings).
+       The CIK to CUSIP to `cusip_symbols` chain found only 10 of 200.
+     - Real 12-month returns in WIKI: 57 picks (56 full, 1 delisted inside the year), of the 69
+       with a ticker and a 12-month end on or before 2018-03-27. Not in WIKI: 12 (Tropicana
+       Entertainment, Monarch Cement, Frank's/Expro, Premier).
+     - After WIKI's end (2018-03-27): 47 picks. No exchange ticker: 84 (Publix 82, Midstream 2).
+     - Red flag: most shadow picks are listed, often large companies (Exxon, Skechers, MRC Global,
+       Premier), with no `prices` row for their CIK on those dates. "Unpriced" is often a gap in
+       the price layer, not a dead company, so the correction partly measures that gap.
+   - Next (user, 2026-12-10, continue that evening):
+     1. Find why the price layer has no rows for listed names such as Exxon on those dates.
+     2. Tiingo free tier for the 47 picks after 2018-03 (user makes the account).
+     3. Publix: its stock price is published in its own filings; read it from there.
+     4. Check the hand-mapped tickers against filings.
    - Check: E and H with and without the correction on one copy, with the gap still reported.
    - Review 2026-12-05 (Opus subagents; reviewer measurements, not re-run by Claude): every
      `tickers` row is SEC's current list, so no priced series ends before 2026-10. Among filers
