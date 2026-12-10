@@ -1,0 +1,107 @@
+# M13 item 9: survivorship correction, run note (2026-12-09)
+
+The run of the plan `reports/m13-survivorship-plan-2026-12-08.md` (build #120). The report of
+record is `reports/m13-survivorship-2026-12-09.md`; `.json` is its companion. Both are unedited.
+
+Reading: **fragile** under the rule the plan fixed before any run (part 5). E is above zero under
+the central scenario (3.8%) and below it under the low one (-2.7%). The 2-3 names stay a research
+list. The forward record from 2026-12-31 is now the only test that could change that.
+
+## The run
+
+- Code d198a00 (main after #120). Data: a new read-only copy of live,
+  `edgar-snapshot-2026-12-09-sv.duckdb`, sha256
+  39c165992edef572831f1f71cc1a1fb434dd16d0a8bdcf0a5d84bfe6dea1c531.
+  - The step 5 copy predates the exit table, so this run needed a new copy (user's yes, plan
+    order of work step 4).
+  - The copy was taken with the run lock free, no WAL and no open handle, and checked against live
+    with `cmp`.
+- Before the copy, `ingest exit-index` loaded Forms 25 and 15 for 2011q1-2026q4 onto live under
+  the run lock (user's yes): 64 quarters, 43,003 lines.
+- The priced snapshots reuse step 5's cache. The uncorrected row reproduces step 5's method of
+  record exactly: E 16.8% (-0.1% to 44.1%), H 52.0%, 84 measured and 82 empty months.
+- Months 2012-01-31 to 2026-10-31, mature through 2025-10-31; 50 bps one way; 10,000 block
+  bootstrap draws, all valid. Run time 5,807 s.
+
+## Corrected E and H
+
+| | E, full window | 95% interval | H | E from 2020-12-31 | 95% interval | H |
+|---|---|---|---|---|---|---|
+| uncorrected | 16.8% | -0.1% to 44.1% | 52.0% | 8.4% | -3.9% to 19.0% | 48.0% |
+| low | -2.7% | -9.5% to 4.5% | 27.1% | 2.7% | -4.6% to 8.9% | 42.0% |
+| central | 3.8% | -2.4% to 10.8% | 37.8% | 6.0% | -2.0% to 12.7% | 50.0% |
+| high | 10.2% | 3.7% to 17.6% | 76.9% | 9.3% | -0.4% to 17.4% | 62.5% |
+
+- Full window: 140 measured months under every scenario, against 84 uncorrected. Empty months fall
+  from 82 to 26.
+- From 2020-12-31: 46 measured months, against 40 uncorrected.
+- The interval of every corrected E contains zero except under the high scenario (full window).
+- The reading uses the full window, as the plan fixes. From 2020-12-31, where the price gap is
+  smaller (29.0% in 2021, 4.4% in 2026), E is positive under all three scenarios. All three
+  intervals there still contain zero.
+
+## Where the drop comes from
+
+The JSON has no per-month detail. `decomp/decomp.py` (in the run folder) rebuilds the month lists
+from the same copy and cache, read-only, at 5ee627b, whose survivorship code is the same as
+d198a00's. It reproduces all four full-window E values exactly.
+
+| Central scenario | Months | E uncorrected | E corrected |
+|---|---|---|---|
+| Measured before, gained shadow picks | 59 | 27.1% | 14.0% |
+| Measured before, no shadow pick | 25 | -7.5% | -6.4% |
+| New months, shadow picks only | 56 | (empty) | -2.5% |
+| All | 140 | 16.8% (84 months) | 3.8% |
+
+- Picks in measured months: 347 under the correction, against 152 before. 195 of them are shadow
+  picks (200 in all, 5 in immature months).
+- 189 of the 200 shadow picks were still filing 12 months later (`none`). The central scenario gives
+  a `none` row the priced universe's return plus 0%. So under central, most shadow picks earn about
+  the benchmark, less the 1% round-trip cost.
+- E therefore falls for two reasons:
+  - The 59 best months shared their winners with picks assumed to be average, and their E halves
+    (27.1% to 14.0%).
+  - The 56 months that were empty now count at about minus the cost (-2.5%).
+- The benchmark moved little: -0.9 points on the shared months under central (-6.1 under low, +4.3
+  under high).
+- What this means: the correction does not measure the unpriced picks. It assigns them a return
+  from a fixed table, and the table, not the data, sets most of the corrected E. The low
+  scenario's `none` row (-20%) is what turns E negative. The high scenario's `none` row (+20%)
+  makes nearly every shadow pick a hit, so H there (76.9%) says little.
+
+## What the shadow rows add
+
+- On the average month-end, 856 unpriced filers have a float of $75M or more (44 to 1,313).
+- The shadow rows pass the screen 200 times in 120 months. None of them had a close for the
+  insider price check, so it was skipped for all 200.
+- A shadow row ranks on its float, a lower bound on market cap. So it passes the EV/EBIT gate more
+  easily than its true value would. The default variant has no top N, so this admits rows but
+  reorders none.
+- Exits within 12 months:
+  - Shadow picks: merger 4, unknown 5, bankruptcy 1, deregistration 1, none 189.
+  - Whole population: merger 18,448, delisting 5,460, bankruptcy 3,156, deregistration 2,411,
+    unknown 2,101, none 120,797 (row-months).
+- Form 15-12B stops in EDGAR's own index in 2022-06 (2024q1 has none, and 15-12G rose to about 129
+  a quarter). So deregistrations after mid-2022 are dated from 15-12G and 15-15D only. This is not
+  a bug.
+
+## Reading
+
+- **Fragile.** The step 5 result was an upper bound, and under assumptions that are plainly
+  plausible it shrinks to a few points (central 3.8%) or below zero (low -2.7%). No corrected
+  interval in the full window except the high one excludes zero.
+- The plan's fixed consequence holds: "fragile" keeps the research-only status of the 2-3 names.
+  No table value or rule was changed after the run.
+- Two things stand out without changing the reading:
+  - The full window includes 2012-2016, where 47% to 55% of the population had no price. The
+    recent window holds up better (central 6.0%, low 2.7%), but on 46 months and with intervals
+    that contain zero.
+  - The question that decides the result is whether unpriced picks that keep filing beat their
+    benchmark. The free data cannot answer it. Only prices for those names (the paid route,
+    ROADMAP item 9, the user's call) or the forward record can.
+
+## Files
+
+- Run folder: `~/edgar-obsidian-quant-checks/m13-survivorship-run-2026-12-09/`. It holds
+  `ingest_exit_index.sh`, `ingest.log`, `take_copy_and_run.sh` and `.out`, `run.log`, `out/`, and
+  `decomp/` (`decomp.py`, `decomp.out`, `decomp.json`).
