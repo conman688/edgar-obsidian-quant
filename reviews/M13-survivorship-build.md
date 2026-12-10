@@ -51,8 +51,17 @@ Status: awaiting-review
 
 ### How to verify
 - `uv run pytest -q tests/test_m13_survivorship.py`: 38 passed.
-- Dry check on the step 5 copy (read-only, 14 December month-ends, no E or H computed; Forms 25
-  and 15 absent from the copy): `~/edgar-obsidian-quant-checks/m13-survivorship-dry-2026-12-09/`.
+- Dry check on the step 5 copy (read-only, 14 December month-ends 2012-2025, no E or H computed;
+  Forms 25 and 15 are not in the copy, so no delisting or deregistration can appear):
+  `~/edgar-obsidian-quant-checks/m13-survivorship-dry-2026-12-09/dry.out` (921 s).
+  - Population (float of $75M or more): 2,393 on 2012-12-31, 55.2% unpriced (the plan measured
+    56.0% for 2011); 2016 45.4%; 2020 31.0%; 2023 22.6%; 2025 7.6%.
+  - Shadow rows by status: 12,092 fail, 133 quarantine, 11 shortlist (9 months). All 11 skipped
+    the insider price check (no close). 12-month exit types of the population: none 9,733,
+    merger 1,556, unknown 619, bankruptcy 328.
+  - Shadow picks include Cabela's (2012) and Measurement Specialties (2012), both later acquired.
+  - The first dry run (float aged by its date) found 534 on 2012-12-31: the bug fixed in 7eed7ba,
+    test first (`dry-1-float-by-date.out`).
 
 ### Where bugs are most likely
 - `exit_type_sql`'s windows and the event rules (part 2), and `_population_sql`'s PIT guards.
@@ -65,6 +74,9 @@ Status: awaiting-review
 - A shadow row's EV/EBIT is a lower bound (float <= market cap); the plan states the bias.
 - Form 25 alone (no 3.01, no merger) is not an exit type in the plan: such a filer is `none` or
   `unknown` by its later filings.
+- A filer that was never listed can still pass the $75M float rule: Publix (CIK 81061, employee
+  owned, no exchange) is a shadow pick on 2012-12-31 and 2013-12-31 in the dry check. The plan's
+  population rule admits it; it is reported, not filtered (filtering would be a plan change).
 
 ## Findings (Codex)
 
