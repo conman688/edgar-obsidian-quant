@@ -114,15 +114,8 @@ MIN_FLOAT = 75_000_000         # plan: keeps out OTC-only and never-listed filer
 FLOAT_MAX_AGE_DAYS = 456       # plan: the latest public float, at most 15 months old (by its date)
 
 
-def shadow_px_sql() -> str:
-    """The population on $as_of, as valuation_sql's px rows: non-financial, non-shell filers (today's
-    SIC, as the default backtest) with no close by $as_of and a public float of MIN_FLOAT or more
-    dated within FLOAT_MAX_AGE_DAYS, from a filing made by $as_of. close_raw and ticker are NULL;
-    price_date is the float's date.
-
-    Left out (Build): a predecessor of a lineage edge in effect (its successor carries on, priced);
-    a filer with an exit filed after its float's filing and by $as_of (it had already left).
-    Needs prepare()."""
+def _population_sql(priced: bool) -> str:
+    cond = "EXISTS" if priced else "NOT EXISTS"
     return f"""
     WITH f AS (
         SELECT cik, period_end AS float_date, value AS float_usd, filed AS float_filed
@@ -137,10 +130,22 @@ def shadow_px_sql() -> str:
     WHERE NOT c.is_financial AND NOT c.is_shell
       AND f.float_usd >= {MIN_FLOAT}
       AND f.float_date >= CAST($as_of AS DATE) - INTERVAL {FLOAT_MAX_AGE_DAYS} DAY
-      AND NOT EXISTS (SELECT 1 FROM prices p WHERE p.cik = f.cik AND p.price_date <= $as_of)
+      AND {cond} (SELECT 1 FROM prices p WHERE p.cik = f.cik AND p.price_date <= $as_of)
       AND NOT EXISTS (SELECT 1 FROM issuer_lineage l WHERE l.predecessor_cik = f.cik AND l.effective <= $as_of)
       AND NOT EXISTS (SELECT 1 FROM sv_events e WHERE e.cik = f.cik AND e.d > f.float_filed AND e.d <= $as_of)
     """
+
+
+def shadow_px_sql() -> str:
+    """The population on $as_of, as valuation_sql's px rows: non-financial, non-shell filers (today's
+    SIC, as the default backtest) with no close by $as_of and a public float of MIN_FLOAT or more
+    dated within FLOAT_MAX_AGE_DAYS, from a filing made by $as_of. close_raw and ticker are NULL;
+    price_date is the float's date.
+
+    Left out (Build): a predecessor of a lineage edge in effect (its successor carries on, priced);
+    a filer with an exit filed after its float's filing and by $as_of (it had already left).
+    Needs prepare()."""
+    return _population_sql(priced=False)
 
 
 # Issues about the quote or the share count. A shadow row has no quote and takes its market cap from
@@ -162,3 +167,234 @@ def shadow_metrics_sql(insider_window_days: int = 90, policy="as_first_reported"
            TRUE AS shadow
     FROM ({metrics_sql(insider_window_days, policy, shadow_px=f"({shadow_px_sql()})")})
     """
+
+
+# ---- the corrected run (plan parts 3 and 4) -----------------------------------------------------
+
+# Dated inputs the shadow rows read beyond the priced snapshot's (backtest._DATED_INPUTS): the exit
+# filings and lineage. A new row moves every snapshot from its date on.
+_SHADOW_INPUTS = {
+    "filings_8k": ("filings_8k", "filed", "accn, cik, form, filed, items"),
+    "exit_index": ("exit_index", "filed", "quarter, accn, cik, form_type, filed"),
+    "lineage": ("issuer_lineage", "coalesce(effective, DATE '1900-01-01')", "predecessor_cik, successor_cik, effective"),
+}
+
+
+def _shadow_hashes(con: duckdb.DuckDBPyConnection, policy):
+    from src import backtest
+    base = backtest._input_hashes(con, policy)
+    extra = {}
+    for name, (table, day, cols) in _SHADOW_INPUTS.items():
+        rows = con.execute(f"SELECT {day} AS d, bit_xor(hash(hash({cols}))) FROM {table} GROUP BY 1 ORDER BY 1").fetchall()
+        days, acc, x = [], [], 0
+        for d, h in rows:
+            x ^= int(h)
+            days.append(d)
+            acc.append(x)
+        extra[name] = (days, acc)
+
+    def at(d):
+        import bisect
+        out = base(d)
+        for days, acc in extra.values():
+            i = bisect.bisect_right(days, d)
+            out.append(acc[i - 1] if i else 0)
+        return out
+    return at
+
+
+def shadow_dir(cache_dir, policy="as_first_reported"):
+    from pathlib import Path
+    return Path(cache_dir) / f"{policy}-shadow"
+
+
+def shadow_snapshots(con: duckdb.DuckDBPyConnection, dates, cache_dir, policy="as_first_reported",
+                     insider_window_days: int = 90) -> int:
+    """shadow-<date>.parquet per date, as backtest.snapshots does for the priced rows: kept while its
+    fingerprint (SQL and every input visible by the date) matches. Returns how many were computed.
+    Needs prepare()."""
+    import pyarrow.parquet as pq
+
+    from src import backtest
+    out = shadow_dir(cache_dir, policy)
+    out.mkdir(parents=True, exist_ok=True)
+    sql = shadow_metrics_sql(insider_window_days, policy)
+    hashes_at = _shadow_hashes(con, policy)
+    computed = 0
+    for d in dates:
+        path = out / f"shadow-{d.isoformat()}.parquet"
+        fp = backtest._fingerprint(sql, hashes_at(d))
+        if path.exists() and (pq.read_schema(path).metadata or {}).get(b"fingerprint") == fp.encode():
+            continue
+        table = con.sql(sql, params={"as_of": d}).to_arrow_table()
+        table = table.drop_columns([c for c in backtest.SNAPSHOT_DROP if c in table.column_names])
+        table = table.replace_schema_metadata({b"fingerprint": fp.encode(), b"policy": policy.encode()})
+        tmp = path.with_name(f".tmp-{path.name}")
+        pq.write_table(table, tmp)
+        tmp.replace(path)
+        computed += 1
+    return computed
+
+
+def build(con: duckdb.DuckDBPyConnection, dates, cache_dir, policy="as_first_reported") -> None:
+    """Temp tables for one copy: sv_panel (the priced panel, as M13's), sv_shadow (the shadow rows),
+    sv_u (the priced universe's equal-weight return per date and horizon), sv_exit (each shadow
+    row's exit type per horizon). The priced snapshots reuse the cache given (step 5's)."""
+    from src.backtest import HORIZONS, _snapshot_dir, panel_sql, snapshots
+    prepare(con)
+    snapshots(con, dates, policy, cache_dir)
+    files = [str(_snapshot_dir(cache_dir, policy, "today") / f"metrics-{d.isoformat()}.parquet") for d in dates]
+    con.execute(f"CREATE OR REPLACE TEMP TABLE sv_snap AS SELECT * FROM read_parquet({files})")
+    con.execute(f"CREATE OR REPLACE TEMP TABLE sv_panel AS {panel_sql('sv_snap')}")
+    shadow_snapshots(con, dates, cache_dir, policy)
+    sfiles = [str(shadow_dir(cache_dir, policy) / f"shadow-{d.isoformat()}.parquet") for d in dates]
+    con.execute(f"CREATE OR REPLACE TEMP TABLE sv_shadow AS SELECT * FROM read_parquet({sfiles}, union_by_name = true)")
+    u = " UNION ALL ".join(f"SELECT as_of, {h} AS m, avg(CAST(ret_{h}m AS DOUBLE)) AS u FROM sv_panel "
+                           f"WHERE ret_{h}m IS NOT NULL GROUP BY as_of" for h in HORIZONS)
+    con.execute(f"CREATE OR REPLACE TEMP TABLE sv_u AS {u}")
+    con.execute(f"""CREATE OR REPLACE TEMP TABLE sv_w AS
+        SELECT s.cik, s.as_of, h.m, last_day((s.as_of + to_months(h.m))::DATE) AS target
+        FROM (SELECT DISTINCT cik, as_of FROM sv_shadow) s CROSS JOIN (SELECT unnest({list(HORIZONS)}) AS m) h""")
+    con.execute(f"CREATE OR REPLACE TEMP TABLE sv_exit AS SELECT cik, as_of, m, exit_type FROM ({exit_type_sql('sv_w')})")
+
+
+def shadow_panel_sql(scenario: str) -> str:
+    """sv_shadow rows with ret_<h>m = the priced universe's return + the scenario's excess for the
+    row's exit type in that horizon; NULL where the universe has no return yet."""
+    from src.backtest import HORIZONS
+    table = SCENARIOS[scenario]
+    excess = "CASE x.exit_type " + " ".join(f"WHEN '{t}' THEN {v}" for t, v in table.items()) + " END"
+    cols = ",\n".join(
+        f"(SELECT u.u + {excess.replace('x.', f'x{h}.')} FROM sv_u u JOIN sv_exit x{h} "
+        f"ON x{h}.cik = s.cik AND x{h}.as_of = s.as_of AND x{h}.m = {h} WHERE u.as_of = s.as_of AND u.m = {h}) "
+        f"AS ret_{h}m, NULL::BOOLEAN AS exit_gap_{h}m, NULL::BOOLEAN AS price_break_{h}m" for h in HORIZONS)
+    return f"SELECT s.*, {cols} FROM sv_shadow s"
+
+
+def ranked_sql(scenario: str | None) -> str:
+    """The default variant over the priced panel, plus the shadow rows for a scenario (None: none)."""
+    from src.screen import rank_sql
+    from src.backtest import VARIANTS
+    source = "sv_panel" if scenario is None else \
+        f"(SELECT *, FALSE AS shadow FROM sv_panel UNION ALL BY NAME {shadow_panel_sql(scenario)})"
+    return rank_sql(VARIANTS["default"], source)
+
+
+def months(con: duckdb.DuckDBPyConnection, scenario: str | None, dates, mature_through, cost_bps: float = 50):
+    """M13's month list (m13.months_from_ranked) for the corrected or the plain ranking."""
+    from src import m13
+    con.execute(f"CREATE OR REPLACE TEMP TABLE sv_ranked AS {ranked_sql(scenario)}")
+    return m13.months_from_ranked(con, "sv_ranked", {}, cost_bps, dates, mature_through)
+
+
+def counts(con: duckdb.DuckDBPyConnection) -> dict:
+    """What the shadow rows add (the same in every scenario: only returns differ)."""
+    con.execute(f"CREATE OR REPLACE TEMP TABLE sv_ranked AS {ranked_sql('central')}")
+    pop = con.execute("SELECT avg(n), min(n), max(n) FROM (SELECT as_of, count(*) AS n FROM sv_shadow GROUP BY as_of)").fetchall()[0]
+    picks, months_n, skipped = con.execute("""
+        SELECT count(*), count(DISTINCT as_of), count(*) FILTER (WHERE n_insiders IS NOT NULL)
+        FROM sv_ranked WHERE shadow AND status = 'shortlist'""").fetchall()[0]
+    types = dict(con.execute("""
+        SELECT x.exit_type, count(*) FROM sv_ranked r JOIN sv_exit x USING (cik, as_of)
+        WHERE r.shadow AND r.status = 'shortlist' AND x.m = 12 GROUP BY 1 ORDER BY 1""").fetchall())
+    pop_types = dict(con.execute("SELECT exit_type, count(*) FROM sv_exit WHERE m = 12 GROUP BY 1 ORDER BY 1").fetchall())
+    status = dict(con.execute("SELECT status, count(*) FROM sv_ranked WHERE shadow GROUP BY 1 ORDER BY 1").fetchall())
+    return {"population_avg": pop[0], "population_min": pop[1], "population_max": pop[2],
+            "shadow_picks": picks, "months_with_shadow_picks": months_n, "insider_price_check_skipped": skipped,
+            "pick_exit_types_12m": types, "population_exit_types_12m": pop_types, "shadow_status": status}
+
+
+def reading(e_by_scenario: dict) -> str:
+    """Plan part 5, fixed before any run."""
+    low, central = e_by_scenario.get("low"), e_by_scenario.get("central")
+    if low is None or central is None:
+        return "unknown"
+    if low > 0:
+        return "survives"
+    return "fragile" if central > 0 else "gone"
+
+
+RECENT_FROM = "2020-12-31"     # plan part 4: also from 2020-12 on, where the gap is smaller
+
+
+def gap_by_year(con: duckdb.DuckDBPyConnection, dates) -> dict:
+    """Per calendar year, the population (float of MIN_FLOAT or more, as the shadow rule) on its
+    month-ends and the share with no price by then (plan part 4: the gap on this population).
+    Needs prepare()."""
+    rows: dict[int, list[tuple[int, int]]] = {}
+    for d in dates:
+        unpriced = con.execute(f"SELECT count(*) FROM ({_population_sql(False)})", {"as_of": d}).fetchall()[0][0]
+        priced = con.execute(f"SELECT count(*) FROM ({_population_sql(True)})", {"as_of": d}).fetchall()[0][0]
+        rows.setdefault(d.year, []).append((priced + unpriced, unpriced))
+    out = {}
+    for y, v in sorted(rows.items()):
+        pop = sum(p for p, _ in v) / len(v)
+        unp = sum(u for _, u in v) / len(v)
+        out[y] = {"population": round(pop), "unpriced": round(unp), "gap": unp / pop if pop else None}
+    return out
+
+
+def run(con: duckdb.DuckDBPyConnection, start, end, cache_dir, cost_bps: float = 50,
+        draws: int | None = None, mature_through=None) -> dict:
+    """The corrected E and H for each scenario beside the uncorrected, on one copy (plan part 4)."""
+    from datetime import date as _date
+
+    from src import m13
+    from src.backtest import month_ends
+    draws = draws or m13.DRAWS
+    mature_through = mature_through or m13.MATURE_THROUGH
+    dates = month_ends(start, end)
+    build(con, dates, cache_dir)
+    windows: dict[str, dict] = {"full": {}, "recent": {}}
+    for scen in (None,) + tuple(SCENARIOS):
+        name = scen or "uncorrected"
+        ms = months(con, scen, dates, mature_through, cost_bps)
+        windows["full"][name] = m13.analyse(ms, (), draws=draws)["baseline"]
+        windows["recent"][name] = m13.analyse([m for m in ms if m["as_of"] >= RECENT_FROM], (), draws=draws)["baseline"]
+    return {"dates": [dates[0].isoformat(), dates[-1].isoformat()], "mature_through": _date.isoformat(mature_through),
+            "cost_bps": cost_bps, "recent_from": RECENT_FROM, "scenarios": SCENARIOS, "windows": windows,
+            "reading": reading({s: windows["full"][s]["E"] for s in SCENARIOS}),
+            "counts": counts(con), "gap_by_year": gap_by_year(con, dates),
+            "provenance": m13.provenance(con),
+            "exit_quarters": con.execute("SELECT count(*), min(quarter), max(quarter), sum(lines) FROM exit_quarters").fetchall()[0]}
+
+
+def _pct(v, d: int = 1) -> str:
+    return "-" if v is None else f"{v * 100:.{d}f}%"
+
+
+def render(res: dict, meta: dict) -> str:
+    """The dated note's tables. The prose (what it means) is written by hand around them."""
+    lines = [f"# M13 item 9: survivorship correction ({meta['run_date']})", "",
+             "Plan: reports/m13-survivorship-plan-2026-12-08.md. "
+             f"Code {meta['commit']}; data {meta['db']} (sha256 {meta['db_sha256']}), read-only.", "",
+             f"Reading: **{res['reading']}** (plan part 5: survives if E > 0 under low; fragile if E > 0 under "
+             "central only; gone if E <= 0 under central).", ""]
+    for w, title in (("full", "Full window"), ("recent", f"From {res['recent_from']}")):
+        lines += [f"## {title}", "", "| | E | 95% interval | H | 95% interval | measured / empty / unmeasured / immature |",
+                  "|---|---|---|---|---|---|"]
+        for name, b in res["windows"][w].items():
+            ci_e, ci_h, s = b["E_ci95"], b["H_ci95"], b["states"]
+            lines.append(f"| {name} | {_pct(b['E'])} | {_pct(ci_e[0])} to {_pct(ci_e[1])} | {_pct(b['H'])} | "
+                         f"{_pct(ci_h[0])} to {_pct(ci_h[1])} | {s['measured']} / {s['empty']} / {s['unmeasured']} / "
+                         f"{s['immature']} |")
+        lines.append("")
+    c = res["counts"]
+    lines += ["## What the shadow rows add", "",
+              f"- Population per month-end (unpriced, float of $75M or more): average {c['population_avg']:.0f}, "
+              f"min {c['population_min']}, max {c['population_max']}.",
+              f"- Shadow picks: {c['shadow_picks']} in {c['months_with_shadow_picks']} months. Their insider price "
+              f"check found no close and was skipped: {c['insider_price_check_skipped']}.",
+              f"- Exit types of shadow picks (12 months): {c['pick_exit_types_12m']}.",
+              f"- Exit types of the population (12 months): {c['population_exit_types_12m']}.",
+              f"- Shadow rows by status: {c['shadow_status']}.",
+              "- A shadow row's EV/EBIT rests on its float, a lower bound on market cap: it passes the EV/EBIT "
+              "gate more easily than its true value would (plan part 4). The default has no top N, so this "
+              "only admits rows; it reorders nothing that is kept.", "",
+              "## Gap per year (population: float of $75M or more)", "",
+              "| Year | Population | Unpriced | Gap |", "|---|---|---|---|"]
+    lines += [f"| {y} | {g['population']:,} | {g['unpriced']:,} | {_pct(g['gap'])} |" for y, g in res["gap_by_year"].items()]
+    lines += ["", "## Scenarios (fixed 2026-12-08)", "", "| Exit type | " + " | ".join(SCENARIOS) + " |",
+              "|---|" + "---|" * len(SCENARIOS)]
+    lines += [f"| {t} | " + " | ".join(_pct(SCENARIOS[s][t], 0) for s in SCENARIOS) + " |" for t in EXIT_TYPES]
+    return "\n".join(lines) + "\n"

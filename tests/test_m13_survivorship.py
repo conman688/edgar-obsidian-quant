@@ -316,3 +316,114 @@ def test_the_priced_screen_is_unchanged(con):
     from src.db.queries import valuation_sql
     from src.screen import metrics_sql
     assert "float_usd" not in valuation_sql() and "float_usd" not in metrics_sql(90, "as_first_reported")
+
+
+# ---- part 4: assumed returns and the corrected E and H -----------------------------------------
+
+ME = date(2024, 8, 31)                      # a month-end: the snapshot's as_of (prices to 08-30)
+
+
+def priced_and_shadow(con, shadow_still_filing: bool):
+    """ACME priced (12 to 15 over the 12 months: +25%) and SHADOW unpriced; both shortlisted."""
+    add_company(con, CIK, "ACME", cheap_company())
+    # 15 at the exit (2025-08-29) and a later close, so the 12-month window has ended in the data
+    con.execute("""INSERT INTO prices (cik, ticker, price_date, close_raw, source)
+                   VALUES (?, 'ACME', DATE '2025-08-29', 15, 't'), (?, 'ACME', DATE '2025-09-30', 15, 't')""",
+                [CIK, CIK])
+    add_buy(con, CIK, "b1")
+    shadow_company(con)
+    add_buy(con, SHADOW, "sb1")
+    if shadow_still_filing:
+        periodic(con, date(2025, 8, 1), cik=SHADOW)
+
+
+def built(con, tmp_path, still_filing: bool):
+    from src import survivorship as sv
+    priced_and_shadow(con, still_filing)
+    sv.build(con, [ME], tmp_path)
+    return sv
+
+
+@pytest.mark.parametrize("still_filing, kind", [(True, "none"), (False, "unknown")])
+def test_a_shadow_row_returns_the_priced_universe_plus_its_scenario_excess(con, tmp_path, still_filing, kind):
+    sv = built(con, tmp_path, still_filing)
+    assert con.execute("SELECT u FROM sv_u WHERE m = 12").fetchall() == [(pytest.approx(0.25),)]
+    assert con.execute("SELECT exit_type FROM sv_exit WHERE m = 12").fetchall() == [(kind,)]
+    for scen, excess in sv.SCENARIOS.items():
+        r = con.execute(f"SELECT ret_12m FROM ({sv.shadow_panel_sql(scen)})").fetchall()
+        assert r == [(pytest.approx(0.25 + excess[kind]),)]
+
+
+def test_the_corrected_month_has_both_picks_and_both_in_the_benchmark(con, tmp_path):
+    sv = built(con, tmp_path, still_filing=False)                 # unknown: central -50%
+    months = sv.months(con, "central", [ME], mature_through=ME, cost_bps=0)
+    assert [p["cik"] for p in months[0]["picks"]] == [CIK, SHADOW]
+    assert [p["return_net"] for p in months[0]["picks"]] == [pytest.approx(0.25), pytest.approx(-0.25)]
+    assert months[0]["benchmark"] == pytest.approx(0.0)
+    plain = sv.months(con, None, [ME], mature_through=ME, cost_bps=0)
+    assert [p["cik"] for p in plain[0]["picks"]] == [CIK] and plain[0]["benchmark"] == pytest.approx(0.25)
+
+
+def test_a_shadow_row_has_no_return_where_the_universe_has_none(con, tmp_path):
+    sv = built(con, tmp_path, still_filing=True)
+    con.execute("DELETE FROM prices WHERE price_date >= DATE '2025-08-29'")
+    sv.build(con, [ME], tmp_path)
+    assert con.execute(f"SELECT ret_12m FROM ({sv.shadow_panel_sql('central')})").fetchall() == [(None,)]
+
+
+def test_counts_for_the_report(con, tmp_path):
+    sv = built(con, tmp_path, still_filing=True)
+    c = sv.counts(con)
+    assert c["population_avg"] == 1 and c["shadow_picks"] == 1 and c["months_with_shadow_picks"] == 1
+    assert c["insider_price_check_skipped"] == 1
+    assert c["pick_exit_types_12m"] == {"none": 1}
+
+
+def test_shadow_snapshots_are_cached_by_their_inputs(con, tmp_path):
+    from src import survivorship as sv
+    priced_and_shadow(con, True)
+    sv.prepare(con)
+    assert sv.shadow_snapshots(con, [ME], tmp_path) == 1
+    assert sv.shadow_snapshots(con, [ME], tmp_path) == 0
+    exit_form(con, "15-12G", date(2024, 8, 1), cik=SHADOW)          # a new exit before ME: recompute
+    sv.prepare(con)
+    assert sv.shadow_snapshots(con, [ME], tmp_path) == 1
+
+
+def test_the_reading_rule_is_the_plans():
+    from src import survivorship as sv
+    assert sv.reading({"low": 0.01, "central": 0.05}) == "survives"
+    assert sv.reading({"low": -0.01, "central": 0.05}) == "fragile"
+    assert sv.reading({"low": -0.05, "central": 0.0}) == "gone"
+    assert sv.reading({"low": None, "central": None}) == "unknown"
+
+
+def test_the_scenarios_are_the_plans_table():
+    from src import survivorship as sv
+    assert sv.SCENARIOS["central"] == {"bankruptcy": -0.95, "delisting": -0.50, "deregistration": -0.25,
+                                       "merger": 0.15, "none": 0.0, "unknown": -0.50}
+    assert {k: v["unknown"] for k, v in sv.SCENARIOS.items()} == {"low": -1.0, "central": -0.5, "high": 0.0}
+
+
+def test_the_gap_per_year_counts_the_population_priced_and_not(con, tmp_path):
+    from src import survivorship as sv
+    priced_and_shadow(con, True)
+    con.execute("DELETE FROM xbrl_facts WHERE cik = ? AND tag = 'EntityPublicFloat'", [CIK])
+    from src.ingestion.companyfacts import load_docs
+    load_docs(con, [doc_for(CIK, float_fact(500_000_000, accn_="k-acme"))])
+    sv.prepare(con)
+    assert sv.gap_by_year(con, [ME]) == {2024: {"population": 2, "unpriced": 1, "gap": 0.5}}
+
+
+def test_the_report_states_the_reading_and_both_windows():
+    from src import survivorship as sv
+    base = {"E": 0.1, "E_ci95": [-0.01, 0.2], "H": 0.5, "H_ci95": [0.4, 0.6],
+            "states": {"measured": 10, "empty": 2, "unmeasured": 0, "immature": 1}}
+    res = {"windows": {w: {s: base for s in ("uncorrected",) + tuple(sv.SCENARIOS)} for w in ("full", "recent")},
+           "reading": "fragile", "counts": {"population_avg": 900.0, "population_min": 10, "population_max": 1500,
+                                            "shadow_picks": 7, "months_with_shadow_picks": 5,
+                                            "insider_price_check_skipped": 7, "pick_exit_types_12m": {"none": 7},
+                                            "population_exit_types_12m": {"none": 9}, "shadow_status": {"fail": 9}},
+           "gap_by_year": {2012: {"population": 2000, "unpriced": 1100, "gap": 0.55}}, "recent_from": "2020-12-31"}
+    md = sv.render(res, {"run_date": "2026-12-10", "db": "x.duckdb", "db_sha256": "abc", "commit": "c"})
+    assert "Reading: **fragile**" in md and "| central |" in md and "2020-12-31" in md and "| 2012 |" in md

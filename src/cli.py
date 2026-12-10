@@ -558,6 +558,25 @@ def cmd_m13(args) -> None:
     print(f"wrote {report}")
 
 
+def cmd_m13_survivorship(args) -> None:
+    """M13 item 9 (plan reports/m13-survivorship-plan-2026-12-08.md) on a read-only copy, never the
+    live file: <out>/survivorship.json and .md, with the copy's sha256 and the commit."""
+    import json
+
+    from src import m13, survivorship
+    db, digest = _m13_copy(args)
+    con = m13.open_read_only(str(db))
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    t0 = time.perf_counter()
+    res = survivorship.run(con, args.start, args.end, Path(args.cache or db.parent / "m13-cache"), args.cost_bps)
+    meta = {"run_date": date.today().isoformat(), "db": db.name, "db_sha256": digest, "commit": _commit(),
+            "argv": sys.argv[1:], "seconds": round(time.perf_counter() - t0)}
+    (out / "survivorship.json").write_text(json.dumps({"meta": meta, "result": res}, indent=1, default=str))
+    (out / "survivorship.md").write_text(survivorship.render(res, meta))
+    print(f"wrote {out / 'survivorship.md'} in {meta['seconds']:,}s")
+
+
 def cmd_m13_replay(args) -> None:
     """M13 item 3 replay (reports/m13-3-replay-note-2026-12-03.md) on a read-only copy, never the
     live file: <out>/replay.json, with the copy's sha256, the commit and the invocation."""
@@ -904,6 +923,16 @@ def build_parser() -> argparse.ArgumentParser:
     mm.add_argument("--cache", help="snapshot cache folder (default: m13-cache beside the copy)")
     mm.add_argument("--reports", default="reports")
     mm.set_defaults(func=cmd_m13)
+
+    ms = sub.add_parser("m13-survivorship", help="M13 item 9: the survivorship correction on a read-only copy")
+    ms.add_argument("--db", required=True, help="the read-only copy, named in the output by its sha256")
+    ms.add_argument("--live", required=True, help="the live database file, refused by path and by inode")
+    ms.add_argument("--out", required=True, help="output folder for survivorship.json and .md")
+    ms.add_argument("--start", type=date.fromisoformat, default=date(2012, 1, 31))
+    ms.add_argument("--end", type=date.fromisoformat, default=date(2026, 10, 31))
+    ms.add_argument("--cost-bps", type=float, default=50, help="one-way trading cost")
+    ms.add_argument("--cache", help="snapshot cache folder (default: m13-cache beside the copy, step 5's)")
+    ms.set_defaults(func=cmd_m13_survivorship)
 
     from src import m13_replay
     mr = sub.add_parser("m13-replay", help="M13 item 3: the SIC and lineage replay on a read-only copy (replay note)")
