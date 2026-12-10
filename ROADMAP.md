@@ -1439,8 +1439,11 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
         Pre-2018 10-K Item 5 may give quarterly high and low prices (not verified).
      - First step: a coverage check, with no code change. Map the 200 shadow picks (CIK, as_of) to
        their tickers at the time, then count how many have real 12-month returns in source 1,
-       then in 2. Report the counts. The download of source 1 (about 1-2 GB) is confirmed with the
-       user when it starts.
+       then in 2. Report the counts. The download of source 1 (about 1-2 GB; user's yes
+       2026-12-10) is blocked: every copy found needs an account. The user first signs up for
+       Kaggle (then downloads the WIKI Prices zip into `~/edgar-obsidian-quant-checks/wiki/`) or
+       Nasdaq Data Link (then puts `NASDAQ_DATA_LINK_API_KEY` in `.env`). Claude creates no
+       account and handles no key.
      - Then, if coverage is worth it, a plan note fixed before any run: how a real price replaces
        an assumed return, and what the reading rule (part 5) becomes for the picks still
        unpriced.
