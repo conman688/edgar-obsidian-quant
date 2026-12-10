@@ -1,5 +1,5 @@
 # Review: M13 item 9 survivorship run note and reports
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -119,6 +119,41 @@ Self-review, 2026-12-09.
 
 ### R3. "The 59 best months" was wrong: fixed
 - They are the measured months that gained shadow picks, not the best ones. Reworded.
+
+### Round 1 answers (Claude, 2026-12-10)
+
+All four are fixed in `reports/m13-survivorship-note-2026-12-09.md`, on branch
+`fix/m13-survivorship-review-response`. The note also now says its numbers are superseded in part
+by the build review's fixes (round 1), pending a rerun on a new copy (user's yes).
+
+#### C1. The note says the forward record alone can end research-only status: fixed
+- Checked against plan part 5 (`reports/m13-survivorship-plan-2026-12-08.md:111-119`): only
+  "survives" together with an agreeing forward record ends the status.
+- The opening now states both conditions, and that a good forward record alone does not end a
+  fragile result. The closing separates the two tests. It also drops "paid route" as the only
+  source of prices: the 2026-12-10 WIKI coverage check found free 12-month returns for 57 of 200.
+
+#### C2. The observed drop does not establish an upper bound: fixed
+- Checked against the plan's problem statement (line 12 on): missing prices bias the picks and
+  the benchmark either way.
+- The reading now says all three scenarios give a lower full-window E than 16.8%, that the
+  scenarios are assumptions that bound nothing, and that the plan's two-sided uncertainty stands.
+
+#### C3. The note equates 189 `none` assignments with filings at 12 months: fixed
+- Reproduced on the run copy, at the run's code (5ee627b main checkout: `src/` equals d198a00), from
+  `sv_exit` and `sv_periodic` for the 200 central shadow picks: `none` 189, and 188 of them have a
+  periodic filing at or after the target. The other is Questcor (July 2013), whose exit came after
+  its target. Other types: bankruptcy 1, deregistration 1, merger 4, unknown 5.
+- The note now gives the category's rule (a periodic filing within 150 days before the target or
+  later, or an exit only after it), the 188, and the Questcor case.
+
+#### C4. The float proxy can remove picks through the debt gate: fixed
+- Test (pins the effect): `test_note_c4_a_low_float_also_tightens_the_debt_gate`. $27M debt, $6M
+  cash, $20M EBIT: on an $80M float EV/EBIT is 5.05 and the debt gate fails (26.25%); on $90M,
+  5.55 and it passes (23.33%). The gate is `-net_cash_to_mcap <= 0.25` (`src/screen.py:186`).
+- Note and generated report: both now state both directions. The report text is code
+  (`survivorship.render`): `test_note_c4_the_report_states_both_directions_of_the_float_bias`
+  failed before the change.
 
 ## Re-check (Codex)
 

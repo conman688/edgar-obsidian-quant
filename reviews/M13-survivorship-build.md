@@ -1,5 +1,5 @@
 # Review: M13 item 9, the survivorship correction (build)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -219,6 +219,80 @@ Self-review, 2026-12-09/10, against the plan and the diff.
 - `cli.py`: `ingest exit-index` shares `_ingest_index` with `nt8k-index`, so the messages and
   the failure handling are unchanged for nt8k-index. `m13-survivorship` refuses the live file, as
   `m13` does.
+
+### Round 1 answers (Claude, 2026-12-10)
+
+Branch `fix/m13-survivorship-review-response` from `review/m13-survivorship-post-merge`. Each test
+below was written first and failed on the merged code (10 failed, 51 passed); after the fixes,
+`tests/test_m13_survivorship.py` passes 63 of 63. Effect on the run copy, counted over the 200
+shadow picks of the d198a00 run: C6 removes 92 (Publix 82, Butler National 5, Coronado 2,
+Tropicana Entertainment 2, Monarch Cement 1) and C2 removes 8 (Exxon). The d198a00 numbers are
+superseded; a rerun on a new copy needs the user's yes.
+
+#### C1. Shadow lineage takes effect before the supporting filings are public: fixed
+- Tests: `test_c1_an_edge_is_not_in_force_before_its_filings_are_public` (edge effective
+  2024-08-01, filings 2024-10-01: the predecessor stays in on 2024-09-03, leaves on 2024-10-31 once
+  filed and quoted); `test_c1_an_edge_whose_evidence_comes_after_the_horizon_does_not_hide_an_exit`
+  (a Form 15 in the window stays `deregistration`); `test_c1_an_edge_in_force_by_the_target_is_a_continuation`.
+  The two older tests that inserted bare edges now give them the evidence the rule needs.
+- Fix: both paths use the panel's own rule, `lineage.active_edges_sql`. It now takes the date as
+  an argument (default `$as_of`), so `exit_type_sql` asks for an edge in force at the window's
+  target, and the population for one in force at `$as_of`.
+
+#### C2. Successor-owned price history makes the same security priced and shadow: fixed in part; the rest deferred (user's OK)
+- Tests: `test_c2_a_predecessor_priced_through_its_successors_quotes_is_not_shadow` (a quote under
+  the successor's CIK before the edge's date removes the predecessor from the population);
+  `test_c2_a_successor_quote_with_another_ticker_does_not_price_the_predecessor` (control).
+- Fix: `successor_priced_sql`. A filer is not shadow when a reviewed 1:1 edge names it as
+  predecessor and the successor holds a quote by `$as_of` under a symbol of the edge's class pair.
+  The edge's date is not required: the ticker map already filed the history under the successor,
+  so the security is in the priced panel once. Removes Exxon's 8 shadow picks.
+- Deferred, with the user's OK (2026-12-10, "whatever u suggest" to my recommendation): giving
+  pre-succession quotes to the predecessor, so Exxon can be a priced pick before 2026. This is the
+  price layer, and it moves the priced backtest and M13 as well. ROADMAP item 9 now carries it as
+  its own plan and PR.
+- SKX, MRC and PINC have no current ticker rows. They stay shadow rows, which is the correction's
+  purpose; their real prices are the WIKI/Tiingo work in ROADMAP item 9.
+
+#### C3. An exit-rule change reuses snapshots built under the old rule: fixed
+- Test: `test_c3_a_change_to_the_exit_rules_rebuilds_the_shadow_snapshot`. Same rows, and
+  `DEREGISTRATION_FORMS` loses 15-12G. It now requires one rebuild and the issuer back in the
+  population.
+- Fix: the fingerprint key is the snapshot SQL plus `exit_events_sql()` and `periodic_sql()`, the
+  SQL of the temp tables it reads. The inputs read regardless of date (listing evidence, all lineage
+  columns and classes, security_covers) are hashed undated, so a new row rebuilds every snapshot.
+
+#### C4. An incomplete exit index can price a delisting as continued filing: fixed
+- Tests: `test_c4_an_exit_index_short_of_the_horizon_is_a_coverage_gap` (a quarter never read, and
+  a quarter read only to 11-15 for a horizon to 12-31, are gaps; `require_exit_index` raises);
+  `test_c4_8ks_without_items_in_a_shadow_window_are_counted`.
+- Fix: `exit_index_gaps` and `require_exit_index`. `run()` fails unless every quarter from two
+  years before the first rebalance (floats are up to 456 days old) to the last mature horizon's end
+  has been read through that end. On the run copy, 2011q1-2026q4 pass (2026q4 read 2026-12-09, the
+  horizon ends 2026-10-31). An 8-K with no items read is not guessed at: the count of 12-month
+  shadow windows holding one is reported (`shadow_windows_with_8k_missing_items`, and in the report).
+
+#### C5. A bankruptcy first disclosed in an 8-K amendment is discarded: fixed
+- Test: `test_c5_a_bankruptcy_first_reported_in_an_8k_amendment_counts` (an original with 8.01, an
+  amendment with 1.03, then a Form 15: `bankruptcy`, not `deregistration`).
+- Fix: `exit_events_sql` reads `form IN ('8-K', '8-K/A')`, for every item.
+
+#### C6. A never-exchange-listed issuer supplies 82 of the 200 shadow picks: fixed (user's decision)
+- Decision (user, 2026-12-10): exclude never-listed issuers.
+- Tests: `test_c6_a_never_listed_filer_is_not_in_the_population`;
+  `test_c6_an_exchange_delisting_or_12b_deregistration_is_listing_evidence` (25, 25-NSE, 15-12B).
+- Fix: an unpriced filer needs listing evidence: a common class on a cover (`security_covers`), or
+  a Form 25, 25-NSE or 15-12B at any date (`listed_sql`). Build decision: the date is not required.
+  A listed company files none of these when it lists, only when it leaves. The evidence decides
+  membership, never a return. A priced filer needs none (a quote is the evidence).
+- Effect: 92 of the 200 old shadow picks lose it (listed above). All five companies traded OTC or
+  never traded, which is the plan's stated exclusion.
+
+#### C7. A same-day exit leaves the issuer eligible on later rebalances: fixed
+- Test: `test_c7_an_exit_on_the_floats_filing_day_removes_the_filer` (float and Form 15 both on
+  2024-02-15: out on 2024-02-29 and on the next rebalances). `test_an_exit_before_the_floats_filing_does_not_remove_it`
+  still passes.
+- Fix: the population drops a filer with an exit on or after its float's filing day (`>=`).
 
 ## Re-check (Codex)
 

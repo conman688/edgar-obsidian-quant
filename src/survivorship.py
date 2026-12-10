@@ -7,7 +7,7 @@ returns, for a sensitivity range beside the uncorrected numbers. It never touche
 1. Exits from filings: each window (as_of, target] gets an exit type from 8-K items 1.03, 2.01 with
    5.01 and 3.01, and Forms 25 and 15 (exit_index), or `none` (still filing) or `unknown`.
 2. Shadow candidates: unpriced filers with a public float of $75M or more, screened with the float
-   as their market cap (a lower bound, so EV/EBIT is too).
+   as their market cap (a lower bound: EV/EBIT reads lower and net debt against it higher).
 3. Assumed returns: each shadow row's return is the priced universe's equal-weight return plus the
    scenario's excess for its exit type.
 
@@ -53,7 +53,7 @@ def exit_events_sql() -> str:
     return f"""
     WITH k AS (SELECT cik, filed, {_items('1.03')} AS i103, {_items('2.01')} AND {_items('5.01')} AS merger,
                       {_items('3.01')} AS i301
-               FROM filings_8k WHERE form = '8-K'),
+               FROM filings_8k WHERE form IN ('8-K', '8-K/A')),          -- review C5: an amendment can carry the item
     bk AS (SELECT DISTINCT cik, filed AS d FROM k WHERE i103),
     mg AS (SELECT DISTINCT cik, filed AS d FROM k WHERE merger),
     f25 AS (SELECT DISTINCT cik, filed AS d FROM exit_index WHERE form_type IN {DELISTING_FORMS}),
@@ -77,27 +77,32 @@ def exit_events_sql() -> str:
     """
 
 
+def periodic_sql() -> str:
+    return f"SELECT DISTINCT cik, filed FROM xbrl_facts WHERE form IN {PERIODIC_FORMS}"
+
+
 def prepare(con: duckdb.DuckDBPyConnection) -> None:
     """The temp tables exit_type_sql reads: the exit events and each filer's periodic filing days."""
     con.execute(f"CREATE OR REPLACE TEMP TABLE sv_events AS {exit_events_sql()}")
-    con.execute("CREATE OR REPLACE TEMP TABLE sv_periodic AS "
-                f"SELECT DISTINCT cik, filed FROM xbrl_facts WHERE form IN {PERIODIC_FORMS}")
+    con.execute(f"CREATE OR REPLACE TEMP TABLE sv_periodic AS {periodic_sql()}")
 
 
 def exit_type_sql(source: str) -> str:
     """source rows (cik, as_of, target, ...) plus exit_type for the window (as_of, target].
 
-    - A lineage edge from cik taking effect in the window: `none` (the company continues; plan
-      part 1). Build: by the edge's `effective` date.
+    - A lineage edge from cik in force by the target: `none` (the company continues; plan part 1).
+      In force as the panel's own rule has it (lineage.active_edges_sql at the target): both
+      filings public, 1:1, and a class the successor is quoted under (review C1). An edge whose
+      evidence comes after the target does not hide the window's exit.
     - Else the window's first exit; on one day, the worst (_PRIORITY).
     - Else `none` when an exit comes after the target (plan: it counts as none for that horizon) or
       the filer is still filing at the target (STILL_FILING_DAYS); else `unknown`.
     Needs prepare()."""
+    from src.db.lineage import active_edges_sql
     rank = "CASE e.type " + " ".join(f"WHEN '{t}' THEN {i}" for i, t in enumerate(_PRIORITY)) + " END"
     return f"""
     SELECT s.*,
-           CASE WHEN EXISTS (SELECT 1 FROM issuer_lineage l WHERE l.predecessor_cik = s.cik
-                               AND l.effective > s.as_of AND l.effective <= s.target) THEN 'none'
+           CASE WHEN EXISTS (SELECT 1 FROM ({active_edges_sql('s.target')}) a WHERE a.predecessor_cik = s.cik) THEN 'none'
                 WHEN fe.type IS NOT NULL THEN fe.type
                 WHEN EXISTS (SELECT 1 FROM sv_events e WHERE e.cik = s.cik AND e.d > s.target)
                   OR EXISTS (SELECT 1 FROM sv_periodic p WHERE p.cik = s.cik
@@ -120,7 +125,34 @@ MIN_FLOAT = 75_000_000         # plan: keeps out OTC-only and never-listed filer
 FLOAT_MAX_AGE_DAYS = 456
 
 
+# Review C6 (user, 2026-12-10: exclude never-listed issuers). Evidence of an exchange listing: a
+# common class named on a cover (security_covers), or an exchange's Form 25 or a 12(b)
+# deregistration at any date. Build: the date is not required. A listed company files neither
+# when it lists, only when it leaves; the evidence decides membership, never a return.
+LISTING_FORMS = ("25", "25-NSE", "15-12B")
+
+
+def listed_sql(cik: str) -> str:
+    return f"""(EXISTS (SELECT 1 FROM security_covers c WHERE c.cik = {cik} AND c.kind = 'common')
+             OR EXISTS (SELECT 1 FROM exit_index x WHERE x.cik = {cik} AND x.form_type IN {LISTING_FORMS}))"""
+
+
+def successor_priced_sql(cik: str) -> str:
+    """Review C2: the filer is the predecessor of a reviewed 1:1 edge whose successor holds a quote
+    by $as_of under a symbol of the edge's class pair. Today's ticker map files a security's whole
+    history under its current CIK (XOM under 2115436 from 2010), so the security is in the priced
+    panel already, whatever the edge's date. Build: the edge's date is not required."""
+    return f"""EXISTS (
+        SELECT 1 FROM issuer_lineage l JOIN issuer_lineage_classes k
+          ON k.predecessor_cik = l.predecessor_cik AND k.successor_cik = l.successor_cik
+        WHERE l.predecessor_cik = {cik} AND l.share_ratio = 1
+          AND l.succession_accn IS NOT NULL AND l.cover_accn IS NOT NULL
+          AND EXISTS (SELECT 1 FROM prices p WHERE p.cik = l.successor_cik AND p.price_date <= $as_of
+                        AND upper(p.ticker) = upper(k.symbol)))"""
+
+
 def _population_sql(priced: bool) -> str:
+    from src.db.lineage import active_edges_sql
     cond = "EXISTS" if priced else "NOT EXISTS"
     return f"""
     WITH f AS (
@@ -137,8 +169,11 @@ def _population_sql(priced: bool) -> str:
       AND f.float_usd >= {MIN_FLOAT}
       AND f.float_filed >= CAST($as_of AS DATE) - INTERVAL {FLOAT_MAX_AGE_DAYS} DAY
       AND {cond} (SELECT 1 FROM prices p WHERE p.cik = f.cik AND p.price_date <= $as_of)
-      AND NOT EXISTS (SELECT 1 FROM issuer_lineage l WHERE l.predecessor_cik = f.cik AND l.effective <= $as_of)
-      AND NOT EXISTS (SELECT 1 FROM sv_events e WHERE e.cik = f.cik AND e.d > f.float_filed AND e.d <= $as_of)
+      AND f.cik NOT IN (SELECT predecessor_cik FROM ({active_edges_sql()}))      -- review C1
+      AND NOT {successor_priced_sql('f.cik')}                                      -- review C2
+      AND {'TRUE' if priced else listed_sql('f.cik')}         -- review C6 (a quote is listing evidence)
+      -- review C7: an exit on the float's own filing day has happened too (whole filing days)
+      AND NOT EXISTS (SELECT 1 FROM sv_events e WHERE e.cik = f.cik AND e.d >= f.float_filed AND e.d <= $as_of)
     """
 
 
@@ -148,8 +183,10 @@ def shadow_px_sql() -> str:
     from a filing made within FLOAT_MAX_AGE_DAYS before $as_of. close_raw and ticker are NULL;
     price_date is the float's date.
 
-    Left out (Build): a predecessor of a lineage edge in effect (its successor carries on, priced);
-    a filer with an exit filed after its float's filing and by $as_of (it had already left).
+    Left out (Build): a predecessor of a lineage edge in force (its successor carries on, priced);
+    a predecessor whose security is quoted under its successor's CIK (review C2); a filer with no
+    listing evidence (review C6); a filer with an exit filed on or after its float's filing day and
+    by $as_of (it had already left).
     Needs prepare()."""
     return _population_sql(priced=False)
 
@@ -177,12 +214,17 @@ def shadow_metrics_sql(insider_window_days: int = 90, policy="as_first_reported"
 
 # ---- the corrected run (plan parts 3 and 4) -----------------------------------------------------
 
-# Dated inputs the shadow rows read beyond the priced snapshot's (backtest._DATED_INPUTS): the exit
-# filings and lineage. A new row moves every snapshot from its date on.
+# Inputs the shadow rows read beyond the priced snapshot's (backtest._DATED_INPUTS). A dated row moves
+# every snapshot from its date on; an undated one (day 1900-01-01) moves them all: listing evidence and
+# lineage count whatever their date (review C2, C6).
+_ALWAYS = "DATE '1900-01-01'"
 _SHADOW_INPUTS = {
     "filings_8k": ("filings_8k", "filed", "accn, cik, form, filed, items"),
     "exit_index": ("exit_index", "filed", "quarter, accn, cik, form_type, filed"),
-    "lineage": ("issuer_lineage", "coalesce(effective, DATE '1900-01-01')", "predecessor_cik, successor_cik, effective"),
+    "listing_index": (f"(SELECT * FROM exit_index WHERE form_type IN {LISTING_FORMS})", _ALWAYS, "accn, cik, form_type"),
+    "security_covers": ("security_covers", _ALWAYS, "cik, accn, symbol, title, kind"),
+    "lineage": ("issuer_lineage", _ALWAYS, "issuer_lineage"),
+    "lineage_classes": ("issuer_lineage_classes", _ALWAYS, "issuer_lineage_classes"),
 }
 
 
@@ -225,11 +267,13 @@ def shadow_snapshots(con: duckdb.DuckDBPyConnection, dates, cache_dir, policy="a
     out = shadow_dir(cache_dir, policy)
     out.mkdir(parents=True, exist_ok=True)
     sql = shadow_metrics_sql(insider_window_days, policy)
+    # Review C3: the snapshot SQL reads the temp tables prepare() builds; their SQL is part of the key.
+    key_sql = "\n".join((sql, exit_events_sql(), periodic_sql()))
     hashes_at = _shadow_hashes(con, policy)
     computed = 0
     for d in dates:
         path = out / f"shadow-{d.isoformat()}.parquet"
-        fp = backtest._fingerprint(sql, hashes_at(d))
+        fp = backtest._fingerprint(key_sql, hashes_at(d))
         if path.exists() and (pq.read_schema(path).metadata or {}).get(b"fingerprint") == fp.encode():
             continue
         table = con.sql(sql, params={"as_of": d}).to_arrow_table()
@@ -305,9 +349,37 @@ def counts(con: duckdb.DuckDBPyConnection) -> dict:
         WHERE r.shadow AND r.status = 'shortlist' AND x.m = 12 GROUP BY 1 ORDER BY 1""").fetchall())
     pop_types = dict(con.execute("SELECT exit_type, count(*) FROM sv_exit WHERE m = 12 GROUP BY 1 ORDER BY 1").fetchall())
     status = dict(con.execute("SELECT status, count(*) FROM sv_ranked WHERE shadow GROUP BY 1 ORDER BY 1").fetchall())
+    # Review C4: an 8-K the index lists but whose items were never read can hide an exit.
+    no_items = con.execute("""SELECT count(*) FROM sv_w w WHERE w.m = 12 AND EXISTS (
+        SELECT 1 FROM filings_8k k WHERE k.cik = w.cik AND k.items IS NULL
+          AND k.filed > w.as_of AND k.filed <= w.target)""").fetchone()[0]
     return {"population_avg": pop[0], "population_min": pop[1], "population_max": pop[2],
             "shadow_picks": picks, "months_with_shadow_picks": months_n, "insider_price_check_skipped": skipped,
-            "pick_exit_types_12m": types, "population_exit_types_12m": pop_types, "shadow_status": status}
+            "pick_exit_types_12m": types, "population_exit_types_12m": pop_types, "shadow_status": status,
+            "shadow_windows_with_8k_missing_items": no_items}
+
+
+def exit_index_gaps(con: duckdb.DuckDBPyConnection, first, last) -> list[str]:
+    """Review C4: the quarters from `first` to `last` the exit index has not read through `last` (or
+    the quarter's end). A quarter read on day D holds filings before D."""
+    from datetime import date as _date
+    read = dict(con.execute("SELECT quarter, CAST(indexed_at AS DATE) FROM exit_quarters").fetchall())
+    gaps, y, q = [], first.year, (first.month - 1) // 3 + 1
+    while (y, q) <= (last.year, (last.month - 1) // 3 + 1):
+        end = _date(y + (q == 4), 1 if q == 4 else 3 * q + 1, 1)          # the day after the quarter
+        need = min(end, _date.fromordinal(last.toordinal() + 1))
+        name = f"{y}q{q}"
+        if name not in read or read[name] < need:
+            gaps.append(name)
+        y, q = (y + 1, 1) if q == 4 else (y, q + 1)
+    return gaps
+
+
+def require_exit_index(con: duckdb.DuckDBPyConnection, first, last) -> None:
+    """Fail the run, not price an unread delisting as `none` (review C4)."""
+    gaps = exit_index_gaps(con, first, last)
+    if gaps:
+        raise ValueError(f"exit index not read through {last}: {', '.join(gaps)} (run `ingest exit-index`)")
 
 
 def reading(e_by_scenario: dict) -> str:
@@ -350,6 +422,8 @@ def run(con: duckdb.DuckDBPyConnection, start, end, cache_dir, cost_bps: float =
     draws = draws or m13.DRAWS
     mature_through = mature_through or m13.MATURE_THROUGH
     dates = month_ends(start, end)
+    horizon_end = month_ends(mature_through, _date(mature_through.year + 1, 12, 31))[12]
+    require_exit_index(con, _date(dates[0].year - 2, 1, 1), horizon_end)   # floats up to 456 days back
     build(con, dates, cache_dir)
     windows: dict[str, dict] = {"full": {}, "recent": {}}
     for scen in (None,) + tuple(SCENARIOS):
@@ -394,9 +468,11 @@ def render(res: dict, meta: dict) -> str:
               f"- Exit types of shadow picks (12 months): {c['pick_exit_types_12m']}.",
               f"- Exit types of the population (12 months): {c['population_exit_types_12m']}.",
               f"- Shadow rows by status: {c['shadow_status']}.",
-              "- A shadow row's EV/EBIT rests on its float, a lower bound on market cap: it passes the EV/EBIT "
-              "gate more easily than its true value would (plan part 4). The default has no top N, so this "
-              "only admits rows; it reorders nothing that is kept.", "",
+              "- A shadow row's market cap is its float, a lower bound (plan part 4). That lowers its EV/EBIT, "
+              "so it passes the EV/EBIT gate more easily, and raises its net debt against market cap, so it "
+              "fails the debt gate more easily (review C4). The bias runs both ways. The default has no top N, "
+              "so it changes which rows pass, not their order.",
+              f"- Shadow windows with an 8-K whose items were never read: {c.get('shadow_windows_with_8k_missing_items', 0)}.", "",
               "## Gap per year (population: float of $75M or more)", "",
               "| Year | Population | Unpriced | Gap |", "|---|---|---|---|"]
     lines += [f"| {y} | {g['population']:,} | {g['unpriced']:,} | {_pct(g['gap'])} |" for y, g in res["gap_by_year"].items()]

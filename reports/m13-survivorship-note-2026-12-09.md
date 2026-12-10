@@ -5,7 +5,14 @@ record is `reports/m13-survivorship-2026-12-09.md`; `.json` is its companion. Bo
 
 Reading: **fragile** under the rule the plan fixed before any run (part 5). E is above zero under
 the central scenario (3.8%) and below it under the low one (-2.7%). The 2-3 names stay a research
-list. The forward record from 2026-12-31 is now the only test that could change that.
+list. Under part 5, the status ends only when both hold: a correction that reads "survives" and
+a forward record that agrees. This run is fragile, so a good forward record alone does not end it.
+
+Superseded in part (review round 1, 2026-12-10): the post-merge review fixed the shadow population
+(never-listed issuers such as Publix, 82 of the 200 shadow picks, are out; a security already
+quoted under a successor's CIK, such as Exxon, is not shadowed twice; lineage and same-day exits
+follow the panel's rules; 8-K amendments count). The numbers below are from the d198a00 run. A rerun
+on a new copy, with the user's yes, replaces them.
 
 ## The run
 
@@ -55,7 +62,10 @@ d198a00's. It reproduces all four full-window E values exactly.
 
 - Picks in measured months: 347 under the correction, against 152 before. 195 of them are shadow
   picks (200 in all, 5 in immature months).
-- 189 of the 200 shadow picks were still filing 12 months later (`none`). The central scenario gives
+- 189 of the 200 shadow picks are `none`: no exit inside the 12 months. `none` means a periodic
+  filing within 150 days before the target or after it, or an exit only after the target. 188 of
+  the 189 filed a periodic report at or after the target; the other (Questcor, July 2013) last
+  filed 2014-07-25 and exited 2014-08-14, after its 2014-07-31 target. The central scenario gives
   a `none` row the priced universe's return plus 0%. So under central, most shadow picks earn about
   the benchmark, less the 1% round-trip cost.
 - E therefore falls for two reasons:
@@ -77,9 +87,11 @@ d198a00's. It reproduces all four full-window E values exactly.
 - On the average month-end, 856 unpriced filers have a float of $75M or more (44 to 1,313).
 - The shadow rows pass the screen 200 times in 120 months. None of them had a close for the
   insider price check, so it was skipped for all 200.
-- A shadow row ranks on its float, a lower bound on market cap. So it passes the EV/EBIT gate more
-  easily than its true value would. The default variant has no top N, so this admits rows but
-  reorders none.
+- A shadow row ranks on its float, a lower bound on market cap. That cuts both ways: its EV/EBIT
+  reads lower, so it passes the EV/EBIT gate more easily, and its net debt against market cap reads
+  higher, so it fails the debt gate more easily. For example, $21M net debt and $20M EBIT on an
+  $80M float give EV/EBIT 5.05 but debt 26.25% (fails the 25% gate); on $90M, 5.55 and 23.33% (both
+  pass). The default variant has no top N, so this changes which rows pass, not their order.
 - Exits within 12 months:
   - Shadow picks: merger 4, unknown 5, bankruptcy 1, deregistration 1, none 189.
   - Whole population: merger 18,448, delisting 5,460, bankruptcy 3,156, deregistration 2,411,
@@ -90,18 +102,22 @@ d198a00's. It reproduces all four full-window E values exactly.
 
 ## Reading
 
-- **Fragile.** The step 5 result was an upper bound, and under assumptions that are plainly
-  plausible it shrinks to a few points (central 3.8%) or below zero (low -2.7%). No corrected
-  interval in the full window except the high one excludes zero.
+- **Fragile.** Under all three fixed scenarios, full-window E is lower than step 5's 16.8%: a few
+  points under central (3.8%) and below zero under low (-2.7%). The scenarios are assumptions, not
+  measurements, so this bounds nothing: the plan's point stands that the missing prices can bias
+  both the picks and the benchmark either way. No corrected interval in the full window except the
+  high one excludes zero.
 - The plan's fixed consequence holds: "fragile" keeps the research-only status of the 2-3 names.
   No table value or rule was changed after the run.
 - Two things stand out without changing the reading:
   - The full window includes 2012-2016, where 47% to 55% of the population had no price. The
     recent window holds up better (central 6.0%, low 2.7%), but on 46 months and with intervals
     that contain zero.
-  - The question that decides the result is whether unpriced picks that keep filing beat their
-    benchmark. The free data cannot answer it. Only prices for those names (the paid route,
-    ROADMAP item 9, the user's call) or the forward record can.
+  - The question that decides the correction is whether unpriced picks that keep filing beat
+    their benchmark. Real prices for those names answer it. Free ones exist for part of them: the
+    2026-12-10 WIKI coverage check (ROADMAP item 9) found 12-month returns for 57 of the 200. The
+    forward record is a separate test: part 5 needs it to agree with a "survives" correction, and it
+    cannot stand in for one.
 
 ## Files
 
