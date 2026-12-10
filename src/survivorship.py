@@ -37,6 +37,9 @@ FIRST_DAYS = 365               # Build: "no merger or bankruptcy first" looks ba
 # target or any time after it. The longest regular gap is a Q3 10-Q (mid-November) to the 10-K
 # (end of March), about 137 days.
 STILL_FILING_DAYS = 150
+# Self-review R1: every periodic report counts as still filing, not only 10-K and 10-Q.
+PERIODIC_FORMS = ("10-K", "10-Q", "10-K/A", "10-Q/A", "10-KT", "10-KT/A", "20-F", "20-F/A", "40-F",
+                  "40-F/A")
 DELISTING_FORMS = ("25", "25-NSE")
 DEREGISTRATION_FORMS = ("15-12B", "15-12G", "15-15D")
 
@@ -78,7 +81,7 @@ def prepare(con: duckdb.DuckDBPyConnection) -> None:
     """The temp tables exit_type_sql reads: the exit events and each filer's periodic filing days."""
     con.execute(f"CREATE OR REPLACE TEMP TABLE sv_events AS {exit_events_sql()}")
     con.execute("CREATE OR REPLACE TEMP TABLE sv_periodic AS "
-                "SELECT DISTINCT cik, filed FROM xbrl_facts WHERE form IN ('10-K', '10-Q')")
+                f"SELECT DISTINCT cik, filed FROM xbrl_facts WHERE form IN {PERIODIC_FORMS}")
 
 
 def exit_type_sql(source: str) -> str:

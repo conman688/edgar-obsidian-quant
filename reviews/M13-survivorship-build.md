@@ -1,11 +1,11 @@
 # Review: M13 item 9, the survivorship correction (build)
-Status: awaiting-review
+Status: resolved (self-review, Claude; Codex out)
 
 ## Request (Claude)
 
 - Branch: `feat/m13-survivorship`
 - Diff: `git diff a20fff1..feat/m13-survivorship`
-- Tests: `tests/test_m13_survivorship.py` (38 new); full suite: see "How to verify".
+- Tests: `tests/test_m13_survivorship.py` (46 new); full suite: see "How to verify".
 
 ### Why
 - Plan: `reports/m13-survivorship-plan-2026-12-08.md` (the user, 2026-12-08: "Yes, write the plan";
@@ -50,7 +50,7 @@ Status: awaiting-review
    already computes it; a shadow row's return is the priced universe's plus the excess.
 
 ### How to verify
-- `uv run pytest -q tests/test_m13_survivorship.py`: 38 passed.
+- `uv run pytest -q tests/test_m13_survivorship.py`: 46 passed.
 - Dry check on the step 5 copy (read-only, 14 December month-ends 2012-2025, no E or H computed;
   Forms 25 and 15 are not in the copy, so no delisting or deregistration can appear):
   `~/edgar-obsidian-quant-checks/m13-survivorship-dry-2026-12-09/dry.out` (921 s).
@@ -80,11 +80,41 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+_Codex was out (back about 2026-12-10/11). The user, 2026-12-10: "do self reviews, codex not back
+till tomorrow." Self-review by Claude below; Codex may still review later if the user wants._
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Self-review, 2026-12-09/10, against the plan and the diff.
+
+### R1. "Still filing" counted only 10-K and 10-Q: fixed
+- Severity: medium (wrong exit type, so a wrong assumed return).
+- Where: `src/survivorship.py` `prepare()`, `sv_periodic`.
+- Evidence: a 20-F, 40-F or 10-KT filer (or one whose last periodic filing is an amendment) read
+  `unknown` (-50% central) instead of `none`. On the step 5 copy, 95 float filers have no 10-K or
+  10-Q at all. `xbrl_facts` forms on that copy (filers): 10-Q 15,176; 10-K 14,067; 10-Q/A 5,294;
+  10-K/A 4,513; 20-F 1,777; 20-F/A 638; 10-KT 300; 40-F 263; 40-F/A 87; 10-KT/A 31.
+- Test: `test_every_periodic_form_counts_as_still_filing` (8 forms) failed before the fix.
+- Fix: `PERIODIC_FORMS` holds all ten forms above. `sv_periodic` feeds only `sv_exit`, which is
+  not cached, so no snapshot cache changes.
+
+### Checked, no finding
+- Benchmark: every row with a known return, shadow rows included (plan line 103).
+- `exit_events_sql` and `exit_type_sql` match plan part 1.
+- Population is point-in-time: float filed by as_of; exits after the float's filing and by as_of
+  are left out; lineage predecessors with `effective` <= as_of are left out.
+- `shadow_panel_sql`: one correlated subquery per horizon, keyed (cik, as_of, m); `sv_exit` is
+  unique on that key, so each row gets one return or NULL.
+- `counts.insider_price_check_skipped` (`n_insiders IS NOT NULL` among shadow picks) is exact,
+  not a proxy. A shadow row has no close by as_of, and every buy it counts has txn_date <= filed
+  <= as_of. So the ASOF join in `_open_market_trade` finds no close, and every one skips the check.
+- `_shadow_hashes`: every table the shadow SQL reads beyond the priced snapshot is fingerprinted.
+  These are `filings_8k` (accn, cik, form, filed, items), `exit_index` (form_type, cik, filed) and
+  `issuer_lineage`. `companies`, `prices` and `xbrl_facts` are already in the base hashes.
+  `base(d)` returns a new list on each call, so the append does not leak between dates.
+- `cli.py`: `ingest exit-index` shares `_ingest_index` with `nt8k-index`, so the messages and
+  the failure handling are unchanged for nt8k-index. `m13-survivorship` refuses the live file, as
+  `m13` does.
 
 ## Re-check (Codex)
 

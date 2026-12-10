@@ -182,6 +182,15 @@ def test_still_filing_is_none_and_stopping_is_unknown(con):
     assert exit_type(con) == "unknown"
 
 
+@pytest.mark.parametrize("form", ["10-K/A", "10-Q/A", "10-KT", "10-KT/A", "20-F", "20-F/A",
+                                  "40-F", "40-F/A"])
+def test_every_periodic_form_counts_as_still_filing(con, form):
+    """Self-review R1: 20-F and 40-F filers (and a filer whose last filing is an amendment or a
+    transition report) are still filing; only 10-K and 10-Q counted, so they read unknown (-50%)."""
+    periodic(con, date(2021, 2, 1), form=form)
+    assert exit_type(con) == "none"
+
+
 def test_an_exit_after_the_horizon_counts_as_none(con):
     eight_k(con, date(2021, 7, 1), "1.03")
     assert exit_type(con) == "none"
