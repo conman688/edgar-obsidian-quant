@@ -1399,7 +1399,9 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
    Next: with the user's yes, `ingest nt8k-index` and `ingest 13dg` for 2012q2-q4 on live, check
    the quarter table, then ask the yes for the step 5 copy.
 9. Optional (user, 2026-12-05): a survivorship correction for the backtest. The user decides after
-   reading the M13 item 3 replay report. Not built. Plan written (user, 2026-12-08: "Yes, write the
+   reading the M13 item 3 replay report. Done 2026-12-09: built (#120), run on a new copy; reading
+   **fragile** (central E 3.8%, low -2.7%), so the 2-3 names stay a research list
+   (`reports/m13-survivorship-note-2026-12-09.md`). Plan written (user, 2026-12-08: "Yes, write the
    plan"): `reports/m13-survivorship-plan-2026-12-08.md`. It adds shadow candidates from unpriced
    filers (public float of $75M or more, float as a lower-bound market cap) and exits dated from
    filings (8-K 1.03, 2.01+5.01, 3.01; Forms 25 and 15), with low, central and high assumed exit
@@ -1610,7 +1612,7 @@ ran 1,438 tests in 34m40s; #15 took 37m37s.
 | Risk | Impact | Mitigation |
 |---|---|---|
 | yfinance is unofficial and can break or rate-limit | No prices, no screen | Wrap behind one loader; Stooq or Tiingo free tier as fallback |
-| Survivorship bias from missing delisted prices | Backtest can look better or worse than reality: picks and benchmark both lack delisted names (M13 run) | Report the gap; no number bounds the bias; optional correction: Order, item 9 |
+| Survivorship bias from missing delisted prices | Backtest can look better or worse than reality: picks and benchmark both lack delisted names (M13 run) | Report the gap. Correction (item 9, run 2026-12-09): fragile, E 16.8% falls to 3.8% (central) and -2.7% (low) |
 | 10b5-1 XML element unconfirmed | Plan trades counted as conviction | Verify on real filings in M3; footnote check stays as backup |
 | Multi-class share counts unreliable in companyfacts | Wrong market cap | Flag multi-class filers; manual check for shortlisted ones |
 | Filer tagging errors | Silent bad ratios | Quarantine rules plus accession-level traceability |
