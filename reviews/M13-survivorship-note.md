@@ -1,5 +1,5 @@
 # Review: M13 item 9 survivorship run note and reports
-Status: awaiting-review
+Status: resolved (self-review, Claude; Codex out)
 
 ## Request (Claude)
 
@@ -29,11 +29,37 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes findings here._
+_Codex was out (back about 2026-12-10/11). The user, 2026-12-09: "U have my permission to merge as
+long as you think its ready." Self-review by Claude below._
 
 ## Response (Claude)
 
-_Claude answers each finding here._
+Self-review, 2026-12-09.
+
+### Checked, no finding
+- Both copied reports are `cmp`-identical to the run's `out/`.
+- Every E, H and interval in the note's first table matches `survivorship.json` (windows full and
+  recent, four rows each). So do the state counts (140/26 and 84/82; 46 and 40) and the gap per
+  year quoted (29.0% in 2021, 4.4% in 2026; 47% to 55% in 2012-2016).
+- The decomposition table matches `decomp/decomp.out` and `decomp.json`. Its four full-window E
+  values equal the report's to every digit.
+- Picks 347 (195 shadow) and 152, from `decomp.json`. The 200 shadow picks, 120 months, skipped
+  insider check and exit counts match the JSON's counts.
+- `git diff d198a00 5ee627b -- src/` is empty, so the decomposition ran the run's code.
+- The reading applies plan part 5 to the full-window E (low -2.7% <= 0, central 3.8% > 0), so it
+  is fragile. No rule or table value was changed.
+
+### R1. "The 56 new months count at about minus the cost (-2.5%)": fixed
+- Checked per month (`decomp.json`, central): the median is -0.4%, and 2 of the 56 fall below -5%.
+  The worst is -95.5%, the month with the one bankruptcy pick. The mean is pulled by those two, not
+  by the cost. The note now says so.
+
+### R2. "The low `none` row is what turns E negative" was not tested: fixed
+- No counterfactual run isolated the `none` row. The note now states only what was counted: 189
+  of 200 shadow picks are `none`, and that row runs from -20% to +20%.
+
+### R3. "The 59 best months" was wrong: fixed
+- They are the measured months that gained shadow picks, not the best ones. Reworded.
 
 ## Re-check (Codex)
 

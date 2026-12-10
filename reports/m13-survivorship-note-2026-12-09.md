@@ -59,15 +59,18 @@ d198a00's. It reproduces all four full-window E values exactly.
   a `none` row the priced universe's return plus 0%. So under central, most shadow picks earn about
   the benchmark, less the 1% round-trip cost.
 - E therefore falls for two reasons:
-  - The 59 best months shared their winners with picks assumed to be average, and their E halves
-    (27.1% to 14.0%).
-  - The 56 months that were empty now count at about minus the cost (-2.5%).
+  - In the 59 measured months that gained shadow picks, the priced winners now share the month
+    with picks assumed to be average. Their E halves, from 27.1% to 14.0%.
+  - The 56 months that were empty now count, at a median of -0.4% each. Their mean is -2.5%
+    because 2 of the 56 fall below -5%. The worst month, -95.5%, holds the one shadow pick with a
+    bankruptcy exit.
 - The benchmark moved little: -0.9 points on the shared months under central (-6.1 under low, +4.3
   under high).
 - What this means: the correction does not measure the unpriced picks. It assigns them a return
-  from a fixed table, and the table, not the data, sets most of the corrected E. The low
-  scenario's `none` row (-20%) is what turns E negative. The high scenario's `none` row (+20%)
-  makes nearly every shadow pick a hit, so H there (76.9%) says little.
+  from a fixed table, and the table, not the data, sets most of the corrected E. The `none` row
+  carries the most weight: 189 of the 200 shadow picks are `none`, and that row moves from -20%
+  (low) to +20% (high). Under high, nearly every shadow pick is a hit, so H there (76.9%) says
+  little.
 
 ## What the shadow rows add
 
