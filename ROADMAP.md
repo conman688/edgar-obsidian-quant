@@ -1420,6 +1420,33 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
      bankruptcy or exchange delisting). This gives a sensitivity range, not the true return.
    - Paid route: a price history that keeps delisted names. This reverses the 2026-11-25 decision,
      so it is the user's call.
+   - Next (user, 2026-12-10: try the free sources; start 2026-12-11). The run's reading is fragile
+     because 200 shadow picks have assumed returns, and 189 of them were still filing 12 months
+     later. Real prices for those picks would replace the assumption. The sources found
+     (2026-12-10 web search; none checked hands-on yet; all free, so the 2026-11-25 decision
+     stands):
+     1. Quandl WIKI Prices archive (Kaggle mirrors): about 3,000 US stocks with delisted names,
+        frozen in March 2018. It covers 2012-2017, where the gap is 47-55%. Its names lean
+        larger. Check the licence before use.
+     2. Tiingo free tier: about 500 symbols a month (third-party figure), said to keep delisted
+        names. A delisted symbol reportedly keeps returning a row each day at its last price with
+        volume 0, so those rows are dropped. It needs a free account, made by the user.
+     3. Kaggle "Arandkei Historical Delisted Assets Archive": daily prices for delisted names,
+        CC BY 4.0. Its coverage and source are not documented.
+     4. BlackFalconData `delisted-stocks-list` (GitHub): 36,000+ delisted names with ticker, CIK
+        and dates, from EDGAR. No prices; it maps a shadow pick's CIK to its old ticker.
+     5. EDGAR itself: merger filings state the deal price per share (exact merger exits).
+        Pre-2018 10-K Item 5 may give quarterly high and low prices (not verified).
+     - First step: a coverage check, with no code change. Map the 200 shadow picks (CIK, as_of) to
+       their tickers at the time, then count how many have real 12-month returns in source 1,
+       then in 2. Report the counts. The download of source 1 (about 1-2 GB; user's yes
+       2026-12-10) is blocked: every copy found needs an account. The user first signs up for
+       Kaggle (then downloads the WIKI Prices zip into `~/edgar-obsidian-quant-checks/wiki/`) or
+       Nasdaq Data Link (then puts `NASDAQ_DATA_LINK_API_KEY` in `.env`). Claude creates no
+       account and handles no key.
+     - Then, if coverage is worth it, a plan note fixed before any run: how a real price replaces
+       an assumed return, and what the reading rule (part 5) becomes for the picks still
+       unpriced.
    - Check: E and H with and without the correction on one copy, with the gap still reported.
    - Review 2026-12-05 (Opus subagents; reviewer measurements, not re-run by Claude): every
      `tickers` row is SEC's current list, so no priced series ends before 2026-10. Among filers
