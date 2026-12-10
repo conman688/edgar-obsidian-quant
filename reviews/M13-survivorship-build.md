@@ -224,7 +224,7 @@ Self-review, 2026-12-09/10, against the plan and the diff.
 
 Branch `fix/m13-survivorship-review-response` from `review/m13-survivorship-post-merge`. Each test
 below was written first and failed on the merged code (10 failed, 51 passed); after the fixes,
-`tests/test_m13_survivorship.py` passes 63 of 63. Effect on the run copy, counted over the 200
+`tests/test_m13_survivorship.py` passes 64 of 64. Effect on the run copy, counted over the 200
 shadow picks of the d198a00 run: C6 removes 92 (Publix 82, Butler National 5, Coronado 2,
 Tropicana Entertainment 2, Monarch Cement 1) and C2 removes 8 (Exxon). The d198a00 numbers are
 superseded; a rerun on a new copy needs the user's yes.
@@ -268,8 +268,12 @@ superseded; a rerun on a new copy needs the user's yes.
   `test_c4_8ks_without_items_in_a_shadow_window_are_counted`.
 - Fix: `exit_index_gaps` and `require_exit_index`. `run()` fails unless every quarter from two
   years before the first rebalance (floats are up to 456 days old) to the last mature horizon's end
-  has been read through that end. On the run copy, 2011q1-2026q4 pass (2026q4 read 2026-12-09, the
-  horizon ends 2026-10-31). An 8-K with no items read is not guessed at: the count of 12-month
+  has been read through that end. A quarter counts as whole by the ingest's own rule
+  (`form_index.read_through`: no EDGAR business day after its bound). The first rerun (2026-12-10)
+  showed that the bound alone wrongly flags 19 whole quarters whose bound is a weekend or holiday
+  (2024q2 read to Saturday 06-29). `test_c4_a_whole_quarter_whose_bound_is_a_weekend_is_read` failed,
+  then passed. The window now starts at the first rebalance less 456 days (2010-11-01). On the
+  2026-12-10 copy that leaves one gap, 2010q4, which the 2026-12-09 ingest (2011q1 on) never read. An 8-K with no items read is not guessed at: the count of 12-month
   shadow windows holding one is reported (`shadow_windows_with_8k_missing_items`, and in the report).
 
 #### C5. A bankruptcy first disclosed in an 8-K amendment is discarded: fixed

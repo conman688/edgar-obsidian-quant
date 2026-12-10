@@ -361,15 +361,19 @@ def counts(con: duckdb.DuckDBPyConnection) -> dict:
 
 def exit_index_gaps(con: duckdb.DuckDBPyConnection, first, last) -> list[str]:
     """Review C4: the quarters from `first` to `last` the exit index has not read through `last` (or
-    the quarter's end). A quarter read on day D holds filings before D."""
+    the quarter's end). A quarter whose bound leaves no EDGAR business day is whole (the ingest's
+    own rule, form_index.read_through); otherwise a quarter read on day D holds filings before D."""
     from datetime import date as _date
+
+    from src.ingestion.form_index import read_through
+    whole = read_through(con, "exit_quarters")
     read = dict(con.execute("SELECT quarter, CAST(indexed_at AS DATE) FROM exit_quarters").fetchall())
     gaps, y, q = [], first.year, (first.month - 1) // 3 + 1
     while (y, q) <= (last.year, (last.month - 1) // 3 + 1):
         end = _date(y + (q == 4), 1 if q == 4 else 3 * q + 1, 1)          # the day after the quarter
         need = min(end, _date.fromordinal(last.toordinal() + 1))
         name = f"{y}q{q}"
-        if name not in read or read[name] < need:
+        if name not in whole and (name not in read or read[name] < need):
             gaps.append(name)
         y, q = (y + 1, 1) if q == 4 else (y, q + 1)
     return gaps
@@ -423,7 +427,8 @@ def run(con: duckdb.DuckDBPyConnection, start, end, cache_dir, cost_bps: float =
     mature_through = mature_through or m13.MATURE_THROUGH
     dates = month_ends(start, end)
     horizon_end = month_ends(mature_through, _date(mature_through.year + 1, 12, 31))[12]
-    require_exit_index(con, _date(dates[0].year - 2, 1, 1), horizon_end)   # floats up to 456 days back
+    # An exit after a float's filing removes the filer: the earliest float is FLOAT_MAX_AGE_DAYS back.
+    require_exit_index(con, _date.fromordinal(dates[0].toordinal() - FLOAT_MAX_AGE_DAYS), horizon_end)
     build(con, dates, cache_dir)
     windows: dict[str, dict] = {"full": {}, "recent": {}}
     for scen in (None,) + tuple(SCENARIOS):

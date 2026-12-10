@@ -590,3 +590,12 @@ def test_note_c4_a_low_float_also_tightens_the_debt_gate(con, float_usd, ev_ebit
     r = shadow_rows(con)[SHADOW]
     assert r["ev_ebit"] == pytest.approx(ev_ebit) and r["pass_ev_ebit"] is True
     assert r["pass_debt"] is passes_debt
+
+
+def test_c4_a_whole_quarter_whose_bound_is_a_weekend_is_read(con):
+    """Rerun 2026-12-10: 2024q2's bound is Saturday 06-29 (no EDGAR business day after it), so the
+    quarter is whole. exit_index_gaps flagged it, and 22 such quarters, from the bound alone."""
+    from src import survivorship as sv
+    con.execute("INSERT INTO exit_quarters VALUES ('2024q2', 0, '0', 0, TIMESTAMP '2026-12-05 08:29:47', "
+                "TIMESTAMP '2024-06-29', 'full-index')")
+    assert sv.exit_index_gaps(con, date(2024, 4, 30), date(2024, 6, 30)) == []
