@@ -1,5 +1,5 @@
 # Review: M13 item 9, the survivorship correction (build)
-Status: resolved (self-review, Claude; Codex out)
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -80,8 +80,112 @@ Status: resolved (self-review, Claude; Codex out)
 
 ## Findings (Codex)
 
-_Codex was out (back about 2026-12-10/11). The user, 2026-12-10: "do self reviews, codex not back
-till tomorrow." Self-review by Claude below; Codex may still review later if the user wants._
+Post-merge review of `a20fff1..d198a00` against plan parts 1–5 and AGENTS.md, 2026-12-10.
+
+### C1. Shadow lineage takes effect before the supporting filings are public
+- Severity: high (look-ahead and wrong shortlist)
+- Where: `src/survivorship.py:99`, `src/survivorship.py:140`, `src/db/lineage.py:94`
+- Evidence: Both shadow paths use the bare effective date. They bypass the lineage rule that
+  requires the succession and cover filings, 1:1 evidence and the priced class. In memory,
+  inserting an August 1 edge with both filings dated October 1 removes the predecessor from
+  the September 3 population immediately. The same bare edge can override an actual exit in a
+  horizon that ends before the evidence is filed. Existing tests insert an edge without evidence.
+- Test: Extend the lineage cases in `tests/test_m13_survivorship.py` with an otherwise admissible
+  edge and a matching priced class. Assert that the predecessor remains eligible before the
+  later filing and that the edge cannot override a conflicting exit in a horizon ending before
+  then. Check the first date when all evidence and the priced class qualify.
+
+### C2. Successor-owned price history makes the same security priced and shadow
+- Severity: high (wrong picks and double weight in the benchmark)
+- Where: `src/ingestion/reference.py:19`, `src/ingestion/prices.py:64`,
+  `src/ingestion/prices.py:225`, `src/survivorship.py:139`, `src/survivorship.py:285`
+- Evidence: The loader gets the current SEC ticker mapping and attaches the entire downloaded
+  series to that CIK. On the read-only run copy, `XOM` maps to successor 2115436. All 4,260 XOM
+  closes (2010-01-04 to 2026-12-09) sit under it. Predecessor 34088 has zero closes and appears
+  as eight shadow picks in the cache (March 2013 to September 2023). The priced panel has a
+  measured 12-month return for successor-CIK XOM in all eight of those months, years before
+  the reviewed July 2026 succession. The benchmark therefore counts both the measured series and
+  its assumed shadow counterpart, and the shadow pick uses the assumed return. SKX, MRC and PINC
+  also have issuer profiles and loaded facts but no current ticker rows or stored quotes on this
+  copy, so the default loader cannot queue them. Their historical prices require another source
+  or a historical ticker path.
+- Test: Seed a reviewed succession and a continuous quote series held on the successor's CIK,
+  including quotes before that CIK takes over. Assert one benchmark observation per security and
+  a measured return for a qualifying predecessor across the transition. Keep C1's point-in-time
+  evidence rule when resolving historical ownership of the stored quotes.
+
+### C3. An exit-rule change reuses snapshots built under the old rule
+- Severity: high (wrong shortlist on a warm cache)
+- Where: `src/survivorship.py:80`, `src/survivorship.py:189`, `src/survivorship.py:227`
+- Evidence: The shadow Parquet fingerprint covers the final SQL and the raw rows. Its SQL names
+  `sv_events`, so the fingerprint omits the SQL that builds that table. I cached a month in which
+  a Form 15 excluded the issuer, then changed only the event derivation to drop that classification.
+  The fresh population contained the issuer. The warm cache reported zero snapshots rebuilt and
+  retained the old population. A fix to the event rules can therefore give different picks on
+  the same inputs depending on whether the cache is warm.
+- Test: Extend `test_shadow_snapshots_are_cached_by_their_inputs` with unchanged raw rows and a
+  changed event derivation. Require one rebuild and the same issuer set as an empty cache.
+
+### C4. An incomplete exit index can silently price a delisting as continued filing
+- Severity: medium (wrong assumed return and missing coverage disclosure)
+- Where: `src/survivorship.py:61`, `src/survivorship.py:99`, `src/survivorship.py:365`
+- Evidence: The run uses Form 25/15 rows without checking the index bounds for the window.
+  With a 3.01 and a recent periodic filing, an unread Form 25 quarter yields `none` (central
+  +0% excess). Once that quarter is loaded, the same window can become `delisting` (-50%).
+  A quarter count and min/max do not distinguish a quarter read through the target from a partial
+  read. An 8-K listed in the index with missing submissions items is also ignored by the exit
+  classifier. On the run copy, that latter gap touches 10 mature shadow issuer-months in the
+  benchmark and zero shadow picks.
+- Test: Use the delisting fixture with a recent periodic filing and a horizon extending past the
+  exit index's read bound. Require an explicit coverage gap (or a clear run failure) until the
+  required window is covered. Verify the confirmed delisting after loading the complete index.
+
+### C5. A bankruptcy first disclosed in an 8-K amendment is discarded
+- Severity: medium (wrong exit type and assumed return)
+- Where: `src/survivorship.py:54`, `src/survivorship.py:68`
+- Evidence: The source keeps 8-K/A rows, but the exit query hard-codes `form = '8-K'`. In memory,
+  a September 1 amendment carrying Item 1.03 followed by a November 2 Form 15 comes out
+  `deregistration` (-25% central) instead of `bankruptcy` (-95%). The run copy has original-8-K
+  gaps of this shape. For example, accession `0000922475-16-000090` has amended Item 1.03, with no
+  original 8-K carrying that item for the CIK in the preceding year.
+- Test: Add an original report with no Item 1.03 and an amendment that supplies it. Verify that
+  the bankruptcy applies from the amendment's filing date and a later Form 15 does not replace it.
+
+### C6. A never-exchange-listed issuer supplies 82 of the 200 shadow picks
+- Severity: high (wrong research shortlist for the population described by the plan)
+- Where: `reports/m13-survivorship-plan-2026-12-08.md:75`, `src/survivorship.py:135`
+- Evidence: The float threshold has no listing check. The request already identifies Publix as
+  a dry-run example. The full-run cache and the #124 coverage check show its scale: CIK 81061
+  accounts for 82 of 200 shadow picks (41%). The coverage check found another two picks without
+  an exchange ticker. These observations have assumed returns in the sensitivity run despite the
+  plan's stated exclusion of never-listed filers. The $75M rule alone provides no such exclusion.
+- Test: Use otherwise identical large-float firms with verified listed and unlisted histories at
+  the rebalance date. Establish the intended population with the user if keeping the float-only
+  definition, then pin that rule and quantify how the decision changes the run.
+
+### C7. A same-day exit leaves the issuer eligible on later rebalances
+- Severity: high (wrong shortlist)
+- Where: `src/survivorship.py:108`, `src/survivorship.py:141`
+- Evidence: The population excludes exits strictly later than the float filing. An exit on its
+  filing date qualifies as neither a past exit in the population query nor an exit outcome from
+  that day forward. In memory, a February 15 Form 15 on the date of the latest float filing
+  still leaves the issuer eligible on September 3. The data uses whole filing days, and the
+  existing outcome-window test puts an exit on the rebalance date before the window.
+- Test: Add a same-day float and Form 15, then check the issuer is excluded on that date and on a
+  later rebalance. Keep the existing case in which a later float filing follows an earlier exit.
+
+### Checks completed
+
+- The float uses the newest USD observation available by the rebalance date, rejects a period end
+  after its filing date, and admits a filing 456 days old while rejecting it at 457 days. This
+  verifies the build's disclosed filing-age convention.
+- The benchmark takes an equal-weight average across every priced and shadow row with a known
+  return, including failed and quarantined rows. The scenario lookup adds the specified excess to
+  the priced benchmark. C2 concerns which securities enter that input.
+- Migration 30 is append-only. The index fixture exercises the daily fallback and no-write
+  handling for malformed bodies. The CLI shares the read-only copy guard with M13.
+- `tests/test_m13_survivorship.py`: 46 passed. Copy queries were read-only. The live database was
+  not opened and the backtest was not rerun.
 
 ## Response (Claude)
 
