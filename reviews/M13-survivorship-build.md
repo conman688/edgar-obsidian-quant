@@ -1,0 +1,83 @@
+# Review: M13 item 9, the survivorship correction (build)
+Status: awaiting-review
+
+## Request (Claude)
+
+- Branch: `feat/m13-survivorship`
+- Diff: `git diff a20fff1..feat/m13-survivorship`
+- Tests: `tests/test_m13_survivorship.py` (38 new); full suite: see "How to verify".
+
+### Why
+- Plan: `reports/m13-survivorship-plan-2026-12-08.md` (the user, 2026-12-08: "Yes, write the plan";
+  build after step 5). Step 5 ran 2026-12-09 on copy `edgar-snapshot-2026-12-09.duckdb`
+  (sha256 f2d3e1a6..., code a20fff1). The user, 2026-12-09: "do whatever is appropriate next".
+- Nothing here runs on live. Two later steps each need the user's explicit yes: loading Forms 25
+  and 15 onto live (`ingest exit-index`, plan step 3), and a new copy for the run (plan step 4:
+  step 5 has already run on its copy, and that copy predates migration 30 and the Form 25/15 rows).
+
+### What changed
+- Part 1, `src/ingestion/nt8k_index.py`: a `Spec` (index table, quarters table, forms kept) for
+  the whole-body read. `NT8K` is the old behaviour (default everywhere); `EXITS` keeps Forms 25,
+  25-NSE, 15-12B, 15-12G and 15-15D in `exit_index`/`exit_quarters` (migration 30, same shape as
+  nt8k). `ingest exit-index` shares `_ingest_index` with `ingest nt8k-index`, so the daily-index
+  rebuild of a header-only quarter works for both. `form_index.read_through` accepts `exit_quarters`.
+- Part 2, `src/survivorship.py` `exit_events_sql` / `exit_type_sql`: plan part 1's exit types.
+- Part 3: `valuation_sql(px=...)` and `metrics_sql(shadow_px=...)` take an optional px source.
+  With none, the SQL text is byte-identical (the pinned `metrics_sql` hash test still passes), so
+  the live screen and every priced snapshot cache are unchanged. `shadow_px_sql` is the population;
+  `shadow_metrics_sql` screens it with the float as market cap.
+- Part 4: `build` / `shadow_panel_sql` / `months` / `run` / `render`, and `m13-survivorship`
+  (read-only copy only, refused by path and inode as `m13` is).
+
+### Build decisions the plan leaves open (each is marked "Build:" in the code)
+1. "Unpriced" is no close in `prices` by as_of (the plan's table used the float date).
+2. The float is the newest `dei:EntityPublicFloat` (USD) filed by as_of, from a filing made within
+   456 days (15 months). Aged by its filing, not its date: a 10-K states the float at the end of
+   the second quarter before it, so by date a current float is up to about 18 months old. The first
+   build aged it by date; the dry check found 534 filers on 2012-12-31 against about 2,500, and a
+   failing test came first. On one filing with several values, the largest.
+3. Left out of the population: a predecessor of a lineage edge with `effective` <= as_of, and a
+   filer with an exit filed after its float's filing and by as_of (it had already left).
+4. Shadow rows drop the issues about a quote or a share count (`SHADOW_DROP`); every other issue
+   still quarantines. `nonpositive_ev` is re-checked on the float-based EV.
+5. "No merger or bankruptcy first" (Form 15) looks back 365 days. "Still filing" is a 10-K or 10-Q
+   filed no more than 150 days before the window's end, or later. Two exits on one day: the worse
+   (bankruptcy, delisting, deregistration, merger). An exit on as_of itself is before the window.
+6. A lineage continuation is dated by `issuer_lineage.effective` and is `none`, as the plan says;
+   the successor's own prices are not spliced in (2 edges on live).
+7. 8-K items come from the original `8-K` only, not `8-K/A`.
+8. The benchmark is every row with a known return, priced and shadow, as `months_from_ranked`
+   already computes it; a shadow row's return is the priced universe's plus the excess.
+
+### How to verify
+- `uv run pytest -q tests/test_m13_survivorship.py`: 38 passed.
+- Dry check on the step 5 copy (read-only, 14 December month-ends, no E or H computed; Forms 25
+  and 15 absent from the copy): `~/edgar-obsidian-quant-checks/m13-survivorship-dry-2026-12-09/`.
+
+### Where bugs are most likely
+- `exit_type_sql`'s windows and the event rules (part 2), and `_population_sql`'s PIT guards.
+- The px override in `valuation_sql`: a shadow row joins every CTE by cik; any CTE that reads
+  `prices` directly (hi, brk, tkc) finds nothing for it, which is intended.
+- `shadow_panel_sql`: one return per row and horizon (the correlated subqueries).
+
+### Known gaps (not findings unless they are worse than stated)
+- The assumed returns are the plan's round guesses: a sensitivity range, not a true return.
+- A shadow row's EV/EBIT is a lower bound (float <= market cap); the plan states the bias.
+- Form 25 alone (no 3.01, no merger) is not an exit type in the plan: such a filer is `none` or
+  `unknown` by its later filings.
+
+## Findings (Codex)
+
+_Codex writes C1, C2, ... here._
+
+## Response (Claude)
+
+_Claude answers each finding here: fixed, unfounded or deferred._
+
+## Re-check (Codex)
+
+_Codex writes agree or disagree per answer here._
+
+## Outcome (user)
+
+_Only for findings still disputed after two rounds._

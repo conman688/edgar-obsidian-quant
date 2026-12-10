@@ -242,15 +242,18 @@ def test_an_unpriced_filer_with_a_float_of_75m_or_more_is_in_the_population(con)
     add_company(con, CIK, "ACME", {**cheap_company(), **float_fact(500_000_000)})      # priced: out
     shadow_company(con, SHADOW + 1, float_usd=74_000_000)                                  # too small
     shadow_company(con, SHADOW + 2, financial=True)                                        # financial
-    shadow_company(con, SHADOW + 3, end="2023-05-31")                                      # float too old
+    shadow_company(con, SHADOW + 3, end="2022-06-30", filed="2023-05-31")                  # filed too long ago
     shadow_company(con, SHADOW + 4, filed="2024-09-04")                                    # filed after as_of
     assert population(con) == [SHADOW]
 
 
-def test_the_float_date_may_be_15_months_old(con):
-    shadow_company(con, end="2023-06-05")                       # AS_OF - 456 days
+def test_the_float_is_aged_by_its_filing_not_its_date(con):
+    """Dry check 2026-12-09: a 10-K states the float at the end of the second quarter before it, so
+    at a December month-end a calendar-year filer's latest float is about 18 months old. Aged by its
+    date, most of the population fell out (534 filers on 2012-12-31 against about 2,500)."""
+    shadow_company(con, end="2022-06-30", filed="2023-06-05")          # dated 26 months back, filed 456 days back
     assert population(con) == [SHADOW]
-    assert population(con, date(2024, 9, 4)) == []
+    assert population(con, date(2024, 9, 4)) == []                       # 457 days after the filing
 
 
 def test_a_filer_that_already_exited_is_not_in_the_population(con):

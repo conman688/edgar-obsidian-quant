@@ -111,7 +111,10 @@ def exit_type_sql(source: str) -> str:
 # ---- shadow candidates (plan part 2) ------------------------------------------------------------
 
 MIN_FLOAT = 75_000_000         # plan: keeps out OTC-only and never-listed filers
-FLOAT_MAX_AGE_DAYS = 456       # plan: the latest public float, at most 15 months old (by its date)
+# Plan: the latest public float, at most 15 months old. Build: aged by its filing. A 10-K states the
+# float at the end of the second quarter before it, so by its own date a current float is up to
+# about 18 months old (dry check 2026-12-09: aged by date, 534 filers on 2012-12-31, not ~2,500).
+FLOAT_MAX_AGE_DAYS = 456
 
 
 def _population_sql(priced: bool) -> str:
@@ -129,7 +132,7 @@ def _population_sql(priced: bool) -> str:
     FROM f JOIN companies c USING (cik)
     WHERE NOT c.is_financial AND NOT c.is_shell
       AND f.float_usd >= {MIN_FLOAT}
-      AND f.float_date >= CAST($as_of AS DATE) - INTERVAL {FLOAT_MAX_AGE_DAYS} DAY
+      AND f.float_filed >= CAST($as_of AS DATE) - INTERVAL {FLOAT_MAX_AGE_DAYS} DAY
       AND {cond} (SELECT 1 FROM prices p WHERE p.cik = f.cik AND p.price_date <= $as_of)
       AND NOT EXISTS (SELECT 1 FROM issuer_lineage l WHERE l.predecessor_cik = f.cik AND l.effective <= $as_of)
       AND NOT EXISTS (SELECT 1 FROM sv_events e WHERE e.cik = f.cik AND e.d > f.float_filed AND e.d <= $as_of)
@@ -139,7 +142,7 @@ def _population_sql(priced: bool) -> str:
 def shadow_px_sql() -> str:
     """The population on $as_of, as valuation_sql's px rows: non-financial, non-shell filers (today's
     SIC, as the default backtest) with no close by $as_of and a public float of MIN_FLOAT or more
-    dated within FLOAT_MAX_AGE_DAYS, from a filing made by $as_of. close_raw and ticker are NULL;
+    from a filing made within FLOAT_MAX_AGE_DAYS before $as_of. close_raw and ticker are NULL;
     price_date is the float's date.
 
     Left out (Build): a predecessor of a lineage edge in effect (its successor carries on, priced);
