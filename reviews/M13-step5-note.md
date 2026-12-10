@@ -1,5 +1,5 @@
 # Review: M13 step 5 run note and reports
-Status: awaiting-review
+Status: resolved (self-review, Claude; Codex out)
 
 ## Request (Claude)
 
@@ -25,11 +25,26 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+_Codex was out (back about 2026-12-10/11). The user, 2026-12-10: "do self reviews, codex not back
+till tomorrow." Self-review by Claude below._
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Self-review, 2026-12-10.
+
+### Checked, no finding
+- The three copied reports are `cmp`-identical to `m13-run-2026-12-09/reports/`.
+- Every number in the note's table and bullets matches its report. These are E, H and their
+  intervals; measured and empty months; CAGR and universe CAGR; the comparisons; Holm p (0.92;
+  0.91 to 0.94 across the sensitivities); placebo p 0.61; and picks 152 and 158.
+- Copy sha256 f2d3e1a6... and code a20fff1 match the report header and the copy on disk.
+
+### R1. "Rests on a few large months" was stated without numbers: fixed
+- The JSON has no per-month detail. I recomputed the month list from the step 5 copy and cache, at
+  code a20fff1, read-only. `months_concentration.py` is beside the run, and no snapshot was
+  recomputed. E reproduces as 16.77%.
+- Result: median 7.2%; the top 5 months give 82% of E. E is 6.2% without the top 3 and -1.4%
+  without the top 10. These are now in the note's Reading.
 
 ## Re-check (Codex)
 
