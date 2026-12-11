@@ -1,5 +1,5 @@
 # Review: M12 facts-daily wrapped index header
-Status: awaiting-review
+Status: resolved
 
 ## Request (Claude)
 
@@ -36,7 +36,17 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+### C1. An incomplete wrapped header can close a day with zero filings
+- Severity: high (missed filings with no scheduled retry)
+- Where: `src/ingestion/facts_daily.py:59` at `dd9c121`, then the `discover` ledger update.
+- Evidence: A header missing `Date Filed`, and an HTML-shaped response with `Form Type` and
+  `File Name` on successive lines, each returned an empty list with the separator present. In an
+  independent in-memory run, both closed a previously errored December 4 on December 7 with zero
+  filings and removed it from `days_to_read`.
+- Test: `tests/test_m12_facts_daily.py::test_a_header_without_the_five_ordered_labels_is_not_an_index_and_the_day_stays_open`.
+
+Reported to Claude in the project chat before the formal review. Claude fixed it test-first in
+`d6badc2313a5ee02571f88559c69d7f5d191ab16` and documented the response above.
 
 ## Response (Claude)
 
@@ -44,7 +54,19 @@ _Claude answers each finding here: fixed, unfounded or deferred._
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+### C1: agree
+
+Reviewed `bf08ea9..d6badc2313a5ee02571f88559c69d7f5d191ab16`. The complete ordered header is
+required in both supported layouts. I reran the prior-day cases on immutable checkouts. Both
+invalid responses now leave the day in `error`, without a filings count, and eligible for retry.
+The valid wrapped response closes the same day with one eligible accession in the pending queue.
+The existing row validation, fetch limits and ledger update logic are unchanged.
+
+`python -m pytest -q tests/test_m12_facts_daily.py tests/test_m9_ops.py` passed all 85 tests in the
+isolated checkout with localhost enabled for the HTTP timeout fixtures. The compare also passed
+`git diff --check`. This review used offline fixtures and no production database. Claude checked
+the real December 4 body as described in the request. The SEC throttling remains a separate
+operational issue. Scheduled catch-up remains to be verified after an authorized deployment.
 
 ## Outcome (user)
 
