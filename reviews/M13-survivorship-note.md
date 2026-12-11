@@ -1,5 +1,5 @@
 # Review: M13 item 9 survivorship run note and reports
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -157,7 +157,18 @@ by the build review's fixes (round 1), pending a rerun on a new copy (user's yes
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Re-check of PR #126 at `40a14eff1377d83d4e724509147305e296342059` (2026-12-10).
+
+- **C1: agree** for the original note. It now states both conditions and distinguishes the forward record from historical quote recovery. The added rerun paragraph needs a further qualification (C5).
+- **C2: agree.** The interpretation now confines the decline to the scenarios on the Dec 9 copy and states the missing-price bias can go either way.
+- **C3: disagree narrowly.** The counts and Questcor example match. The new definition at `reports/m13-survivorship-note-2026-12-09.md:85–88` still states that `none` means no in-horizon exit and gives only two ways to obtain it. A qualifying lineage continuation also returns `none`, sometimes ahead of an in-horizon exit. State the complete label rule while keeping the observed count.
+- **C4: disagree narrowly.** The debt-direction example and its fixture are correct. The final clause at `reports/m13-survivorship-note-2026-12-09.md:114` and the generated Dec 10 report still says the proxy cannot change order. `src/screen.py` orders the rank by EV/EBIT, which the proxy changes. No top-N cutoff means reranking alone does not truncate picks. Correct the explanatory sentence and pin the distinction in the render test.
+
+### C5. The new note treats the first decision condition as settled before review
+- Severity: high (decision-relevant interpretation).
+- Where: `reports/m13-survivorship-note-2026-12-09.md:16–36`, accompanying Dec 10 generated report, build review C4 and C8.
+- Evidence: The saved Markdown and JSON are byte-identical to the checked-in run, and the fixed sign rule does return `survives` for the reported low E of +7.8% (95% interval −5.4% to +28.3%). The build re-check found that 80 of the 100 shadow picks rely on listing records dated after selection in the sources used by this gate, and the 8-K missing-items diagnostic still undercounts. Thus the output proves the result under the current retrospective filter. It does not establish that the agreed point-in-time decision condition was met. “Until then” can also suggest Dec 31 alone settles agreement, when it is the first forward record date.
+- Test: Verify that the note and roadmap separate the dated run result, evidence limits, decision criterion and first forward observation. Update the report of record after a point-in-time rerun and show the rule applied to that run. Keep the independent agreeing forward record as its own condition.
 
 ## Outcome (user)
 

@@ -1,5 +1,5 @@
 # Review: M13 item 9, the survivorship correction (build)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -300,7 +300,23 @@ superseded; a rerun on a new copy needs the user's yes.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Re-check of PR #126 at `40a14eff1377d83d4e724509147305e296342059` (2026-12-10).
+
+- **C1: agree** for the two continuation checks. The shared active-edge predicate requires both public filings and the quoted class at the population or horizon cutoff. The separate historical de-duplication path is addressed in C2.
+- **C2: disagree in part.** Moving historical quotes to the predecessor can stay deferred as approved. The tested XOM case supports removing duplicate benchmark exposure. The new generic predicate at `src/survivorship.py:145–151` still uses future lineage to change historical eligibility and treats any matching old quote as proof of present priced-panel representation, without requiring the latest class or showing an observed return. Limit the correction to documented same-series identity in the priced panel, or label this as a retrospective sensitivity and quantify it. Keep the deferred ownership work separate. Test a successor history where the old matching ticker is followed by an unrelated or mismatching priced class.
+- **C3: agree.** Snapshot fingerprint includes the two derived SQL definitions and raw listing/lineage inputs. The regression changes only an exit rule and requires a rebuild.
+- **C4: disagree in part.** Verified the Form 25/15 bounds use the body's coverage stamp and the saved run includes the additional 2010q4 body (634 rows). The 8-K half of the original finding remains. `counts()` at `src/survivorship.py:352–355` starts from `filings_8k`; the event can be indexed and the entire submissions row missing. On the Dec 10 frozen copy and cached shadow rows, with mature dates through 2025-10-31, I took distinct `(n.cik,n.filed)` from `nt8k_index n LEFT JOIN filings_8k k USING(cik,accn)` with `n.form_type IN ('8-K','8-K/A') AND k.items IS NULL`, then counted shadow issuer-months containing a filing in `(as_of,last_day(as_of + INTERVAL 12 MONTH)]`. Result: **10**, while the report says **0**. Reuse index/submissions parity, show coverage limits, and test an accession present only in the index. The current test seeds a submissions row with NULL items and misses the absent-row case.
+- **C5: agree.** Dates still come from the amendment's filing day and the isolated Item 1.03 case is covered.
+- **C6: disagree.** The rule now excludes Publix, but the replacement gate uses records appearing after selection. See C8.
+- **C7: agree.** The inclusive comparison excludes the float's same-day exit, and a float filed after an older exit remains eligible.
+
+### C8. Future listing records control earlier eligibility and the rerun's verdict
+- Severity: high (look-ahead and wrong historical shortlist).
+- Where: `src/survivorship.py:128–137,174`, `tests/test_m13_survivorship.py:553–557`.
+- Evidence: `listed_sql` treats any common cover or eventual delisting as evidence of a listing at every earlier date. A later Form 25/15-12B establishes that a security was listed before the exit, but provides no lower bound for when it began trading. An eventual listing can thus retroactively admit an issuer during a pre-listing or OTC-only period. In the existing fixture at the 2024-09-03 rebalance the population is `[]`; inserting only a 2025-03-01 Form 25-NSE changes it to `[1241]`. The current test explicitly expects that result. In the Dec 10 frozen copy and cache I reproduced all **100** shadow pick-date rows by applying the default rank SQL to the shadow Parquets. For **80/100**, the first available qualifying record was after as_of (minimum of common-cover `security_reads.filed` from successful reads and `exit_index.filed` for 25/25-NSE/15-12B). This measures evidence timing, not the number of firms actually unlisted on pick day.
+- Test: Use one issuer with a first listing strictly after the rebalance, another with dated exchange listing coverage spanning the rebalance and a subsequent Form 25, and one with only an eventual delisting. Require dated entry evidence for positive membership and an explicit unknown bucket for missing start dates. Match the common class, preserve excluded cases and update cache dependencies. Rerun the correction or relabel and report the extant retrospective run separately, including its dependence on the coverage rule. The current low E of +7.8% computes as “survives” for its inputs; it does not clear the intended point-in-time condition.
+
+Both independently saved rerun artifacts match the committed copies byte for byte. The reviewed source and test trees match the run commit `ed13de4`. This verifies provenance and arithmetic presentation, with the above eligibility and coverage findings still open.
 
 ## Outcome (user)
 
