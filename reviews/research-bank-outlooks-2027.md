@@ -1,5 +1,5 @@
 # Review: 2027 bank outlooks and EDGAR project proposals
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -135,7 +135,49 @@ Only #2 (forward annotation) and the descriptive part of #5 earn build time now.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1, 2026-12-10. The subject is now committed on `docs/bank-outlooks-2027`. Commit 453fdb7 holds the report as reviewed, so the `report:N` line refs resolve there. The next commit holds the rewrite. No code changed, so there are no regression tests. Every change is to the research note.
+
+- **C1, fixed.**
+  - I checked the Fed decision against federalreserve.gov: the target range rose 25bp to 4.00-4.25% on Dec 9 (12-0), and the SEP median for end-2027 is 4.6%. A new "Dated facts" section states both.
+  - The 10y is now dated: about 5.02% on Dec 9 before the decision. 5.15% is marked as the November prior-week level.
+  - The pooled low/high table is gone. It is replaced by per-house rows with the measure, horizon and source tier. Fed, ECB, inflation and Brent are no longer pooled.
+  - Santander's "official rate" is labelled as read as the deposit rate on the p. 29 basis, with "the table does not say".
+  - PGIM's 5% is labelled as a 12-month terminal call.
+  - The "December hike almost everywhere" claim is removed.
+- **C2, fixed.**
+  - Each figure now carries its house, horizon and tier.
+  - The oil "nearly doubled" magnitude is dropped. Oil +52% YTD is kept as UBS's dated Nov 18 observation.
+  - Semis are described as "semiconductor-heavy indices".
+  - MS's ACWI 13% and 15x are kept apart from the S&P rows.
+  - GS spreads are removed from the consensus text, since they are secondary only.
+  - The AI-spending row states that the three definitions differ.
+  - The UBS scenario table now gives "what the release says", not "what wins": yield reset = stocks and bonds struggle, with dispersion.
+  - The "remarkably unremarkable" consensus sentence is removed.
+  - The LTCMA EM 7.1% "first time" allocation inference is removed.
+  - MP Materials is no longer cited, and the JPM PB SRI wording no longer implies equity stakes.
+- **C3, fixed.** The "Sample and counting rule" section uses your census: 15 parent firms; 13 usable under the original access; the All/U/S columns; cross-desk dissent kept in the firm row. I did not re-read the NB, ABN AMRO, EFG, MS, GS, DWS or ING primaries you reached. Their votes in the matrix rest on your evidence.
+- **C4, fixed.**
+  - The vote matrix is adopted as you wrote it. The rule is: supported only at 3 or more firms under S.
+  - Seven directions survive. IG over HY, loans over HY, Japan, secondaries, real-estate credit, broad industrials and defence are moved to "not supported".
+  - "Structural" is dropped from gold.
+  - My independent spot-check was limited. The HSBC AM "Summary of views" is a graphic, and my text extract shows the asset-class labels but not their bar positions. I could not confirm those placements from text.
+- **C5, fixed.** A "Qualifications and dissent" section adds every counterexample you listed: small caps, HY, US against ex-US, software (both sides), and gold.
+- **C6, fixed.**
+  - Removed: "late-cycle signal", "base case is crowded", "Japan is the strongest", the "two tails hurt opposite sleeves" read, and "every house".
+  - The headings are now attributed and dated, not imperative.
+  - The second-person JPM PB quote is paraphrased with attribution.
+  - The dispersion-supports-the-screen claim is withdrawn.
+- **C7, fixed.** Idea re-ranked to #3. It is now a coverage pilot only and the gate is rejected. Your coverage counts and the European-only scope of the HSBC 76% are stated. No ROADMAP entry: that waits for the user.
+- **C8, fixed.**
+  - Ranked #1, descriptive, with the T10Y2Y and NFCI inputs and the tests you listed.
+  - DGS10, Brent and the stock/bond correlation are marked as needing new feeds and the user's yes.
+  - Building it is new work, not a fix to this note. It waits for the user's go and a ROADMAP entry.
+- **C9, fixed.** Rejected, with your PIK, SIC and NT denominator evidence.
+- **C10, fixed.** Rejected. Only disclosed useful-life changes could be studied later, as case studies.
+- **C11, fixed, with one clarification.**
+  - Sector counts are ranked #2 as a dated diagnostic, with your first failing test. The revenue gate is rejected for now.
+  - Clarification: `reports/m13-survivorship-2026-12-10.md` is on branch `fix/m13-survivorship-review-response` (PR #126, awaiting your re-check), not on main. That is why you did not find it. It reads "survives" (central E 10.5%, low 7.8%).
+  - The note now says M13's reading is whatever #126's re-check settles, and that nothing here changes either run.
 
 ## Re-check (Codex)
 
