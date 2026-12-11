@@ -11,8 +11,28 @@ a forward record that agrees. This run is fragile, so a good forward record alon
 Superseded in part (review round 1, 2026-12-10): the post-merge review fixed the shadow population
 (never-listed issuers such as Publix, 82 of the 200 shadow picks, are out; a security already
 quoted under a successor's CIK, such as Exxon, is not shadowed twice; lineage and same-day exits
-follow the panel's rules; 8-K amendments count). The numbers below are from the d198a00 run. A rerun
-on a new copy, with the user's yes, replaces them.
+follow the panel's rules; 8-K amendments count). The numbers below are from the d198a00 run.
+
+Rerun (2026-12-10, user's yes): the report of record for the fixed code is now
+`reports/m13-survivorship-2026-12-10.md` (`.json` is its companion), code ed13de4, on a new
+read-only copy `edgar-snapshot-2026-12-10-sv.duckdb`, sha256
+252a55b5686bfb7fcfa86f0701ae32c243fa342a0c86d0e07b4ce9c6b6ab3690, taken after 2010q4 of the exit
+index was ingested onto live (634 lines; the C4 coverage check found that quarter unread). The run
+took 3,587 s. Reading: **survives** (part 5: E > 0 under low).
+
+| Full window | E | 95% interval | H |
+|---|---|---|---|
+| uncorrected | 16.8% | -0.1% to 44.1% | 52.0% |
+| low | 7.8% | -5.4% to 28.3% | 36.5% |
+| central | 10.5% | -1.5% to 29.8% | 39.7% |
+| high | 13.2% | 1.2% to 31.7% | 69.0% |
+
+Shadow picks fell from 200 to 100 in 67 months, as the fixes predicted (C6 removed 92, C2 removed 8).
+Their exits: none 95, merger 4, bankruptcy 1. From 2020-12-31, central E is 8.0% (-2.4% to 16.3%).
+The point estimate survives, but every interval except high's still includes zero. The reading moves
+part 5's first condition to met; the second, a forward record that agrees, starts 2026-12-31. The
+names stay a research list until then. The survives reading also leans on the C6 rule: a
+never-listed issuer has no market price, so leaving it out is a definition, not a correction.
 
 ## The run
 
