@@ -224,8 +224,9 @@ def float_fact(v: float, end: str = "2023-06-30", filed: str = "2024-02-15", acc
 
 def shadow_company(con, cik: int = SHADOW, float_usd: float = 80_000_000, financial: bool = False,
                    listed: bool = True, debt: float = 1_000_000, **float_kw):
-    """No prices. Cash 6M, debt 1M, EBIT 20M, FCF 16M: on an 80M float, EV/EBIT 3.75. `listed`: a
-    common class named on an exchange cover (review C6: the population is listed issuers)."""
+    """No prices. Cash 6M, debt 1M, EBIT 20M, FCF 16M: on an 80M float, EV/EBIT 3.75. `listed`: an
+    exchange registration (Form 8-A12B) filed 2019-06-03, before every rebalance here (review C6, C8:
+    the population is issuers with dated evidence of a listing)."""
     from src.ingestion.companyfacts import load_docs
     tags = {
         (DEI, "EntityCommonStockSharesOutstanding", "shares"): [inst("2024-07-25", 1_000_000)],
@@ -242,7 +243,11 @@ def shadow_company(con, cik: int = SHADOW, float_usd: float = 80_000_000, financ
     con.execute("""INSERT OR IGNORE INTO form4_quarters SELECT '2024q' || q, 'dataset', TIMESTAMP '2099-01-01'
                    FROM range(1, 5) t(q)""")
     if listed:
-        con.execute("INSERT INTO security_covers VALUES (?, ?, 'SHDW', 'Common Stock', 'common')", [cik, f"cov-{cik}"])
+        listing_entry(con, date(2019, 6, 3), cik)
+
+
+def listing_entry(con, filed: date, cik: int = SHADOW, form: str = "8-A12B"):
+    con.execute("INSERT INTO listing_index VALUES ('x', ?, ?, ?, ?)", [accn(next(_n), 20), cik, form, filed])
 
 
 def population(con, as_of: date = AS_OF) -> list[int]:
@@ -429,7 +434,7 @@ def test_the_gap_per_year_counts_the_population_priced_and_not(con, tmp_path):
     from src.ingestion.companyfacts import load_docs
     load_docs(con, [doc_for(CIK, float_fact(500_000_000, accn_="k-acme"))])
     sv.prepare(con)
-    assert sv.gap_by_year(con, [ME]) == {2024: {"population": 2, "unpriced": 1, "gap": 0.5}}
+    assert sv.gap_by_year(con, [ME]) == {2024: {"population": 2, "unpriced": 1, "gap": 0.5, "unknown_listing": 0}}
 
 
 def test_the_report_states_the_reading_and_both_windows():
@@ -551,10 +556,12 @@ def test_c6_a_never_listed_filer_is_not_in_the_population(con):
 
 
 @pytest.mark.parametrize("form", ["25", "25-NSE", "15-12B"])
-def test_c6_an_exchange_delisting_or_12b_deregistration_is_listing_evidence(con, form):
+def test_c8_an_eventual_delisting_alone_is_not_listing_evidence(con, form):
+    """Codex re-check C8: a later Form 25 or 15-12B proves a listing before the exit, not when it began.
+    Before the fix this filer entered the population on evidence dated after the rebalance."""
     shadow_company(con, listed=False)
-    exit_form(con, form, date(2025, 3, 1), cik=SHADOW)               # after as_of: evidence, not an exit yet
-    assert population(con) == [SHADOW]
+    exit_form(con, form, date(2025, 3, 1), cik=SHADOW)
+    assert population(con) == []
 
 
 def test_c7_an_exit_on_the_floats_filing_day_removes_the_filer(con):
@@ -599,3 +606,99 @@ def test_c4_a_whole_quarter_whose_bound_is_a_weekend_is_read(con):
     con.execute("INSERT INTO exit_quarters VALUES ('2024q2', 0, '0', 0, TIMESTAMP '2026-12-05 08:29:47', "
                 "TIMESTAMP '2024-06-29', 'full-index')")
     assert sv.exit_index_gaps(con, date(2024, 4, 30), date(2024, 6, 30)) == []
+
+
+# ---- Codex re-check, round 1 (reviews/M13-survivorship-build.md C2, C4, C8; note C4) ------------
+
+def test_c8_an_exchange_registration_filed_after_the_rebalance_is_not_listed_yet(con):
+    shadow_company(con, listed=False)
+    listing_entry(con, date(2025, 1, 10))                            # lists after AS_OF
+    assert population(con) == []
+
+
+@pytest.mark.parametrize("form", ["8-A12B", "8-A12B/A"])
+def test_c8_an_exchange_registration_by_the_rebalance_is_listed(con, form):
+    shadow_company(con, listed=False)
+    listing_entry(con, date(2016, 4, 1), form=form)
+    assert population(con) == [SHADOW]
+
+
+def test_c8_a_delisting_after_the_last_registration_ends_the_listing(con):
+    """Listed 2015, delisted 2018 (before the float's filing, so C7 does not see it), registered again
+    2024-08-01: out between the delisting and the new registration, in after it."""
+    shadow_company(con, listed=False)
+    listing_entry(con, date(2015, 3, 2))
+    exit_form(con, "25-NSE", date(2018, 5, 1), cik=SHADOW)
+    assert population(con) == []
+    listing_entry(con, date(2024, 8, 1))
+    assert population(con) == [SHADOW]
+
+
+def test_c8_a_common_cover_counts_from_its_filing_date(con):
+    shadow_company(con, listed=False)
+    con.execute("INSERT INTO security_covers VALUES (?, 'cov-1', 'SHDW', 'Common Stock', 'common')", [SHADOW])
+    con.execute("INSERT INTO security_reads VALUES (?, 'cov-1', DATE '2025-02-20', 'ok', NULL, now(), 1)", [SHADOW])
+    assert population(con) == []                                     # cover filed after AS_OF
+    con.execute("UPDATE security_reads SET filed = DATE '2024-02-20' WHERE cik = ?", [SHADOW])
+    assert population(con) == [SHADOW]
+
+
+def test_c8_the_gap_per_year_counts_filers_with_no_dated_listing(con, tmp_path):
+    from src import survivorship as sv
+    priced_and_shadow(con, True)
+    shadow_company(con, SHADOW + 9, listed=False)
+    sv.prepare(con)
+    assert sv.gap_by_year(con, [ME])[2024]["unknown_listing"] == 1
+
+
+def test_c8_a_listing_quarter_keeps_only_exchange_registrations(con):
+    lines = [exit_line("8-A12B", date(2024, 7, 1), 1), exit_line("8-A12B/A", date(2024, 7, 2), 2),
+             exit_line("8-A12G", date(2024, 7, 3), 3), exit_line("25", date(2024, 7, 5), 4)]
+    raw = gz(form_idx(lines, date(2024, 9, 30)))
+    assert nx.load_quarter(con, "2024q3", raw, headers(raw), FETCHED, nx.LISTINGS) == 2
+    assert con.execute("SELECT form_type FROM listing_index ORDER BY accn").fetchall() == [("8-A12B",), ("8-A12B/A",)]
+    assert con.execute("SELECT count(*) FROM exit_index").fetchall() == [(0,)]
+
+
+def test_c8_a_run_needs_the_listing_index_read_from_1993(con):
+    from src import survivorship as sv
+    with pytest.raises(ValueError, match="listing index not read through"):
+        sv.require_listing_index(con, date(2024, 8, 31))
+    for y in range(1993, 2025):
+        for q in range(1, 5):
+            con.execute("INSERT INTO listing_quarters VALUES (?, 0, '0', 0, NULL, ?, 'full-index')",
+                        [f"{y}q{q}", datetime(y + (q == 4), 1 if q == 4 else 3 * q + 1, 1)])
+    sv.require_listing_index(con, date(2024, 8, 31))
+
+
+def test_c2_a_successor_now_quoted_under_another_class_does_not_price_the_predecessor(con):
+    """Codex re-check C2: the matching symbol must be the successor's latest quote by the rebalance,
+    not any old one."""
+    shadow_company(con)
+    lineage_edge(con, SHADOW, SUCC, effective=date(2026, 7, 1), filed=date(2026, 7, 1))
+    succ_quote(con, date(2023, 5, 1))                                # the matching class, years ago
+    succ_quote(con, date(2024, 8, 30), ticker="SUCC.B")              # the latest quote: another class
+    assert population(con) == [SHADOW]
+
+
+def test_c4_an_8k_only_in_the_index_counts_as_missing_items(con, tmp_path):
+    """Codex re-check C4: the 8-K is indexed but its submissions row is missing altogether."""
+    sv = built(con, tmp_path, still_filing=True)
+    con.execute("INSERT INTO nt8k_index VALUES ('2025q1', 'acc-index-only', ?, '8-K', DATE '2025-01-15')", [SHADOW])
+    sv.build(con, [ME], tmp_path)
+    assert sv.counts(con)["shadow_windows_with_8k_missing_items"] == 1
+
+
+def test_note_c4_the_report_says_the_float_changes_the_rank_but_cannot_cut_a_pick():
+    from src import survivorship as sv
+    base = {"E": 0.1, "E_ci95": [-0.01, 0.2], "H": 0.5, "H_ci95": [0.4, 0.6],
+            "states": {"measured": 10, "empty": 2, "unmeasured": 0, "immature": 1}}
+    res = {"windows": {w: {s: base for s in ("uncorrected",) + tuple(sv.SCENARIOS)} for w in ("full", "recent")},
+           "reading": "fragile", "counts": {"population_avg": 900.0, "population_min": 10, "population_max": 1500,
+                                            "shadow_picks": 7, "months_with_shadow_picks": 5,
+                                            "insider_price_check_skipped": 7, "pick_exit_types_12m": {"none": 7},
+                                            "population_exit_types_12m": {"none": 9}, "shadow_status": {"fail": 9},
+                                            "shadow_windows_with_8k_missing_items": 3},
+           "gap_by_year": {}, "recent_from": "2020-12-31"}
+    md = sv.render(res, {"run_date": "2026-12-10", "db": "x.duckdb", "db_sha256": "abc", "commit": "c"})
+    assert "changes their EV/EBIT rank" in md and "not their order" not in md

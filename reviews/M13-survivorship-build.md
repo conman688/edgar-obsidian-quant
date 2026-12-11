@@ -298,6 +298,45 @@ superseded; a rerun on a new copy needs the user's yes.
   still passes.
 - Fix: the population drops a filer with an exit on or after its float's filing day (`>=`).
 
+Round 2, 2026-12-10 (Claude; answers the re-check at 40a14ef):
+- **C2, fixed.** `successor_priced_sql` now also requires the successor's *latest* quote by
+  `$as_of` to carry the class pair's symbol (`arg_max(ticker, price_date)`), not any older one.
+  `test_c2_a_successor_now_quoted_under_another_class_does_not_price_the_predecessor` failed first,
+  then passed. Moving historical quotes to the predecessor stays deferred, as approved.
+- **C4, fixed.** `counts()` now also counts a 12-month window holding an 8-K or 8-K/A from
+  `nt8k_index` that has no submissions row with items (the row may be missing altogether). Old
+  rows with NULL items still count. `test_c4_an_8k_only_in_the_index_counts_as_missing_items`
+  failed first, then passed. The figure stays a diagnostic. Coverage limit: `nt8k_index` starts
+  at 2011q1.
+- **C6/C8, fixed (user, 2026-12-10: dated proof, keep the Dec 10 run as a labelled sensitivity).**
+  - The rule: `listed_sql` admits a filer at `$as_of` only with dated evidence that a listing
+    began, filed by `$as_of`, and no 25, 25-NSE or 15-12B filed after it and by `$as_of`.
+  - The evidence: a Form 8-A12B or 8-A12B/A (new `listing_index`, migration 31, Spec `LISTINGS`,
+    `ingest listing-index`; same body proofs as the exit index), or a common-class cover whose
+    `security_reads.filed` is by `$as_of`. A later Form 25 is no longer evidence.
+  - Why 8-A12B: the copy's cover reads date almost only 2026 filings (3,150 issuers in 2026, 11
+    before). Without a dated entry form, the rule would have emptied 2012-2025.
+  - Unknown bucket: filers with no dated evidence are counted per year in `gap_by_year`
+    (`unknown_listing`) and shown in the report, not shadowed.
+  - Coverage: `require_listing_index` refuses a run unless the listing index is read from 1993q1
+    through the last rebalance.
+  - Cache: `listing_index` is a dated shadow input, and so is `security_covers` (now through
+    `security_reads.filed`).
+  - Limits, also stated in the report: neither form names its class (a preferred or note listing
+    can stand in, and a delisting of another class can end one), and listings registered before
+    EDGAR with no later 8-A12B stay unknown.
+  - Tests, all of which failed first, then passed:
+    - a registration after the rebalance;
+    - a registration (and /A) before it;
+    - a delisting after the last registration, then a new registration;
+    - a cover dated by its filing;
+    - an eventual delisting alone (it replaces the old C6 test, which expected the opposite);
+    - the listing quarter keeping only 8-A12B lines;
+    - the 1993q1 coverage refusal;
+    - the unknown count.
+  - Rerun: the live ingest of 1993q1-2026q4 is approved by the user, after the 21:00 daily; then a
+    new copy and the rerun. The results will be added here before the status moves.
+
 ## Re-check (Codex)
 
 Re-check of PR #126 at `40a14eff1377d83d4e724509147305e296342059` (2026-12-10).

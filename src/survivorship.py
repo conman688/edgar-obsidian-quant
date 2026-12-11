@@ -125,16 +125,30 @@ MIN_FLOAT = 75_000_000         # plan: keeps out OTC-only and never-listed filer
 FLOAT_MAX_AGE_DAYS = 456
 
 
-# Review C6 (user, 2026-12-10: exclude never-listed issuers). Evidence of an exchange listing: a
-# common class named on a cover (security_covers), or an exchange's Form 25 or a 12(b)
-# deregistration at any date. Build: the date is not required. A listed company files neither
-# when it lists, only when it leaves; the evidence decides membership, never a return.
-LISTING_FORMS = ("25", "25-NSE", "15-12B")
+# Review C6 (user, 2026-12-10: exclude never-listed issuers), made point in time by re-check C8 (user,
+# 2026-12-10: dated proof). Listed at $as_of: the latest dated evidence that a listing began, filed by
+# $as_of, with no exchange delisting or 12(b) deregistration filed after it and by $as_of. Evidence
+# that a listing began: a Form 8-A12B or 8-A12B/A (listing_index), or a cover naming a common class
+# read from a filing made by $as_of. A later Form 25 proves a listing before the exit, not when it
+# began, so it is never evidence of one. Neither form names its class (a preferred or note listing
+# can stand in); a filer with no dated evidence is counted as unknown (gap_by_year), not shadowed.
+LISTING_ENTRY_FORMS = ("8-A12B", "8-A12B/A")
+LISTING_FORMS = ("25", "25-NSE", "15-12B")      # these end a listing
+LISTING_FIRST = "1993q1"                        # EDGAR's first quarterly form.idx
 
 
 def listed_sql(cik: str) -> str:
-    return f"""(EXISTS (SELECT 1 FROM security_covers c WHERE c.cik = {cik} AND c.kind = 'common')
-             OR EXISTS (SELECT 1 FROM exit_index x WHERE x.cik = {cik} AND x.form_type IN {LISTING_FORMS}))"""
+    return f"""EXISTS (
+        SELECT 1 FROM (
+            SELECT max(d) AS began FROM (
+                SELECT l.filed AS d FROM listing_index l
+                WHERE l.cik = {cik} AND l.form_type IN {LISTING_ENTRY_FORMS} AND l.filed <= $as_of
+                UNION ALL
+                SELECT r.filed FROM security_covers c JOIN security_reads r USING (cik, accn)
+                WHERE c.cik = {cik} AND c.kind = 'common' AND r.status = 'ok' AND r.filed <= $as_of)) e
+        WHERE e.began IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM exit_index x WHERE x.cik = {cik} AND x.form_type IN {LISTING_FORMS}
+                            AND x.filed > e.began AND x.filed <= $as_of))"""
 
 
 def successor_priced_sql(cik: str) -> str:
@@ -147,11 +161,12 @@ def successor_priced_sql(cik: str) -> str:
           ON k.predecessor_cik = l.predecessor_cik AND k.successor_cik = l.successor_cik
         WHERE l.predecessor_cik = {cik} AND l.share_ratio = 1
           AND l.succession_accn IS NOT NULL AND l.cover_accn IS NOT NULL
-          AND EXISTS (SELECT 1 FROM prices p WHERE p.cik = l.successor_cik AND p.price_date <= $as_of
-                        AND upper(p.ticker) = upper(k.symbol)))"""
+          -- re-check C2: the successor's latest quote by $as_of is the class pair's symbol
+          AND (SELECT arg_max(upper(p.ticker), p.price_date) FROM prices p
+               WHERE p.cik = l.successor_cik AND p.price_date <= $as_of) = upper(k.symbol))"""
 
 
-def _population_sql(priced: bool) -> str:
+def _population_sql(priced: bool, listed: bool = True) -> str:
     from src.db.lineage import active_edges_sql
     cond = "EXISTS" if priced else "NOT EXISTS"
     return f"""
@@ -171,7 +186,7 @@ def _population_sql(priced: bool) -> str:
       AND {cond} (SELECT 1 FROM prices p WHERE p.cik = f.cik AND p.price_date <= $as_of)
       AND f.cik NOT IN (SELECT predecessor_cik FROM ({active_edges_sql()}))      -- review C1
       AND NOT {successor_priced_sql('f.cik')}                                      -- review C2
-      AND {'TRUE' if priced else listed_sql('f.cik')}         -- review C6 (a quote is listing evidence)
+      AND {'TRUE' if priced else ('' if listed else 'NOT ') + listed_sql('f.cik')}   -- C6/C8 (a quote is listing evidence)
       -- review C7: an exit on the float's own filing day has happened too (whole filing days)
       AND NOT EXISTS (SELECT 1 FROM sv_events e WHERE e.cik = f.cik AND e.d >= f.float_filed AND e.d <= $as_of)
     """
@@ -221,8 +236,9 @@ _ALWAYS = "DATE '1900-01-01'"
 _SHADOW_INPUTS = {
     "filings_8k": ("filings_8k", "filed", "accn, cik, form, filed, items"),
     "exit_index": ("exit_index", "filed", "quarter, accn, cik, form_type, filed"),
-    "listing_index": (f"(SELECT * FROM exit_index WHERE form_type IN {LISTING_FORMS})", _ALWAYS, "accn, cik, form_type"),
-    "security_covers": ("security_covers", _ALWAYS, "cik, accn, symbol, title, kind"),
+    "listing_index": ("listing_index", "filed", "quarter, accn, cik, form_type, filed"),   # re-check C8: dated
+    "security_covers": ("(SELECT c.*, r.filed, r.status FROM security_covers c JOIN security_reads r USING (cik, accn))",
+                        "filed", "cik, accn, symbol, title, kind, status"),
     "lineage": ("issuer_lineage", _ALWAYS, "issuer_lineage"),
     "lineage_classes": ("issuer_lineage_classes", _ALWAYS, "issuer_lineage_classes"),
 }
@@ -350,24 +366,29 @@ def counts(con: duckdb.DuckDBPyConnection) -> dict:
     pop_types = dict(con.execute("SELECT exit_type, count(*) FROM sv_exit WHERE m = 12 GROUP BY 1 ORDER BY 1").fetchall())
     status = dict(con.execute("SELECT status, count(*) FROM sv_ranked WHERE shadow GROUP BY 1 ORDER BY 1").fetchall())
     # Review C4: an 8-K the index lists but whose items were never read can hide an exit.
-    no_items = con.execute("""SELECT count(*) FROM sv_w w WHERE w.m = 12 AND EXISTS (
-        SELECT 1 FROM filings_8k k WHERE k.cik = w.cik AND k.items IS NULL
-          AND k.filed > w.as_of AND k.filed <= w.target)""").fetchone()[0]
+    # Re-check C4: also an 8-K the index lists whose submissions row is missing altogether.
+    no_items = con.execute("""SELECT count(*) FROM sv_w w WHERE w.m = 12 AND (
+        EXISTS (SELECT 1 FROM filings_8k k WHERE k.cik = w.cik AND k.items IS NULL
+                  AND k.filed > w.as_of AND k.filed <= w.target)
+        OR EXISTS (SELECT 1 FROM nt8k_index n WHERE n.cik = w.cik AND n.form_type IN ('8-K', '8-K/A')
+                     AND n.filed > w.as_of AND n.filed <= w.target
+                     AND NOT EXISTS (SELECT 1 FROM filings_8k k WHERE k.cik = n.cik AND k.accn = n.accn
+                                       AND k.items IS NOT NULL)))""").fetchone()[0]
     return {"population_avg": pop[0], "population_min": pop[1], "population_max": pop[2],
             "shadow_picks": picks, "months_with_shadow_picks": months_n, "insider_price_check_skipped": skipped,
             "pick_exit_types_12m": types, "population_exit_types_12m": pop_types, "shadow_status": status,
             "shadow_windows_with_8k_missing_items": no_items}
 
 
-def exit_index_gaps(con: duckdb.DuckDBPyConnection, first, last) -> list[str]:
+def exit_index_gaps(con: duckdb.DuckDBPyConnection, first, last, table: str = "exit_quarters") -> list[str]:
     """Review C4: the quarters from `first` to `last` the exit index has not read through `last` (or
     the quarter's end). A quarter whose bound leaves no EDGAR business day is whole (the ingest's
     own rule, form_index.read_through); otherwise a quarter read on day D holds filings before D."""
     from datetime import date as _date
 
     from src.ingestion.form_index import read_through
-    whole = read_through(con, "exit_quarters")
-    read = dict(con.execute("SELECT quarter, CAST(indexed_at AS DATE) FROM exit_quarters").fetchall())
+    whole = read_through(con, table)
+    read = dict(con.execute(f"SELECT quarter, CAST(indexed_at AS DATE) FROM {table}").fetchall())
     gaps, y, q = [], first.year, (first.month - 1) // 3 + 1
     while (y, q) <= (last.year, (last.month - 1) // 3 + 1):
         end = _date(y + (q == 4), 1 if q == 4 else 3 * q + 1, 1)          # the day after the quarter
@@ -384,6 +405,16 @@ def require_exit_index(con: duckdb.DuckDBPyConnection, first, last) -> None:
     gaps = exit_index_gaps(con, first, last)
     if gaps:
         raise ValueError(f"exit index not read through {last}: {', '.join(gaps)} (run `ingest exit-index`)")
+
+
+def require_listing_index(con: duckdb.DuckDBPyConnection, last) -> None:
+    """Re-check C8: listing evidence is read from EDGAR's first quarter through the last rebalance;
+    an unread quarter would turn a listed filer into an unknown one without saying so."""
+    from datetime import date as _date
+    gaps = exit_index_gaps(con, _date(int(LISTING_FIRST[:4]), 1, 1), last, "listing_quarters")
+    if gaps:
+        shown = ", ".join(gaps[:8]) + (f" and {len(gaps) - 8} more" if len(gaps) > 8 else "")
+        raise ValueError(f"listing index not read through {last}: {shown} (run `ingest listing-index --since {LISTING_FIRST}`)")
 
 
 def reading(e_by_scenario: dict) -> str:
@@ -403,16 +434,20 @@ def gap_by_year(con: duckdb.DuckDBPyConnection, dates) -> dict:
     """Per calendar year, the population (float of MIN_FLOAT or more, as the shadow rule) on its
     month-ends and the share with no price by then (plan part 4: the gap on this population).
     Needs prepare()."""
-    rows: dict[int, list[tuple[int, int]]] = {}
+    rows: dict[int, list[tuple[int, int, int]]] = {}
     for d in dates:
         unpriced = con.execute(f"SELECT count(*) FROM ({_population_sql(False)})", {"as_of": d}).fetchall()[0][0]
         priced = con.execute(f"SELECT count(*) FROM ({_population_sql(True)})", {"as_of": d}).fetchall()[0][0]
-        rows.setdefault(d.year, []).append((priced + unpriced, unpriced))
+        unknown = con.execute(f"SELECT count(*) FROM ({_population_sql(False, listed=False)})", {"as_of": d}).fetchall()[0][0]
+        rows.setdefault(d.year, []).append((priced + unpriced, unpriced, unknown))
     out = {}
     for y, v in sorted(rows.items()):
-        pop = sum(p for p, _ in v) / len(v)
-        unp = sum(u for _, u in v) / len(v)
-        out[y] = {"population": round(pop), "unpriced": round(unp), "gap": unp / pop if pop else None}
+        pop = sum(p for p, _, _ in v) / len(v)
+        unp = sum(u for _, u, _ in v) / len(v)
+        unk = sum(k for _, _, k in v) / len(v)
+        # re-check C8: unpriced filers with no dated listing evidence, outside both counts
+        out[y] = {"population": round(pop), "unpriced": round(unp), "gap": unp / pop if pop else None,
+                  "unknown_listing": round(unk)}
     return out
 
 
@@ -429,6 +464,7 @@ def run(con: duckdb.DuckDBPyConnection, start, end, cache_dir, cost_bps: float =
     horizon_end = month_ends(mature_through, _date(mature_through.year + 1, 12, 31))[12]
     # An exit after a float's filing removes the filer: the earliest float is FLOAT_MAX_AGE_DAYS back.
     require_exit_index(con, _date.fromordinal(dates[0].toordinal() - FLOAT_MAX_AGE_DAYS), horizon_end)
+    require_listing_index(con, dates[-1])
     build(con, dates, cache_dir)
     windows: dict[str, dict] = {"full": {}, "recent": {}}
     for scen in (None,) + tuple(SCENARIOS):
@@ -475,12 +511,16 @@ def render(res: dict, meta: dict) -> str:
               f"- Shadow rows by status: {c['shadow_status']}.",
               "- A shadow row's market cap is its float, a lower bound (plan part 4). That lowers its EV/EBIT, "
               "so it passes the EV/EBIT gate more easily, and raises its net debt against market cap, so it "
-              "fails the debt gate more easily (review C4). The bias runs both ways. The default has no top N, "
-              "so it changes which rows pass, not their order.",
+              "fails the debt gate more easily (review C4). The bias runs both ways. It also changes their EV/EBIT rank; "
+              "the default has no top N, so a rank change alone cannot add or drop a pick (re-check note C4).",
+              "- Listing (re-check C8): a filer is shadowed only with dated evidence, filed by the rebalance, that a "
+              "listing had begun (Form 8-A12B, or a cover naming a common class) and no delisting since. Neither "
+              "form names the class. Filers with no such evidence are counted as unknown below, not shadowed.",
               f"- Shadow windows with an 8-K whose items were never read: {c.get('shadow_windows_with_8k_missing_items', 0)}.", "",
               "## Gap per year (population: float of $75M or more)", "",
-              "| Year | Population | Unpriced | Gap |", "|---|---|---|---|"]
-    lines += [f"| {y} | {g['population']:,} | {g['unpriced']:,} | {_pct(g['gap'])} |" for y, g in res["gap_by_year"].items()]
+              "| Year | Population | Unpriced | Gap | Unpriced, listing unknown |", "|---|---|---|---|---|"]
+    lines += [f"| {y} | {g['population']:,} | {g['unpriced']:,} | {_pct(g['gap'])} | {g.get('unknown_listing', 0):,} |"
+              for y, g in res["gap_by_year"].items()]
     lines += ["", "## Scenarios (fixed 2026-12-08)", "", "| Exit type | " + " | ".join(SCENARIOS) + " |",
               "|---|" + "---|" * len(SCENARIOS)]
     lines += [f"| {t} | " + " | ".join(_pct(SCENARIOS[s][t], 0) for s in SCENARIOS) + " |" for t in EXIT_TYPES]

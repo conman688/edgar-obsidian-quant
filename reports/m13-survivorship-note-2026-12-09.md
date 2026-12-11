@@ -13,8 +13,9 @@ Superseded in part (review round 1, 2026-12-10): the post-merge review fixed the
 quoted under a successor's CIK, such as Exxon, is not shadowed twice; lineage and same-day exits
 follow the panel's rules; 8-K amendments count). The numbers below are from the d198a00 run.
 
-Rerun (2026-12-10, user's yes): the report of record for the fixed code is now
-`reports/m13-survivorship-2026-12-10.md` (`.json` is its companion), code ed13de4, on a new
+Rerun (2026-12-10, user's yes): a retrospective sensitivity, not the report of record (re-check
+round 1, C8 and note C5; user, 2026-12-10). Its outputs are `reports/m13-survivorship-2026-12-10.md`
+and `.json`, code ed13de4, on a new
 read-only copy `edgar-snapshot-2026-12-10-sv.duckdb`, sha256
 252a55b5686bfb7fcfa86f0701ae32c243fa342a0c86d0e07b4ce9c6b6ab3690, taken after 2010q4 of the exit
 index was ingested onto live (634 lines; the C4 coverage check found that quarter unread). The run
@@ -29,10 +30,18 @@ took 3,587 s. Reading: **survives** (part 5: E > 0 under low).
 
 Shadow picks fell from 200 to 100 in 67 months, as the fixes predicted (C6 removed 92, C2 removed 8).
 Their exits: none 95, merger 4, bankruptcy 1. From 2020-12-31, central E is 8.0% (-2.4% to 16.3%).
-The point estimate survives, but every interval except high's still includes zero. The reading moves
-part 5's first condition to met; the second, a forward record that agrees, starts 2026-12-31. The
-names stay a research list until then. The survives reading also leans on the C6 rule: a
-never-listed issuer has no market price, so leaving it out is a definition, not a correction.
+
+What this run does and does not show, kept apart (re-check note C5):
+- The run result: under its inputs, low E is +7.8% (95% interval -5.4% to +28.3%), which the sign
+  rule reads as "survives". Every interval except high's includes zero.
+- Its evidence limit: its listing gate admitted a filer on evidence dated after the rebalance. For
+  80 of the 100 shadow picks, the first listing record came later (often the eventual Form 25). Its
+  8-K diagnostic also missed 8-Ks listed only in the index (10 windows, not 0).
+- The decision criterion (plan part 5): a point-in-time correction that reads "survives". This run
+  does not meet it. The next run uses a dated listing rule (Form 8-A12B or a common cover, filed by
+  the rebalance; no delisting since), and becomes the report of record if its review resolves.
+- The second condition is separate: a forward record that agrees. 2026-12-31 is its first month,
+  not its end; it needs a year or more of months. The names stay a research list until both hold.
 
 ## The run
 
@@ -82,8 +91,11 @@ d198a00's. It reproduces all four full-window E values exactly.
 
 - Picks in measured months: 347 under the correction, against 152 before. 195 of them are shadow
   picks (200 in all, 5 in immature months).
-- 189 of the 200 shadow picks are `none`: no exit inside the 12 months. `none` means a periodic
-  filing within 150 days before the target or after it, or an exit only after the target. 188 of
+- 189 of the 200 shadow picks are `none`. The full label rule: `none` when the window holds no exit
+  dated inside the 12 months; or when a qualifying lineage continuation (an edge in force by the
+  target) comes first, even if an exit would fall later in the window; or when the filer made a
+  periodic filing within 150 days before the target or after it; or when its only exit falls after
+  the target (re-check note C3). 188 of
   the 189 filed a periodic report at or after the target; the other (Questcor, July 2013) last
   filed 2014-07-25 and exited 2014-08-14, after its 2014-07-31 target. The central scenario gives
   a `none` row the priced universe's return plus 0%. So under central, most shadow picks earn about
@@ -111,7 +123,8 @@ d198a00's. It reproduces all four full-window E values exactly.
   reads lower, so it passes the EV/EBIT gate more easily, and its net debt against market cap reads
   higher, so it fails the debt gate more easily. For example, $21M net debt and $20M EBIT on an
   $80M float give EV/EBIT 5.05 but debt 26.25% (fails the 25% gate); on $90M, 5.55 and 23.33% (both
-  pass). The default variant has no top N, so this changes which rows pass, not their order.
+  pass). It also changes a shadow row's EV/EBIT rank. The default variant has no top N, so a rank
+  change alone cannot add or drop a pick; only the gates decide membership (re-check note C4).
 - Exits within 12 months:
   - Shadow picks: merger 4, unknown 5, bankruptcy 1, deregistration 1, none 189.
   - Whole population: merger 18,448, delisting 5,460, bankruptcy 3,156, deregistration 2,411,

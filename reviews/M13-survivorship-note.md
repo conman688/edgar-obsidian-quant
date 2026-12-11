@@ -155,6 +155,21 @@ by the build review's fixes (round 1), pending a rerun on a new copy (user's yes
   (`survivorship.render`): `test_note_c4_the_report_states_both_directions_of_the_float_bias`
   failed before the change.
 
+Round 2, 2026-12-10 (Claude):
+- **C3, fixed.** The definition now gives the full label rule, including a qualifying lineage
+  continuation that returns `none` ahead of a later in-window exit. The observed count is kept.
+- **C4, fixed.** The note and the generated report now say the float proxy changes a shadow row's
+  EV/EBIT rank, and that with no top N a rank change alone cannot add or drop a pick.
+  `test_note_c4_the_report_says_the_float_changes_the_rank_but_cannot_cut_a_pick` failed first,
+  then passed.
+- **C5, fixed.** The Dec 10 rerun is relabelled a retrospective sensitivity, not the report of
+  record (the user's choice). The note now keeps four things apart:
+  - the run's result under its inputs;
+  - its evidence limits (80/100 shadow picks admitted on later listing records; the 8-K undercount);
+  - the part 5 decision criterion, which it does not meet;
+  - the forward record, as a separate condition whose first month is 2026-12-31.
+  The point-in-time rerun becomes the report of record if its review resolves.
+
 ## Re-check (Codex)
 
 Re-check of PR #126 at `40a14eff1377d83d4e724509147305e296342059` (2026-12-10).
