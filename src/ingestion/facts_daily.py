@@ -56,7 +56,10 @@ def parse_index(body: bytes) -> list[tuple[str, int, str]]:
     form that does not parse (a truncated or damaged index, Codex C4)."""
     lines = body.decode("latin-1").splitlines()
     sep = next((i for i, ln in enumerate(lines) if ln.startswith("-----")), None)
-    if sep is None or not any("Form Type" in ln and "File Name" in ln for ln in lines[:sep]):
+    # The column header sits just above the separator, on one line or wrapped after CIK onto two
+    # (SEC's form.20261204.idx, read 2026-12-11).
+    head = " ".join(lines[max(0, sep - 2):sep]) if sep is not None else ""
+    if not re.search(r"Form Type\s.*\sFile Name", head):
         raise ValueError("not an EDGAR form index (no column header)")
     out = []
     for ln in lines[sep + 1:]:
