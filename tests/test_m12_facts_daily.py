@@ -582,3 +582,63 @@ def test_c6_the_deadline_covers_the_wait_for_headers(slow_server, path):
     with pytest.raises(TimeoutError):
         c.get(slow_server + path, retries=1, timeout=0.25)
     assert t.monotonic() - t0 < 0.33
+
+
+# --- SEC's wrapped column header (Codex LINE 2026-12-10 14:31) ----------------------------------
+
+WRAPPED_HEAD = ("Description:           Daily Index of EDGAR Dissemination Feed by Form Type\n"
+                "Last Data Received:    Dec 4, 2026\n"
+                "Comments:              webmaster@sec.gov\n"
+                "Anonymous FTP:         ftp://ftp.sec.gov/edgar/\n \n \n \n \n"
+                "Form Type   Company Name                                                  CIK\n"
+                "      Date Filed  File Name\n" + "-" * 141 + "\n")
+
+
+def wrapped_idx(*rows):
+    """form.20261204.idx as SEC served it (read 2026-12-11): the header wraps after CIK."""
+    body = "".join(f"{form:<17}{name:<62}{cik:<12}{d:<12}edgar/data/{cik}/{accn}.txt               \n"
+                   for form, name, cik, d, accn in rows)
+    return (WRAPPED_HEAD + body).encode("latin-1")
+
+
+def test_an_index_whose_header_wraps_after_cik_is_read(con):
+    """Every facts-daily run from Dec 4 to Dec 10 read no index day: parse_index wanted Form Type
+    and File Name on one line."""
+    body = wrapped_idx(("10-Q", "A INC", CIK, "20261204", ACCN), ("1-A", "B LLC", 944130, "20261204",
+                                                                   "0000944130-26-000031"))
+    assert fd.parse_index(body) == [("10-Q", CIK, ACCN)]
+    day = date(2026, 12, 4)
+    sec = Sec({index_of(day): body})
+    fd.discover(con, sec, today=day, now=datetime(2026, 12, 4, 23, 0))
+    assert con.execute("SELECT status FROM facts_index_days WHERE day = ?", [day]).fetchone() == ("open",)   # was error
+    assert con.execute("SELECT accn FROM facts_pending").fetchall() == [(ACCN,)]
+    sec.docs[index_of(date(2026, 12, 7))] = wrapped_idx()
+    fd.discover(con, sec, today=date(2026, 12, 7), now=datetime(2026, 12, 8, 4, 0))
+    assert con.execute("SELECT status FROM facts_index_days WHERE day = ?", [day]).fetchone() == ("closed",)
+
+
+def test_a_wrapped_header_with_a_damaged_eligible_row_still_fails(con):
+    body = WRAPPED_HEAD.encode() + b"10-Q             A INC   1234   2026120\n"
+    with pytest.raises(ValueError, match="damaged index row"):
+        fd.parse_index(body)
+
+
+def test_a_separator_without_the_column_header_is_not_an_index():
+    with pytest.raises(ValueError, match="no column header"):
+        fd.parse_index(b"<html><pre>Form Type list\n" + b"-" * 40 + b"\n10-Q x 1 20261204 y</pre></html>")
+
+
+@pytest.mark.parametrize("head", [
+    "Form Type   Company Name                                                  CIK\n      File Name\n",
+    "<html><pre>Form Type catalogue\nList by File Name</pre></html>\n",
+    "Form Type   Company Name   Date Filed   CIK   File Name\n",                     # out of order
+    "Form Type   Company Name\n   CIK   Date Filed  File Name\n",                    # wrapped elsewhere
+])
+def test_a_header_without_the_five_ordered_labels_is_not_an_index_and_the_day_stays_open(con, head):
+    """Codex, early review of #129: these returned [] and would close a past day with no filings."""
+    body = (head + "-" * 141 + "\n").encode()
+    with pytest.raises(ValueError, match="no column header"):
+        fd.parse_index(body)
+    day = date(2026, 12, 4)
+    fd.discover(con, Sec({index_of(day): body}), today=day, now=datetime(2026, 12, 5, 4, 0))
+    assert con.execute("SELECT status FROM facts_index_days WHERE day = ?", [day]).fetchone() == ("error",)
