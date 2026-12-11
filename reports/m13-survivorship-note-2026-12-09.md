@@ -43,6 +43,44 @@ What this run does and does not show, kept apart (re-check note C5):
 - The second condition is separate: a forward record that agrees. 2026-12-31 is its first month,
   not its end; it needs a year or more of months. The names stay a research list until both hold.
 
+Point-in-time rerun (2026-12-10, re-check round 1; the user chose: load Form 8-A12B, then rerun).
+Proposed report of record, pending Codex's re-check: `reports/m13-survivorship-2026-12-10b.md`
+(`.json` is its companion), code 05c4c2f.
+
+Data: `edgar-snapshot-2026-12-10b-sv.duckdb`, sha256
+0fa5c28449608e835cf2edab75c758929c27fe3a83e9ea9eaabbacaf421fd4e9. It is the Dec 10 copy plus
+migration 31 and Forms 8-A12B and 8-A12B/A for 1993q1-2026q4: 37,042 lines, 16,004 filers, filed
+1994-01-05 to 2026-12-09, no quarter failed. Live was not written: migration 31 exists only on
+#126, and the deployed daily refuses a database newer than its code. So the only differences from
+the Dec 10 run are the code fixes and the listing index. The run took 2,810 s.
+
+Reading: **survives** (part 5: E > 0 under low).
+
+| Full window | E | 95% interval | H |
+|---|---|---|---|
+| uncorrected | 16.8% | -0.1% to 44.1% | 52.0% |
+| low | 9.6% | -3.4% to 30.8% | 40.8% |
+| central | 12.2% | -0.2% to 32.6% | 39.0% |
+| high | 14.8% | 2.2% to 34.9% | 65.9% |
+
+- The run result: shadow picks fell from 100 (Dec 10) to 71, in 51 months. Their 12-month exits:
+  none 67, merger 4. From 2020-12-31, central E is 8.2% (-2.2% to 16.4%). Every interval except
+  high's, full window, includes zero.
+- Its evidence limits:
+  - The dated rule leaves many unpriced filers as "listing unknown" (outside the population, not
+    shadowed). In 2012 it is 505 of 698; in 2020, 267 of 504; in 2025, 104 of 144. Most are
+    listings older than EDGAR with no later 8-A12B, or never listed at all (Publix). The
+    correction therefore covers the filers it can date, not the whole gap.
+  - Neither form names the class.
+  - The 8-K diagnostic is now 0. The same query on the Dec 10 population gives 10; all 10
+    windows belong to filers the dated rule removes.
+- The decision criterion: part 5's first condition, a point-in-time correction that reads
+  "survives", is met by this run if its review resolves. The unknown bucket is the open risk:
+  a reader who thinks it hides failed listings should weigh the low scenario's interval, which
+  includes zero.
+- The forward record is the second condition. It starts 2026-12-31 and needs a year or more of
+  months. The names stay a research list until both hold.
+
 ## The run
 
 - Code d198a00 (main after #120). Data: a new read-only copy of live,

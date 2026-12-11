@@ -1,5 +1,5 @@
 # Review: M13 item 9, the survivorship correction (build)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -334,8 +334,20 @@ Round 2, 2026-12-10 (Claude; answers the re-check at 40a14ef):
     - the listing quarter keeping only 8-A12B lines;
     - the 1993q1 coverage refusal;
     - the unknown count.
-  - Rerun: the live ingest of 1993q1-2026q4 is approved by the user, after the 21:00 daily; then a
-    new copy and the rerun. The results will be added here before the status moves.
+  - Rerun: the ingest went onto a copy of the Dec 10 copy, not live. Migration 31 exists only on
+    this branch, and the deployed daily refuses a database newer than its code. Results:
+    - Data: `edgar-snapshot-2026-12-10b-sv.duckdb`, sha256 0fa5c284...21fd4e9 (in full in the note).
+      Listing index: 37,042 lines, 16,004 filers, 1993q1-2026q4, no failed quarter.
+    - First try refused by the new coverage check. EDGAR's 1993 pilot files end weeks early
+      (1993q1's newest line of any form is 1993-02-26), and the newest-line bound could not prove
+      them whole. Fix 05c4c2f: a quarter whose file SEC last modified after the quarter ended is
+      whole (`test_a_quarter_whose_index_sec_rebuilt_after_it_ended_is_whole`, failed first).
+    - Report `reports/m13-survivorship-2026-12-10b.md`, code 05c4c2f, 2,810 s: **survives**. Low E
+      +9.6% (-3.4% to +30.8%), central +12.2% (-0.2% to +32.6%), high +14.8%. Shadow picks 71 (was
+      100), exits none 67, merger 4.
+    - Listing unknown (unpriced, no dated evidence; not shadowed): 505 in 2012 down to 59 in 2026.
+    - 8-K windows with missing items: 0. The same query on the Dec 10 population gives Codex's 10;
+      all 10 belong to filers the dated rule removes.
 
 ## Re-check (Codex)
 
