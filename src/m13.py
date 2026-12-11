@@ -134,6 +134,25 @@ def mature_picks(months: list[dict]) -> list[dict]:
     return [p for m in months if m["mature"] for p in m["picks"]]
 
 
+def entry_sensitivity(record: list[dict], next_close: list[dict], draws: int = DRAWS, seed: int = SEED) -> dict:
+    """ROADMAP M13 item 10 fix 7, a sensitivity in the step 5 report, never the method of record:
+    the default with every pick and the benchmark bought at the first close after the as_of close
+    (`next_close`) instead of at it (`record`). The two month lists must hold the same picks; only
+    returns differ. E and H use step 4's statistics and resamples, so the change is like for like."""
+    keys = lambda ms: [(m["as_of"], [p["cik"] for p in m["picks"]]) for m in ms]
+    assert keys(record) == keys(next_close), "entry timing changed the picks"
+    base = analyse(next_close, (), draws=draws, seed=seed)["baseline"]
+    rec = estimate(observations(record)[0], range(sum(m["mature"] for m in record)))
+    pairs = [(a["return_net"], b["return_net"]) for m, n in zip(record, next_close) if m["mature"]
+             for a, b in zip(m["picks"], n["picks"])]
+    return {**base,
+            "E_change": None if base["E"] is None or rec is None else base["E"] - rec[0],
+            "H_change": None if base["H"] is None or rec is None else base["H"] - rec[1],
+            "same_picks": True,
+            "picks_return_changed": sum(a != b and (a is None or b is None or abs(a - b) > 1e-12) for a, b in pairs),
+            "picks_unknown_only_next": sum(a is not None and b is None for a, b in pairs)}
+
+
 def eligibility(months: list[dict], signal: str, source_ok: bool, reason: str = "") -> tuple[bool, str]:
     """Step 5's gate, fixed before any return is read, counted over default's picks (one per pick
     and month, Codex C4): the source known on every month (source_ok, from coverage evidence), at
@@ -411,8 +430,10 @@ def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir, cost_
     files = [str(cache / "as_first_reported" / f"metrics-{d.isoformat()}.parquet") for d in dates]
     con.execute(f"CREATE OR REPLACE TEMP TABLE m13_snap AS SELECT * FROM read_parquet({files})")
     con.execute(f"CREATE OR REPLACE TEMP TABLE m13_panel AS {panel_sql('m13_snap')}")
+    con.execute(f"CREATE OR REPLACE TEMP TABLE m13_panel_next AS {panel_sql('m13_snap', 'next_close')}")
     for name in ("default",) + COMPARISONS:
         con.execute(f"CREATE OR REPLACE TEMP TABLE m13_rk_{name} AS {rank_sql(VARIANTS[name], 'm13_panel')}")
+    con.execute(f"CREATE OR REPLACE TEMP TABLE m13_rk_default_next AS {rank_sql(VARIANTS['default'], 'm13_panel_next')}")
     index = nt8k_check.load(con)
     pick_labels = {(d, c): lab for d in dates for c, lab in labels(con, "m13_rk_default", d, index=index).items()}
     months = months_from_ranked(con, "m13_rk_default", pick_labels, cost_bps, dates, mature_through)
@@ -428,13 +449,15 @@ def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir, cost_
     plac = analyse(months, ("placebo",), draws=draws)["ablations"]["placebo"] if share else None
     comps = {n: analyse(months_from_ranked(con, f"m13_rk_{n}", {}, cost_bps, dates, mature_through), (),
                         draws=draws)["baseline"] for n in COMPARISONS}
+    nxt = entry_sensitivity(months, months_from_ranked(con, "m13_rk_default_next", {}, cost_bps, dates, mature_through),
+                            draws=draws)
     return {"dates": [dates[0].isoformat(), dates[-1].isoformat()], "mature_through": mature_through.isoformat(),
             "cost_bps": cost_bps, "provenance": provenance(con), "coverage": coverage,
             "eligibility": {s: {"eligible": ok, "why": why} for s, (ok, why) in gate.items()},
             "family": list(family), "placebo_share": share,
             "placebo_absent": None if share else ("no signal was tested" if not family else
                                                   "the tested signals are positive on no pick"),
-            "placebo": plac, "default": main, "comparisons": comps,
+            "placebo": plac, "default": main, "comparisons": comps, "entry_next_close": nxt,
             "helped": [s for s in family if main["ablations"][s]["helps"]],
             "nt8k_index": index.report() if index is not None else None}
 
@@ -515,6 +538,16 @@ def render(result: dict, meta: dict) -> str:
     for n, c in result["comparisons"].items():
         lines.append(f"| {n} (comparison) | {pct(c['E'])} | {pct(c['E_ci95'][0])} to {pct(c['E_ci95'][1])} | "
                      f"{pct(c['H'])} | {pct(c['H_ci95'][0])} to {pct(c['H_ci95'][1])} |")
+    nx = result.get("entry_next_close")
+    if nx:
+        pp = lambda x: "n/a" if x is None else f"{x * 100:+.2f} pp"
+        lines += ["", f"Entry at the next close (sensitivity, fix 7; not the method of record): E {pct(nx['E'])} "
+                  f"({pct(nx['E_ci95'][0])} to {pct(nx['E_ci95'][1])}), {pp(nx['E_change'])}; H {pct(nx['H'])} "
+                  f"({pct(nx['H_ci95'][0])} to {pct(nx['H_ci95'][1])}), {pp(nx['H_change'])}. Same picks; "
+                  f"{nx['picks_return_changed']} mature picks' returns change, {nx['picks_unknown_only_next']} become "
+                  f"unknown (no close after as_of inside the window); {nx['states']['measured']} months measured. "
+                  "EDGAR dates filings accepted up to 22:00 ET as that day, so the as_of close can come before "
+                  "a filing the screen read."]
     s = b["states"]
     lines += ["", f"Months: {s['measured']} measured, {s['empty']} empty, {s['unmeasured']} unmeasured, "
               f"{s['immature']} immature. Resamples without a measured month: {b['dropped']} of "
