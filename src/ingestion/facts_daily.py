@@ -43,6 +43,8 @@ FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 BUDGET_S = 600
 STOP_AFTER = 3
 NOT_YET = "not in companyfacts yet"
+_HEADER = re.compile(r"\s*Form Type\s+Company Name\s+CIK\s+Date Filed\s+File Name\s*")
+_HEAD_TOP, _HEAD_TAIL = re.compile(r"\s*Form Type\s+Company Name\s+CIK\s*"), re.compile(r"\s*Date Filed\s+File Name\s*")
 _ROW = re.compile(r"^(\S+(?: \S+)*?)\s{2,}.*?\s(\d{1,10})\s+(\d{8})\s+edgar/data/(\d+)/(\d{10}-\d{2}-\d{6})\.txt\s*$")
 
 
@@ -56,7 +58,12 @@ def parse_index(body: bytes) -> list[tuple[str, int, str]]:
     form that does not parse (a truncated or damaged index, Codex C4)."""
     lines = body.decode("latin-1").splitlines()
     sep = next((i for i, ln in enumerate(lines) if ln.startswith("-----")), None)
-    if sep is None or not any("Form Type" in ln and "File Name" in ln for ln in lines[:sep]):
+    # The five column labels, in order, just above the separator: on one line, or wrapped after CIK
+    # onto two (SEC's form.20261204.idx, read 2026-12-11). Anything else is not an index (#129 C1).
+    above = lines[max(0, sep - 2):sep] if sep is not None else []
+    one_line = bool(above) and _HEADER.fullmatch(above[-1])
+    wrapped = len(above) == 2 and _HEAD_TOP.fullmatch(above[0]) and _HEAD_TAIL.fullmatch(above[1])
+    if not (one_line or wrapped):
         raise ValueError("not an EDGAR form index (no column header)")
     out = []
     for ln in lines[sep + 1:]:
