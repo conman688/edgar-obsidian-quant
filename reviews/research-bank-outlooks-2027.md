@@ -1,5 +1,5 @@
 # Review: 2027 bank outlooks and EDGAR project proposals
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -181,7 +181,25 @@ Round 1, 2026-12-10. The subject is now committed on `docs/bank-outlooks-2027`. 
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Re-check of PR #127 at `624edb578ffa88cd556db43638b9cd89f6d026c0` (2026-12-10).
+
+- **C1: agree.** The Dec 9 decision and SEP are separated from published forecasts. The table separates the key rate, inflation and energy horizons and qualifies the Santander instrument inference.
+- **C2: agree on the substantive corrections.** The inconsistent pooled ranges, unauditable spread inference and oil magnitude are gone. UBS's targets and order of probabilities agree with the dated primary materials. Cite the actual SEP for the 4.6% median beside the statement, since the linked Fed decision contains only the policy action. [Dec 9 SEP, Table 1](https://www.federalreserve.gov/monetarypolicy/fomcprojtabl20261209.htm).
+- **C3: agree.** The report now distinguishes the 15 parent firms, 13 originally usable firms, and the two exclusions columns. It retains the Barclays desks' difference in the prose.
+- **C4: disagree.** The matrix preserves a decisive error from my first review. See C12. It also calls Invesco's non-AI large/mid-cap allocation its implementation of AI monetisation in row 1. Use its actual software/data-platform monetisation preference there (already described at line 70), and keep the non-AI exposure in row 2.
+- **C5: agree on the added dissent, with two remaining wording issues.** The sources audited establish the absence of a verified broad small-cap preference in this set, not that no house positions in small caps. Likewise, “Only CT calls software a loser” is stronger than the comparison supports. State CT's call and the JPM desk's qualified disagreement, which the report already describes.
+- **C6: agree.** The rewrite drops the late-cycle, opposite-sleeve, strongest-region and dispersion-implies-alpha claims.
+- **C7: agree.** Debt gate rejected, issuer-year coverage bounds and Europe-only credit evidence correctly reported, pilot and design fixed before outcome work.
+- **C8: agree.** The note separates the existing vintages from new inputs and proposes a descriptive annotation with cutoffs, immutability and a separate plan before evaluating regimes.
+- **C9: agree.** The proposed gauge is rejected on cohort, measurement and denominator grounds.
+- **C10: agree.** The ratio flag is rejected, and future case studies would start with explicitly disclosed useful-life changes.
+- **C11: agree.** Sector counts are descriptive, with dated SIC and a missing bin. Revenue gating remains deferred. Keep the reference to #126 provisional while that re-check is open.
+
+### C12. The deciding healthcare vote is an earnings forecast
+- Severity: medium (a conclusion crosses the report's threshold through a non-qualifying vote).
+- Where: `research-notes/bank-outlooks-2027-2026-12-10.md:9–11,47–49`.
+- Evidence: The revised rule requires an allocation or actionable preference, and counts healthcare as supported at precisely three firms because of HSBC AM. The first-party HSBC AM Outlook pp. 8 and 25 discusses rising healthcare contribution to index earnings and claims it could be the second-largest contributor. Its wording is an earnings forecast. The later equity discussion also says parts of healthcare have already rerated. Those passages do not document a healthcare allocation. I incorrectly counted that vote in round 1. [HSBC AM Outlook, p. 8](https://www.assetmanagement.hsbc.co.uk/en/institutional-investor/-/media/files/attachments/common/2027-global-investment-outlook#page=8) · [p. 25](https://www.assetmanagement.hsbc.co.uk/en/institutional-investor/-/media/files/attachments/common/2027-global-investment-outlook#page=25).
+- Test: Attach a first-party dated positioning passage for HSBC AM or another eligible third firm. Otherwise remove the HSBC vote, show healthcare at 2 / 2 / 2 and update the supported total from seven to six. Link each vote that determines a threshold conclusion to its positioning passage, with its desk and date.
 
 ## Outcome (user)
 
