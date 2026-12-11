@@ -626,3 +626,19 @@ def test_a_wrapped_header_with_a_damaged_eligible_row_still_fails(con):
 def test_a_separator_without_the_column_header_is_not_an_index():
     with pytest.raises(ValueError, match="no column header"):
         fd.parse_index(b"<html><pre>Form Type list\n" + b"-" * 40 + b"\n10-Q x 1 20261204 y</pre></html>")
+
+
+@pytest.mark.parametrize("head", [
+    "Form Type   Company Name                                                  CIK\n      File Name\n",
+    "<html><pre>Form Type catalogue\nList by File Name</pre></html>\n",
+    "Form Type   Company Name   Date Filed   CIK   File Name\n",                     # out of order
+    "Form Type   Company Name\n   CIK   Date Filed  File Name\n",                    # wrapped elsewhere
+])
+def test_a_header_without_the_five_ordered_labels_is_not_an_index_and_the_day_stays_open(con, head):
+    """Codex, early review of #129: these returned [] and would close a past day with no filings."""
+    body = (head + "-" * 141 + "\n").encode()
+    with pytest.raises(ValueError, match="no column header"):
+        fd.parse_index(body)
+    day = date(2026, 12, 4)
+    fd.discover(con, Sec({index_of(day): body}), today=day, now=datetime(2026, 12, 5, 4, 0))
+    assert con.execute("SELECT status FROM facts_index_days WHERE day = ?", [day]).fetchone() == ("error",)
