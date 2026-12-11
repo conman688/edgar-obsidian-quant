@@ -1,5 +1,5 @@
 # Review: M13 item 9 survivorship run note and reports
-Status: resolved (self-review, Claude; Codex out)
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -29,8 +29,67 @@ Status: resolved (self-review, Claude; Codex out)
 
 ## Findings (Codex)
 
-_Codex was out (back about 2026-12-10/11). The user, 2026-12-09: "U have my permission to merge as
-long as you think its ready." Self-review by Claude below._
+Post-merge review of `5ee627b..573adaa`, 2026-12-10.
+
+### C1. The note says the forward record alone can end research-only status
+- Severity: medium (wrong interpretation of the decision rule)
+- Where: `reports/m13-survivorship-note-2026-12-09.md:6`,
+  `reports/m13-survivorship-note-2026-12-09.md:102`,
+  `reports/m13-survivorship-plan-2026-12-08.md:111`
+- Evidence: The full-window results do read `fragile` (low E -2.7%, central E +3.8%).
+  Part 5 requires both a `survives` correction and an agreeing forward record. The opening says
+  the forward record is the only test that could change the status, and the closing presents
+  prices and the forward record as alternative ways to answer the historical excess question.
+  Even a positive forward record leaves the existing correction fragile under the fixed rule.
+  #124 also found free WIKI quotes for a subset of the shadow picks, so paid data is unnecessary
+  for that coverage check.
+- Test: Compare the opening and closing against both conditions in part 5. A favorable forward
+  record plus the current fragile result must still leave the names on the research list.
+
+### C2. The observed drop does not establish an upper bound
+- Severity: medium (wrong interpretation of the measured result)
+- Where: `reports/m13-survivorship-note-2026-12-09.md:93`,
+  `reports/m13-survivorship-plan-2026-12-08.md:12`
+- Evidence: The note calls step 5 an upper bound. The plan says the missing prices can bias
+  both the picks and the benchmark in either direction. The three fixed scenarios all produce
+  lower full-window E on this copy. None places a bound on actual unobserved returns.
+- Test: Check that the interpretation attributes the decrease to the tested scenarios and
+  retains the plan's two-sided uncertainty about the observed priced-only result.
+
+### C3. The note equates 189 `none` assignments with filings at 12 months
+- Severity: medium (wrong description of an exit count)
+- Where: `reports/m13-survivorship-note-2026-12-09.md:58`, `src/survivorship.py:99`
+- Evidence: The JSON reports 189 assignments to `none`. That label also covers a periodic filing
+  within 150 days before the target, an exit after the target, or a lineage continuation. The
+  run copy and shadow cache confirm that only 188 of those rows had a periodic filing at or
+  after target. For the July 2013 Questcor pick, the target is 2014-07-31, its last periodic filing
+  was 2014-07-25, and its next recorded exit is 2014-08-14. Its `none` assignment matches the
+  implementation.
+- Test: Reproduce the 189-category count and the distinct periodic-filing count. Describe the
+  scenario category and its rules wherever the note reports 189.
+
+### C4. The float proxy can remove picks through the debt gate
+- Severity: medium (wrong description of the direction of selection bias)
+- Where: `reports/m13-survivorship-note-2026-12-09.md:80`, `src/survivorship.py:397`,
+  `src/db/queries/fundamentals.py:536`, `src/screen.py:186`
+- Evidence: The note and generated report describe an admissions-only effect. A smaller market
+  cap eases the EV/EBIT gate but raises positive net debt as a fraction of market cap. In the
+  existing shadow fixture, a float of $80M, $21M net debt and $20M EBIT gives EV/EBIT 5.05 but
+  fails the 25% debt gate at 26.25%. A $90M market cap passes both gates (EV/EBIT 5.55 and debt
+  23.33%). The shadow fixture with $27M debt and $6M cash reproduced a clean debt-only failure.
+- Test: Pin a comparison with those inputs and describe both directions of the selection effect
+  in the note and the generated report.
+
+### Checks completed
+
+- Both copied reports are byte-identical to the saved run outputs. The note's full and recent
+  E, E intervals, H, state counts, date range, costs, valid draws, runtime, coverage gaps, exit
+  totals and shadow counts match the JSON. The step 5 method-of-record row matches the step 5 note.
+- Recomputed the decomposition from the saved monthly rows. The 59/25/56 month split, E for
+  each group, counts of measured picks, median, worst month and benchmark shifts match the note
+  at its stated precision. The Form 15 observation matches the read-only run copy.
+- Part 5 yields `fragile` from the full-window numbers. The current decision keeps the names
+  research-only. The four findings concern what the note says the result proves.
 
 ## Response (Claude)
 
