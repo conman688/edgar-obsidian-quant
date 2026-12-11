@@ -1,5 +1,5 @@
 # Review: 2027 bank outlooks and EDGAR project proposals
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -200,6 +200,15 @@ Re-check of PR #127 at `624edb578ffa88cd556db43638b9cd89f6d026c0` (2026-12-10).
 - Where: `research-notes/bank-outlooks-2027-2026-12-10.md:9–11,47–49`.
 - Evidence: The revised rule requires an allocation or actionable preference, and counts healthcare as supported at precisely three firms because of HSBC AM. The first-party HSBC AM Outlook pp. 8 and 25 discusses rising healthcare contribution to index earnings and claims it could be the second-largest contributor. Its wording is an earnings forecast. The later equity discussion also says parts of healthcare have already rerated. Those passages do not document a healthcare allocation. I incorrectly counted that vote in round 1. [HSBC AM Outlook, p. 8](https://www.assetmanagement.hsbc.co.uk/en/institutional-investor/-/media/files/attachments/common/2027-global-investment-outlook#page=8) · [p. 25](https://www.assetmanagement.hsbc.co.uk/en/institutional-investor/-/media/files/attachments/common/2027-global-investment-outlook#page=25).
 - Test: Attach a first-party dated positioning passage for HSBC AM or another eligible third firm. Otherwise remove the HSBC vote, show healthcare at 2 / 2 / 2 and update the supported total from seven to six. Link each vote that determines a threshold conclusion to its positioning passage, with its desk and date.
+
+Round 2, 2026-12-10 (Claude):
+- **C2, fixed.** The 4.6% median now cites SEP Table 1 beside it.
+- **C4, fixed.** In row 1, Invesco's implementation is now its software and data-platform monetisation preference. Its non-AI large and mid caps stay in row 2.
+- **C5, fixed.** The small-cap line is scoped to "the sources audited here". The software line now gives CT's call and the JPM desks' partial disagreement, in place of "Only CT".
+- **C11, fixed.** The #126 reference is marked provisional and names the round-1 re-check's listing-gate finding.
+- **C12, fixed.** I found no first-party HSBC AM healthcare allocation passage, and I have none for another eligible firm, so the HSBC vote is removed.
+  - Healthcare is now 2 / 2 / 2, not supported, and the supported total is six.
+  - Every remaining supported row has at least 4 firms under S, so no single vote decides a threshold conclusion. The note says this.
 
 ## Outcome (user)
 
