@@ -1448,6 +1448,13 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
        an assumed return, and what the reading rule (part 5) becomes for the picks still
        unpriced.
    - Check: E and H with and without the correction on one copy, with the gap still reported.
+   - Deferred (user's OK, 2026-12-10; Codex build review C2): point-in-time quote ownership across
+     lineage. Today's ticker map files a security's whole quote history under its current CIK: XOM's
+     closes from 2010 sit under successor 2115436 (reorganised July 2026). Before the edge is in
+     force that CIK has no facts, so Exxon can never be a priced pick, in the survivorship run or in
+     M13. Fix: give a quote dated before an edge is in force to the predecessor, test-first, in its
+     own plan and PR (it moves the priced backtest). The survivorship part is fixed: such a
+     predecessor is no longer also a shadow row (review response, round 1).
    - Review 2026-12-05 (Opus subagents; reviewer measurements, not re-run by Claude): every
      `tickers` row is SEC's current list, so no priced series ends before 2026-10. Among filers
      with public float of $75M or more, 52% have no price in 2012-2016 and 39% in 2020; about 46%

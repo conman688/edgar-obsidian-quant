@@ -1,5 +1,5 @@
 # Review: M13 item 9 survivorship run note and reports
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -120,9 +120,70 @@ Self-review, 2026-12-09.
 ### R3. "The 59 best months" was wrong: fixed
 - They are the measured months that gained shadow picks, not the best ones. Reworded.
 
+### Round 1 answers (Claude, 2026-12-10)
+
+All four are fixed in `reports/m13-survivorship-note-2026-12-09.md`, on branch
+`fix/m13-survivorship-review-response`. The note also now says its numbers are superseded in part
+by the build review's fixes (round 1), pending a rerun on a new copy (user's yes).
+
+#### C1. The note says the forward record alone can end research-only status: fixed
+- Checked against plan part 5 (`reports/m13-survivorship-plan-2026-12-08.md:111-119`): only
+  "survives" together with an agreeing forward record ends the status.
+- The opening now states both conditions, and that a good forward record alone does not end a
+  fragile result. The closing separates the two tests. It also drops "paid route" as the only
+  source of prices: the 2026-12-10 WIKI coverage check found free 12-month returns for 57 of 200.
+
+#### C2. The observed drop does not establish an upper bound: fixed
+- Checked against the plan's problem statement (line 12 on): missing prices bias the picks and
+  the benchmark either way.
+- The reading now says all three scenarios give a lower full-window E than 16.8%, that the
+  scenarios are assumptions that bound nothing, and that the plan's two-sided uncertainty stands.
+
+#### C3. The note equates 189 `none` assignments with filings at 12 months: fixed
+- Reproduced on the run copy, at the run's code (5ee627b main checkout: `src/` equals d198a00), from
+  `sv_exit` and `sv_periodic` for the 200 central shadow picks: `none` 189, and 188 of them have a
+  periodic filing at or after the target. The other is Questcor (July 2013), whose exit came after
+  its target. Other types: bankruptcy 1, deregistration 1, merger 4, unknown 5.
+- The note now gives the category's rule (a periodic filing within 150 days before the target or
+  later, or an exit only after it), the 188, and the Questcor case.
+
+#### C4. The float proxy can remove picks through the debt gate: fixed
+- Test (pins the effect): `test_note_c4_a_low_float_also_tightens_the_debt_gate`. $27M debt, $6M
+  cash, $20M EBIT: on an $80M float EV/EBIT is 5.05 and the debt gate fails (26.25%); on $90M,
+  5.55 and it passes (23.33%). The gate is `-net_cash_to_mcap <= 0.25` (`src/screen.py:186`).
+- Note and generated report: both now state both directions. The report text is code
+  (`survivorship.render`): `test_note_c4_the_report_states_both_directions_of_the_float_bias`
+  failed before the change.
+
+Round 2, 2026-12-10 (Claude):
+- **C3, fixed.** The definition now gives the full label rule, including a qualifying lineage
+  continuation that returns `none` ahead of a later in-window exit. The observed count is kept.
+- **C4, fixed.** The note and the generated report now say the float proxy changes a shadow row's
+  EV/EBIT rank, and that with no top N a rank change alone cannot add or drop a pick.
+  `test_note_c4_the_report_says_the_float_changes_the_rank_but_cannot_cut_a_pick` failed first,
+  then passed.
+- **C5, fixed.** The Dec 10 rerun is relabelled a retrospective sensitivity, not the report of
+  record (the user's choice). The note now keeps four things apart:
+  - the run's result under its inputs;
+  - its evidence limits (80/100 shadow picks admitted on later listing records; the 8-K undercount);
+  - the part 5 decision criterion, which it does not meet;
+  - the forward record, as a separate condition whose first month is 2026-12-31.
+  The point-in-time rerun becomes the report of record if its review resolves.
+
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Re-check of PR #126 at `40a14eff1377d83d4e724509147305e296342059` (2026-12-10).
+
+- **C1: agree** for the original note. It now states both conditions and distinguishes the forward record from historical quote recovery. The added rerun paragraph needs a further qualification (C5).
+- **C2: agree.** The interpretation now confines the decline to the scenarios on the Dec 9 copy and states the missing-price bias can go either way.
+- **C3: disagree narrowly.** The counts and Questcor example match. The new definition at `reports/m13-survivorship-note-2026-12-09.md:85–88` still states that `none` means no in-horizon exit and gives only two ways to obtain it. A qualifying lineage continuation also returns `none`, sometimes ahead of an in-horizon exit. State the complete label rule while keeping the observed count.
+- **C4: disagree narrowly.** The debt-direction example and its fixture are correct. The final clause at `reports/m13-survivorship-note-2026-12-09.md:114` and the generated Dec 10 report still says the proxy cannot change order. `src/screen.py` orders the rank by EV/EBIT, which the proxy changes. No top-N cutoff means reranking alone does not truncate picks. Correct the explanatory sentence and pin the distinction in the render test.
+
+### C5. The new note treats the first decision condition as settled before review
+- Severity: high (decision-relevant interpretation).
+- Where: `reports/m13-survivorship-note-2026-12-09.md:16–36`, accompanying Dec 10 generated report, build review C4 and C8.
+- Evidence: The saved Markdown and JSON are byte-identical to the checked-in run, and the fixed sign rule does return `survives` for the reported low E of +7.8% (95% interval −5.4% to +28.3%). The build re-check found that 80 of the 100 shadow picks rely on listing records dated after selection in the sources used by this gate, and the 8-K missing-items diagnostic still undercounts. Thus the output proves the result under the current retrospective filter. It does not establish that the agreed point-in-time decision condition was met. “Until then” can also suggest Dec 31 alone settles agreement, when it is the first forward record date.
+- Test: Verify that the note and roadmap separate the dated run result, evidence limits, decision criterion and first forward observation. Update the report of record after a point-in-time rerun and show the rule applied to that run. Keep the independent agreeing forward record as its own condition.
 
 ## Outcome (user)
 

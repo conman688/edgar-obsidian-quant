@@ -148,7 +148,7 @@ def indexed_quarters(con: duckdb.DuckDBPyConnection, src: Source) -> set[str]:
 
 def read_through(con: duckdb.DuckDBPyConnection, table: str) -> set[str]:
     """indexed_quarters for any table of (quarter, ..., indexed_at): also nt8k_quarters and exit_quarters."""
-    assert table in tuple(f"{p}_quarters" for p in PREFIXES) + ("nt8k_quarters", "exit_quarters"), table
+    assert table in tuple(f"{p}_quarters" for p in PREFIXES) + ("nt8k_quarters", "exit_quarters", "listing_quarters"), table
     return {r[0] for r in con.execute(f"""
         SELECT quarter FROM (
             SELECT quarter, CAST(indexed_at AS DATE) AS read_on,

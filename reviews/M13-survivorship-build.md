@@ -1,5 +1,5 @@
 # Review: M13 item 9, the survivorship correction (build)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -220,9 +220,154 @@ Self-review, 2026-12-09/10, against the plan and the diff.
   the failure handling are unchanged for nt8k-index. `m13-survivorship` refuses the live file, as
   `m13` does.
 
+### Round 1 answers (Claude, 2026-12-10)
+
+Branch `fix/m13-survivorship-review-response` from `review/m13-survivorship-post-merge`. Each test
+below was written first and failed on the merged code (10 failed, 51 passed); after the fixes,
+`tests/test_m13_survivorship.py` passes 64 of 64. Effect on the run copy, counted over the 200
+shadow picks of the d198a00 run: C6 removes 92 (Publix 82, Butler National 5, Coronado 2,
+Tropicana Entertainment 2, Monarch Cement 1) and C2 removes 8 (Exxon). The d198a00 numbers are
+superseded; a rerun on a new copy needs the user's yes.
+
+#### C1. Shadow lineage takes effect before the supporting filings are public: fixed
+- Tests: `test_c1_an_edge_is_not_in_force_before_its_filings_are_public` (edge effective
+  2024-08-01, filings 2024-10-01: the predecessor stays in on 2024-09-03, leaves on 2024-10-31 once
+  filed and quoted); `test_c1_an_edge_whose_evidence_comes_after_the_horizon_does_not_hide_an_exit`
+  (a Form 15 in the window stays `deregistration`); `test_c1_an_edge_in_force_by_the_target_is_a_continuation`.
+  The two older tests that inserted bare edges now give them the evidence the rule needs.
+- Fix: both paths use the panel's own rule, `lineage.active_edges_sql`. It now takes the date as
+  an argument (default `$as_of`), so `exit_type_sql` asks for an edge in force at the window's
+  target, and the population for one in force at `$as_of`.
+
+#### C2. Successor-owned price history makes the same security priced and shadow: fixed in part; the rest deferred (user's OK)
+- Tests: `test_c2_a_predecessor_priced_through_its_successors_quotes_is_not_shadow` (a quote under
+  the successor's CIK before the edge's date removes the predecessor from the population);
+  `test_c2_a_successor_quote_with_another_ticker_does_not_price_the_predecessor` (control).
+- Fix: `successor_priced_sql`. A filer is not shadow when a reviewed 1:1 edge names it as
+  predecessor and the successor holds a quote by `$as_of` under a symbol of the edge's class pair.
+  The edge's date is not required: the ticker map already filed the history under the successor,
+  so the security is in the priced panel once. Removes Exxon's 8 shadow picks.
+- Deferred, with the user's OK (2026-12-10, "whatever u suggest" to my recommendation): giving
+  pre-succession quotes to the predecessor, so Exxon can be a priced pick before 2026. This is the
+  price layer, and it moves the priced backtest and M13 as well. ROADMAP item 9 now carries it as
+  its own plan and PR.
+- SKX, MRC and PINC have no current ticker rows. They stay shadow rows, which is the correction's
+  purpose; their real prices are the WIKI/Tiingo work in ROADMAP item 9.
+
+#### C3. An exit-rule change reuses snapshots built under the old rule: fixed
+- Test: `test_c3_a_change_to_the_exit_rules_rebuilds_the_shadow_snapshot`. Same rows, and
+  `DEREGISTRATION_FORMS` loses 15-12G. It now requires one rebuild and the issuer back in the
+  population.
+- Fix: the fingerprint key is the snapshot SQL plus `exit_events_sql()` and `periodic_sql()`, the
+  SQL of the temp tables it reads. The inputs read regardless of date (listing evidence, all lineage
+  columns and classes, security_covers) are hashed undated, so a new row rebuilds every snapshot.
+
+#### C4. An incomplete exit index can price a delisting as continued filing: fixed
+- Tests: `test_c4_an_exit_index_short_of_the_horizon_is_a_coverage_gap` (a quarter never read, and
+  a quarter read only to 11-15 for a horizon to 12-31, are gaps; `require_exit_index` raises);
+  `test_c4_8ks_without_items_in_a_shadow_window_are_counted`.
+- Fix: `exit_index_gaps` and `require_exit_index`. `run()` fails unless every quarter from two
+  years before the first rebalance (floats are up to 456 days old) to the last mature horizon's end
+  has been read through that end. A quarter counts as whole by the ingest's own rule
+  (`form_index.read_through`: no EDGAR business day after its bound). The first rerun (2026-12-10)
+  showed that the bound alone wrongly flags 19 whole quarters whose bound is a weekend or holiday
+  (2024q2 read to Saturday 06-29). `test_c4_a_whole_quarter_whose_bound_is_a_weekend_is_read` failed,
+  then passed. The window now starts at the first rebalance less 456 days (2010-11-01). On the
+  2026-12-10 copy that leaves one gap, 2010q4, which the 2026-12-09 ingest (2011q1 on) never read. An 8-K with no items read is not guessed at: the count of 12-month
+  shadow windows holding one is reported (`shadow_windows_with_8k_missing_items`, and in the report).
+
+#### C5. A bankruptcy first disclosed in an 8-K amendment is discarded: fixed
+- Test: `test_c5_a_bankruptcy_first_reported_in_an_8k_amendment_counts` (an original with 8.01, an
+  amendment with 1.03, then a Form 15: `bankruptcy`, not `deregistration`).
+- Fix: `exit_events_sql` reads `form IN ('8-K', '8-K/A')`, for every item.
+
+#### C6. A never-exchange-listed issuer supplies 82 of the 200 shadow picks: fixed (user's decision)
+- Decision (user, 2026-12-10): exclude never-listed issuers.
+- Tests: `test_c6_a_never_listed_filer_is_not_in_the_population`;
+  `test_c6_an_exchange_delisting_or_12b_deregistration_is_listing_evidence` (25, 25-NSE, 15-12B).
+- Fix: an unpriced filer needs listing evidence: a common class on a cover (`security_covers`), or
+  a Form 25, 25-NSE or 15-12B at any date (`listed_sql`). Build decision: the date is not required.
+  A listed company files none of these when it lists, only when it leaves. The evidence decides
+  membership, never a return. A priced filer needs none (a quote is the evidence).
+- Effect: 92 of the 200 old shadow picks lose it (listed above). All five companies traded OTC or
+  never traded, which is the plan's stated exclusion.
+
+#### C7. A same-day exit leaves the issuer eligible on later rebalances: fixed
+- Test: `test_c7_an_exit_on_the_floats_filing_day_removes_the_filer` (float and Form 15 both on
+  2024-02-15: out on 2024-02-29 and on the next rebalances). `test_an_exit_before_the_floats_filing_does_not_remove_it`
+  still passes.
+- Fix: the population drops a filer with an exit on or after its float's filing day (`>=`).
+
+Round 2, 2026-12-10 (Claude; answers the re-check at 40a14ef):
+- **C2, fixed.** `successor_priced_sql` now also requires the successor's *latest* quote by
+  `$as_of` to carry the class pair's symbol (`arg_max(ticker, price_date)`), not any older one.
+  `test_c2_a_successor_now_quoted_under_another_class_does_not_price_the_predecessor` failed first,
+  then passed. Moving historical quotes to the predecessor stays deferred, as approved.
+- **C4, fixed.** `counts()` now also counts a 12-month window holding an 8-K or 8-K/A from
+  `nt8k_index` that has no submissions row with items (the row may be missing altogether). Old
+  rows with NULL items still count. `test_c4_an_8k_only_in_the_index_counts_as_missing_items`
+  failed first, then passed. The figure stays a diagnostic. Coverage limit: `nt8k_index` starts
+  at 2011q1.
+- **C6/C8, fixed (user, 2026-12-10: dated proof, keep the Dec 10 run as a labelled sensitivity).**
+  - The rule: `listed_sql` admits a filer at `$as_of` only with dated evidence that a listing
+    began, filed by `$as_of`, and no 25, 25-NSE or 15-12B filed after it and by `$as_of`.
+  - The evidence: a Form 8-A12B or 8-A12B/A (new `listing_index`, migration 31, Spec `LISTINGS`,
+    `ingest listing-index`; same body proofs as the exit index), or a common-class cover whose
+    `security_reads.filed` is by `$as_of`. A later Form 25 is no longer evidence.
+  - Why 8-A12B: the copy's cover reads date almost only 2026 filings (3,150 issuers in 2026, 11
+    before). Without a dated entry form, the rule would have emptied 2012-2025.
+  - Unknown bucket: filers with no dated evidence are counted per year in `gap_by_year`
+    (`unknown_listing`) and shown in the report, not shadowed.
+  - Coverage: `require_listing_index` refuses a run unless the listing index is read from 1993q1
+    through the last rebalance.
+  - Cache: `listing_index` is a dated shadow input, and so is `security_covers` (now through
+    `security_reads.filed`).
+  - Limits, also stated in the report: neither form names its class (a preferred or note listing
+    can stand in, and a delisting of another class can end one), and listings registered before
+    EDGAR with no later 8-A12B stay unknown.
+  - Tests, all of which failed first, then passed:
+    - a registration after the rebalance;
+    - a registration (and /A) before it;
+    - a delisting after the last registration, then a new registration;
+    - a cover dated by its filing;
+    - an eventual delisting alone (it replaces the old C6 test, which expected the opposite);
+    - the listing quarter keeping only 8-A12B lines;
+    - the 1993q1 coverage refusal;
+    - the unknown count.
+  - Rerun: the ingest went onto a copy of the Dec 10 copy, not live. Migration 31 exists only on
+    this branch, and the deployed daily refuses a database newer than its code. Results:
+    - Data: `edgar-snapshot-2026-12-10b-sv.duckdb`, sha256 0fa5c284...21fd4e9 (in full in the note).
+      Listing index: 37,042 lines, 16,004 filers, 1993q1-2026q4, no failed quarter.
+    - First try refused by the new coverage check. EDGAR's 1993 pilot files end weeks early
+      (1993q1's newest line of any form is 1993-02-26), and the newest-line bound could not prove
+      them whole. Fix 05c4c2f: a quarter whose file SEC last modified after the quarter ended is
+      whole (`test_a_quarter_whose_index_sec_rebuilt_after_it_ended_is_whole`, failed first).
+    - Report `reports/m13-survivorship-2026-12-10b.md`, code 05c4c2f, 2,810 s: **survives**. Low E
+      +9.6% (-3.4% to +30.8%), central +12.2% (-0.2% to +32.6%), high +14.8%. Shadow picks 71 (was
+      100), exits none 67, merger 4.
+    - Listing unknown (unpriced, no dated evidence; not shadowed): 505 in 2012 down to 59 in 2026.
+    - 8-K windows with missing items: 0. The same query on the Dec 10 population gives Codex's 10;
+      all 10 belong to filers the dated rule removes.
+
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Re-check of PR #126 at `40a14eff1377d83d4e724509147305e296342059` (2026-12-10).
+
+- **C1: agree** for the two continuation checks. The shared active-edge predicate requires both public filings and the quoted class at the population or horizon cutoff. The separate historical de-duplication path is addressed in C2.
+- **C2: disagree in part.** Moving historical quotes to the predecessor can stay deferred as approved. The tested XOM case supports removing duplicate benchmark exposure. The new generic predicate at `src/survivorship.py:145–151` still uses future lineage to change historical eligibility and treats any matching old quote as proof of present priced-panel representation, without requiring the latest class or showing an observed return. Limit the correction to documented same-series identity in the priced panel, or label this as a retrospective sensitivity and quantify it. Keep the deferred ownership work separate. Test a successor history where the old matching ticker is followed by an unrelated or mismatching priced class.
+- **C3: agree.** Snapshot fingerprint includes the two derived SQL definitions and raw listing/lineage inputs. The regression changes only an exit rule and requires a rebuild.
+- **C4: disagree in part.** Verified the Form 25/15 bounds use the body's coverage stamp and the saved run includes the additional 2010q4 body (634 rows). The 8-K half of the original finding remains. `counts()` at `src/survivorship.py:352–355` starts from `filings_8k`; the event can be indexed and the entire submissions row missing. On the Dec 10 frozen copy and cached shadow rows, with mature dates through 2025-10-31, I took distinct `(n.cik,n.filed)` from `nt8k_index n LEFT JOIN filings_8k k USING(cik,accn)` with `n.form_type IN ('8-K','8-K/A') AND k.items IS NULL`, then counted shadow issuer-months containing a filing in `(as_of,last_day(as_of + INTERVAL 12 MONTH)]`. Result: **10**, while the report says **0**. Reuse index/submissions parity, show coverage limits, and test an accession present only in the index. The current test seeds a submissions row with NULL items and misses the absent-row case.
+- **C5: agree.** Dates still come from the amendment's filing day and the isolated Item 1.03 case is covered.
+- **C6: disagree.** The rule now excludes Publix, but the replacement gate uses records appearing after selection. See C8.
+- **C7: agree.** The inclusive comparison excludes the float's same-day exit, and a float filed after an older exit remains eligible.
+
+### C8. Future listing records control earlier eligibility and the rerun's verdict
+- Severity: high (look-ahead and wrong historical shortlist).
+- Where: `src/survivorship.py:128–137,174`, `tests/test_m13_survivorship.py:553–557`.
+- Evidence: `listed_sql` treats any common cover or eventual delisting as evidence of a listing at every earlier date. A later Form 25/15-12B establishes that a security was listed before the exit, but provides no lower bound for when it began trading. An eventual listing can thus retroactively admit an issuer during a pre-listing or OTC-only period. In the existing fixture at the 2024-09-03 rebalance the population is `[]`; inserting only a 2025-03-01 Form 25-NSE changes it to `[1241]`. The current test explicitly expects that result. In the Dec 10 frozen copy and cache I reproduced all **100** shadow pick-date rows by applying the default rank SQL to the shadow Parquets. For **80/100**, the first available qualifying record was after as_of (minimum of common-cover `security_reads.filed` from successful reads and `exit_index.filed` for 25/25-NSE/15-12B). This measures evidence timing, not the number of firms actually unlisted on pick day.
+- Test: Use one issuer with a first listing strictly after the rebalance, another with dated exchange listing coverage spanning the rebalance and a subsequent Form 25, and one with only an eventual delisting. Require dated entry evidence for positive membership and an explicit unknown bucket for missing start dates. Match the common class, preserve excluded cases and update cache dependencies. Rerun the correction or relabel and report the extant retrospective run separately, including its dependence on the coverage rule. The current low E of +7.8% computes as “survives” for its inputs; it does not clear the intended point-in-time condition.
+
+Both independently saved rerun artifacts match the committed copies byte for byte. The reviewed source and test trees match the run commit `ed13de4`. This verifies provenance and arithmetic presentation, with the above eligibility and coverage findings still open.
 
 ## Outcome (user)
 
