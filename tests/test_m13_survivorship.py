@@ -702,3 +702,14 @@ def test_note_c4_the_report_says_the_float_changes_the_rank_but_cannot_cut_a_pic
            "gap_by_year": {}, "recent_from": "2020-12-31"}
     md = sv.render(res, {"run_date": "2026-12-10", "db": "x.duckdb", "db_sha256": "abc", "commit": "c"})
     assert "changes their EV/EBIT rank" in md and "not their order" not in md
+
+
+def test_a_quarter_whose_index_sec_rebuilt_after_it_ended_is_whole(con):
+    """1993q1 on the 2026-12-10b copy: EDGAR's pilot index ends 1993-02-26, so its newest line
+    cannot prove coverage; SEC last modified the file on 2026-12-05, after the quarter ended."""
+    from src import survivorship as sv
+    con.execute("INSERT INTO listing_quarters VALUES ('1993q1', 0, '0', 445, TIMESTAMP '2026-12-05 06:00:08', "
+                "TIMESTAMP '1993-02-27', 'full-index')")
+    con.execute("INSERT INTO listing_quarters VALUES ('1993q2', 0, '0', 406, TIMESTAMP '1993-06-29 06:00:00', "
+                "TIMESTAMP '1993-05-15', 'full-index')")       # modified before the quarter ended
+    assert sv.exit_index_gaps(con, date(1993, 1, 1), date(1993, 6, 30), "listing_quarters") == ["1993q2"]

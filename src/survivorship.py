@@ -383,18 +383,23 @@ def counts(con: duckdb.DuckDBPyConnection) -> dict:
 def exit_index_gaps(con: duckdb.DuckDBPyConnection, first, last, table: str = "exit_quarters") -> list[str]:
     """Review C4: the quarters from `first` to `last` the exit index has not read through `last` (or
     the quarter's end). A quarter whose bound leaves no EDGAR business day is whole (the ingest's
-    own rule, form_index.read_through); otherwise a quarter read on day D holds filings before D."""
+    own rule, form_index.read_through); so is one whose file SEC last modified after the quarter
+    ended (EDGAR's 1993 pilot files end weeks early and are final); otherwise a quarter read on day
+    D holds filings before D."""
     from datetime import date as _date
 
     from src.ingestion.form_index import read_through
     whole = read_through(con, table)
     read = dict(con.execute(f"SELECT quarter, CAST(indexed_at AS DATE) FROM {table}").fetchall())
+    modified = dict(con.execute(f"SELECT quarter, CAST(last_modified AS DATE) FROM {table} "
+                                "WHERE last_modified IS NOT NULL").fetchall())
     gaps, y, q = [], first.year, (first.month - 1) // 3 + 1
     while (y, q) <= (last.year, (last.month - 1) // 3 + 1):
         end = _date(y + (q == 4), 1 if q == 4 else 3 * q + 1, 1)          # the day after the quarter
         need = min(end, _date.fromordinal(last.toordinal() + 1))
         name = f"{y}q{q}"
-        if name not in whole and (name not in read or read[name] < need):
+        final = name in modified and modified[name] >= end
+        if not final and name not in whole and (name not in read or read[name] < need):
             gaps.append(name)
         y, q = (y + 1, 1) if q == 4 else (y, q + 1)
     return gaps
