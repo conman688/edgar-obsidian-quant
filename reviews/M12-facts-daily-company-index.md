@@ -3,7 +3,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `fix/sec-daily-index-throttle`  PR: (see the PR for this branch)
+- Branch: `fix/sec-daily-index-throttle`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/130
 - Diff: `git diff ad59559..HEAD` (head: see the PR)
 - Tests: `uv run pytest` -> see the PR's checks; locally `tests/test_m12_facts_daily.py
   tests/test_sec_missing_file.py` -> 51 passed
