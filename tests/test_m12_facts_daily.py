@@ -7,6 +7,7 @@ ordering history only when it is trusted (Last-Modified strictly after `ordered_
 bulk always advances `ordered_at`; the step keeps to a time budget and never stops the daily.
 """
 import json
+import time
 from collections import Counter
 from datetime import date, datetime
 
@@ -45,11 +46,11 @@ def order(con, accn=ACCN, cik=CIK):
 
 
 def idx(*rows):
-    """An EDGAR daily form index: (form, company, cik, date, accn) rows."""
-    head = ("Description: Daily Index of EDGAR Dissemination Feed by Form Type\n\n"
-            "Form Type   Company Name                                                  CIK         Date Filed  File Name\n"
+    """An EDGAR daily company index: (form, company, cik, date, accn) rows."""
+    head = ("Description: Daily Index of EDGAR Dissemination Feed by Company Name\n\n"
+            "Company Name                                                  Form Type   CIK         Date Filed  File Name\n"
             + "-" * 140 + "\n")
-    body = "".join(f"{form:<12}{name:<62}{cik:<12}{d:<12}edgar/data/{cik}/{accn}.txt\n" for form, name, cik, d, accn in rows)
+    body = "".join(f"{name:<62}{form:<17}{cik:<12}{d:<12}edgar/data/{cik}/{accn}.txt\n" for form, name, cik, d, accn in rows)
     return (head + body).encode("latin-1")
 
 
@@ -115,8 +116,8 @@ def test_a_friday_index_missing_on_friday_is_read_on_monday_once(con):
 
 def test_the_quarter_and_year_come_from_the_day(con):
     thu, mon = date(2026, 12, 31), date(2027, 1, 4)
-    assert index_of(thu).endswith("/2026/QTR4/form.20261231.idx")
-    assert index_of(mon).endswith("/2027/QTR1/form.20270104.idx")
+    assert index_of(thu).endswith("/2026/QTR4/company.20261231.idx")
+    assert index_of(mon).endswith("/2027/QTR1/company.20270104.idx")
     sec = Sec({index_of(mon): idx()})
     fd.discover(con, sec, today=thu, now=datetime(2027, 1, 1, 4, 0))              # 12-31 not out yet
     sec.docs[index_of(thu)] = idx(("10-Q", "A INC", CIK, "20261231", ACCN))
@@ -586,17 +587,17 @@ def test_c6_the_deadline_covers_the_wait_for_headers(slow_server, path):
 
 # --- SEC's wrapped column header (Codex LINE 2026-12-10 14:31) ----------------------------------
 
-WRAPPED_HEAD = ("Description:           Daily Index of EDGAR Dissemination Feed by Form Type\n"
-                "Last Data Received:    Dec 4, 2026\n"
+WRAPPED_HEAD = ("Description:           Daily Index of EDGAR Dissemination Feed by Company Name\n"
+                "Last Data Received:    Dec 7, 2026\n"
                 "Comments:              webmaster@sec.gov\n"
                 "Anonymous FTP:         ftp://ftp.sec.gov/edgar/\n \n \n \n \n"
-                "Form Type   Company Name                                                  CIK\n"
-                "      Date Filed  File Name\n" + "-" * 141 + "\n")
+                "Company Name                                                  Form Type   CIK\n"
+                "      Date Filed  File Name\n" + "-" * 145 + "\n")
 
 
 def wrapped_idx(*rows):
-    """form.20261204.idx as SEC served it (read 2026-12-11): the header wraps after CIK."""
-    body = "".join(f"{form:<17}{name:<62}{cik:<12}{d:<12}edgar/data/{cik}/{accn}.txt               \n"
+    """company.20261207.idx as SEC served it (read 2026-12-12): the header wraps after CIK."""
+    body = "".join(f"{name:<62}{form:<17}{cik:<12}{d:<12}edgar/data/{cik}/{accn}.txt\n"
                    for form, name, cik, d, accn in rows)
     return (WRAPPED_HEAD + body).encode("latin-1")
 
@@ -618,21 +619,22 @@ def test_an_index_whose_header_wraps_after_cik_is_read(con):
 
 
 def test_a_wrapped_header_with_a_damaged_eligible_row_still_fails(con):
-    body = WRAPPED_HEAD.encode() + b"10-Q             A INC   1234   2026120\n"
+    body = WRAPPED_HEAD.encode() + b"A INC                                                         10-Q             1234   2026120\n"
     with pytest.raises(ValueError, match="damaged index row"):
         fd.parse_index(body)
 
 
 def test_a_separator_without_the_column_header_is_not_an_index():
     with pytest.raises(ValueError, match="no column header"):
-        fd.parse_index(b"<html><pre>Form Type list\n" + b"-" * 40 + b"\n10-Q x 1 20261204 y</pre></html>")
+        fd.parse_index(b"<html><pre>Company Name list\n" + b"-" * 40 + b"\nx  10-Q  1 20261204 y</pre></html>")
 
 
 @pytest.mark.parametrize("head", [
-    "Form Type   Company Name                                                  CIK\n      File Name\n",
-    "<html><pre>Form Type catalogue\nList by File Name</pre></html>\n",
-    "Form Type   Company Name   Date Filed   CIK   File Name\n",                     # out of order
-    "Form Type   Company Name\n   CIK   Date Filed  File Name\n",                    # wrapped elsewhere
+    "Company Name                                                  Form Type   CIK\n      File Name\n",
+    "<html><pre>Company Name catalogue\nList by File Name</pre></html>\n",
+    "Company Name   Form Type   Date Filed   CIK   File Name\n",                    # out of order
+    "Company Name   Form Type\n   CIK   Date Filed  File Name\n",                   # wrapped elsewhere
+    "Form Type   Company Name                                                  CIK\n      Date Filed  File Name\n",  # the form index
 ])
 def test_a_header_without_the_five_ordered_labels_is_not_an_index_and_the_day_stays_open(con, head):
     """Codex, early review of #129: these returned [] and would close a past day with no filings."""
@@ -642,3 +644,69 @@ def test_a_header_without_the_five_ordered_labels_is_not_an_index_and_the_day_st
     day = date(2026, 12, 4)
     fd.discover(con, Sec({index_of(day): body}), today=day, now=datetime(2026, 12, 5, 4, 0))
     assert con.execute("SELECT status FROM facts_index_days WHERE day = ?", [day]).fetchone() == ("error",)
+
+
+# --- SEC stopped the daily form index after Dec 4 (Codex LINE 2026-12-12) ------------------------
+
+def test_discovery_reads_the_daily_company_index():
+    """form.20261207.idx was never published; the QTR4 listing has company.20261207.idx onward."""
+    assert fd.index_url(date(2026, 12, 7)) == "https://www.sec.gov/Archives/edgar/daily-index/2026/QTR4/company.20261207.idx"
+
+
+REAL_ROWS = (   # company.20261207.idx, read 2026-12-12 (rows as sent)
+    "10x Genomics, Inc.                                            SCHEDULE 13G/A   1770787     20261207    "
+    "edgar/data/1770787/0000080255-26-000749.txt\n"
+    "Birdie Win Corp                                               10-Q             1873213     20261207    "
+    "edgar/data/1873213/0001493152-26-055535.txt\n"
+    "FAMILY OFFICE OF AMERICA, INC.                                10-K/A           1871181     20261207    "
+    "edgar/data/1871181/0001493152-26-055555.txt\n")
+
+
+def test_real_company_index_rows_are_read():
+    body = (WRAPPED_HEAD + REAL_ROWS).encode("latin-1")
+    assert fd.parse_index(body) == [("10-Q", 1873213, "0001493152-26-055535"), ("10-K/A", 1871181, "0001493152-26-055555")]
+
+
+def test_a_company_named_like_a_form_is_read_by_its_form():
+    body = wrapped_idx(("D", "10-Q HOLDINGS  LLC", 21, "20261207", "0000000021-26-000001"),
+                       ("10-Q", "10-K  PARTNERS LP", 22, "20261207", "0000000022-26-000001"))
+    assert fd.parse_index(body) == [("10-Q", 22, "0000000022-26-000001")]
+
+
+def test_a_damaged_row_of_an_ineligible_form_is_skipped():
+    body = WRAPPED_HEAD.encode() + b"B INC                                                         D                99   2026120\n"
+    assert fd.parse_index(body) == []
+
+
+def test_the_dec_11_run_reads_on_past_days_sec_never_published(con, monkeypatch):
+    """The Dec 11 daily, through the real client: three days answered S3's 403 and discovery stopped
+    'throttled' before Dec 10. A missing day is now 'not available' and discovery goes on."""
+    import requests
+    from src.ingestion import sec as s
+    from tests.test_sec_missing_file import S3_DENIED, R
+    have = {fd.index_url(date(2026, 12, 10)): wrapped_idx(("10-Q", "A INC", CIK, "20261210", ACCN))}
+    c = s.SecClient("test test@example.com")
+
+    class Body(R):
+        def __init__(self, status, body):
+            super().__init__(status, body)
+            self.raw = type("Raw", (), {"left": [body], "read1": lambda me, n, decode_content=None:
+                                         me.left.pop() if me.left else b""})()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    c._session.get = lambda url, **k: Body(200, have[url]) if url in have else Body(403, S3_DENIED)
+    monkeypatch.setattr(s.time, "sleep", lambda x: None)
+    con.execute("INSERT INTO facts_index_days VALUES (DATE '2026-12-04', 'closed', TIMESTAMP '2026-12-12 04:05', 25, NULL)")
+    for d in (7, 8, 9):
+        con.execute("INSERT INTO facts_index_days VALUES (?, 'error', TIMESTAMP '2026-12-11 04:05', NULL, 'Throttled')",
+                    [date(2026, 12, d)])
+    got = fd.discover(con, c, today=date(2026, 12, 11), now=datetime(2026, 12, 12, 4, 5),
+                      deadline=time.monotonic() + 30)
+    assert "stopped" not in got and (got["read"], got["error"]) == (1, 4) and c.throttled == 0
+    assert con.execute("SELECT accn FROM facts_pending").fetchall() == [(ACCN,)]
+    errs = con.execute("SELECT error FROM facts_index_days WHERE status = 'error' ORDER BY day").fetchall()
+    assert len(errs) == 4 and all("no such file" in e for (e,) in errs)

@@ -3,7 +3,7 @@
 The weekly bulk `companyfacts.zip` leaves a filing up to six days off the screen. Each weekday run,
 within one deadline shared by both phases:
 
-1. Discover. Read the EDGAR daily form index of every open EDGAR business day (weekdays that are not
+1. Discover. Read the EDGAR daily company index of every open EDGAR business day (weekdays that are not
    EDGAR holidays, src/db/calendar.py), from the oldest open one through today (`facts_index_days`).
    A day read on its own date stays open and is read again by the next run; it closes once read on a
    later date. A missing, unreadable or damaged index (an eligible row that does not parse) leaves the
@@ -38,14 +38,18 @@ from src.ingestion.companyfacts import KEEP_FORMS, _insert_batch, iter_fact_rows
 from src.ingestion.sec import Throttled
 
 FORMS = KEEP_FORMS
-INDEX_URL = "https://www.sec.gov/Archives/edgar/daily-index/{y}/QTR{q}/form.{d}.idx"
+# The company index, not form.{d}.idx: SEC published no daily form index after 2026-12-04 (the QTR4
+# listing, read 2026-12-12), and on Dec 1 and Dec 4 the two listed the same rows, every form.
+INDEX_URL = "https://www.sec.gov/Archives/edgar/daily-index/{y}/QTR{q}/company.{d}.idx"
 FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 BUDGET_S = 600
 STOP_AFTER = 3
 NOT_YET = "not in companyfacts yet"
-_HEADER = re.compile(r"\s*Form Type\s+Company Name\s+CIK\s+Date Filed\s+File Name\s*")
-_HEAD_TOP, _HEAD_TAIL = re.compile(r"\s*Form Type\s+Company Name\s+CIK\s*"), re.compile(r"\s*Date Filed\s+File Name\s*")
-_ROW = re.compile(r"^(\S+(?: \S+)*?)\s{2,}.*?\s(\d{1,10})\s+(\d{8})\s+edgar/data/(\d+)/(\d{10}-\d{2}-\d{6})\.txt\s*$")
+_HEADER = re.compile(r"\s*Company Name\s+Form Type\s+CIK\s+Date Filed\s+File Name\s*")
+_HEAD_TOP, _HEAD_TAIL = re.compile(r"\s*Company Name\s+Form Type\s+CIK\s*"), re.compile(r"\s*Date Filed\s+File Name\s*")
+# Read from the right: the form is the last run of single-spaced words before the CIK, so a company
+# name (which may hold double spaces, or a form's name) never decides the form.
+_ROW = re.compile(r"^.*\S\s{2,}(\S+(?: \S+)*?)\s+(\d{1,10})\s+(\d{8})\s+edgar/data/(\d+)/(\d{10}-\d{2}-\d{6})\.txt\s*$")
 
 
 def index_url(day: date) -> str:
@@ -70,12 +74,14 @@ def parse_index(body: bytes) -> list[tuple[str, int, str]]:
         if not ln.strip():
             continue
         m = _ROW.match(ln)
-        form = m.group(1) if m else ln.split()[0]
-        if form not in FORMS:
-            continue
         if not m:
-            raise ValueError(f"damaged index row: {ln[:120]!r}")
-        out.append((form, int(m.group(2)), m.group(5)))      # the listed CIK, not the path folder (C2)
+            # A row that does not parse may hide an eligible filing: damaged if any of its words
+            # spell one of the loader's forms (the form column cannot be told apart from the name).
+            if FORMS & set(ln.split()):
+                raise ValueError(f"damaged index row: {ln[:120]!r}")
+            continue
+        if m.group(1) in FORMS:
+            out.append((m.group(1), int(m.group(2)), m.group(5)))   # the listed CIK, not the path folder (C2)
     return out
 
 

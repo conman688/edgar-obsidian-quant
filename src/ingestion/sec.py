@@ -63,6 +63,11 @@ class SecClient:
                     raise
                 time.sleep(min(60, 2 ** attempt * 5))
                 continue
+            if r.status_code == 403 and _no_such_file(r):
+                # A file the Archives do not hold: S3 answers 403 AccessDenied, not 404 (SEC's daily
+                # form.20261207.idx, never published, 2026-12-12). Not a refusal: no retry, no count.
+                r.close()
+                raise requests.HTTPError(f"403 AccessDenied (no such file): {url}", response=r)
             if r.status_code in (403, 429, 503):
                 self.throttled += 1
                 r.close()
@@ -174,6 +179,13 @@ class SecClient:
                 "sha256": sha.hexdigest(), "bytes": n}
         meta_path.write_text(json.dumps(meta, indent=2))
         return {**meta, "changed": True, "path": str(dest)}
+
+
+def _no_such_file(r: requests.Response) -> bool:
+    """S3's own AccessDenied error document, which the Archives send for a key they do not hold.
+    SEC's fair-access refusal is an HTML page, so it stays a throttle."""
+    head = r.content[:512]
+    return head.lstrip().startswith(b"<?xml") and b"<Code>AccessDenied</Code>" in head
 
 
 def _cached_meta(meta_path: Path) -> dict:
