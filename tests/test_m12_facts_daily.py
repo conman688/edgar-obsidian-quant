@@ -678,35 +678,80 @@ def test_a_damaged_row_of_an_ineligible_form_is_skipped():
     assert fd.parse_index(body) == []
 
 
-def test_the_dec_11_run_reads_on_past_days_sec_never_published(con, monkeypatch):
-    """The Dec 11 daily, through the real client: three days answered S3's 403 and discovery stopped
-    'throttled' before Dec 10. A missing day is now 'not available' and discovery goes on."""
+def test_the_dec_11_run_reads_the_days_whose_form_index_sec_never_published(con, monkeypatch):
+    """The Dec 11 daily through the real client, against SEC as it answered on 2026-12-12: each
+    form.YYYYMMDD.idx after Dec 4 a 403 with S3's AccessDenied (which the client counts as a
+    throttle, so discovery stopped 'throttled' before Dec 10), each company.YYYYMMDD.idx a 200."""
     import requests
     from src.ingestion import sec as s
-    from tests.test_sec_missing_file import S3_DENIED, R
-    have = {fd.index_url(date(2026, 12, 10)): wrapped_idx(("10-Q", "A INC", CIK, "20261210", ACCN))}
-    c = s.SecClient("test test@example.com")
+    from tests.test_sec_access_denied import S3_DENIED
+    days = [date(2026, 12, d) for d in (7, 8, 9, 10, 11)]
+    have = {fd.index_url(d): wrapped_idx(("10-Q", "A INC", CIK, f"{d:%Y%m%d}", f"0000001234-26-00000{d.day - 6}"))
+            for d in days}
+    c, asked = s.SecClient("test test@example.com"), []
 
-    class Body(R):
+    class Body:
         def __init__(self, status, body):
-            super().__init__(status, body)
+            self.status_code, self.content, self.headers = status, body, {}
             self.raw = type("Raw", (), {"left": [body], "read1": lambda me, n, decode_content=None:
                                          me.left.pop() if me.left else b""})()
+
+        def close(self):
+            pass
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise requests.HTTPError(str(self.status_code), response=self)
 
         def __enter__(self):
             return self
 
         def __exit__(self, *a):
             return False
-    c._session.get = lambda url, **k: Body(200, have[url]) if url in have else Body(403, S3_DENIED)
+
+    def get(url, **k):
+        asked.append(url)
+        return Body(200, have[url]) if url in have else Body(403, S3_DENIED)
+    c._session.get = get
     monkeypatch.setattr(s.time, "sleep", lambda x: None)
-    con.execute("INSERT INTO facts_index_days VALUES (DATE '2026-12-04', 'closed', TIMESTAMP '2026-12-12 04:05', 25, NULL)")
-    for d in (7, 8, 9):
-        con.execute("INSERT INTO facts_index_days VALUES (?, 'error', TIMESTAMP '2026-12-11 04:05', NULL, 'Throttled')",
-                    [date(2026, 12, d)])
+    con.execute("INSERT INTO facts_index_days VALUES (DATE '2026-12-04', 'closed', TIMESTAMP '2026-12-05 04:05', 25, NULL)")
+    for d in days[:3]:
+        con.execute("INSERT INTO facts_index_days VALUES (?, 'error', TIMESTAMP '2026-12-11 04:05', NULL, 'Throttled')", [d])
     got = fd.discover(con, c, today=date(2026, 12, 11), now=datetime(2026, 12, 12, 4, 5),
                       deadline=time.monotonic() + 30)
-    assert "stopped" not in got and (got["read"], got["error"]) == (1, 4) and c.throttled == 0
+    assert "stopped" not in got and (got["read"], got["error"], c.throttled) == (5, 0, 0)
+    assert asked == [fd.index_url(d) for d in days] and all("/company." in u for u in asked)
+    assert con.execute("SELECT count(*) FROM facts_pending").fetchone() == (5,)
+    assert con.execute("SELECT status, count(*) FROM facts_index_days WHERE day > DATE '2026-12-04' "
+                       "GROUP BY 1 ORDER BY 1").fetchall() == [("closed", 4), ("open", 1)]
+
+
+# --- Codex PR #130 C1: the form is read at the Form Type column ---------------------------------
+
+LONG = "LONG  " + "X" * 54     # 60 characters, two spaces inside the name
+
+
+def test_c1_the_form_starts_at_the_form_type_column():
+    """Every row of company.20261201-11.idx (seven files, 27,427 rows) starts its form at the Form
+    Type label's column, 63. Read from the right, a row one padding space short took the name's
+    tail as part of the form and dropped the 10-Q."""
+    good = wrapped_idx(("10-Q", LONG, CIK, "20261207", ACCN))
+    assert fd.parse_index(good) == [("10-Q", CIK, ACCN)]
+    short = good.replace(LONG.encode() + b"  10-Q", LONG.encode() + b" 10-Q")
+    assert short != good
+    with pytest.raises(ValueError, match="damaged index row"):
+        fd.parse_index(short)
+
+
+def test_c1_a_day_with_a_row_one_space_short_stays_in_error(con):
+    day = date(2026, 12, 7)
+    good = wrapped_idx(("10-Q", LONG, CIK, "20261207", ACCN))
+    short = good.replace(LONG.encode() + b"  10-Q", LONG.encode() + b" 10-Q")
+    con.execute("INSERT INTO facts_index_days VALUES (DATE '2026-12-04', 'closed', TIMESTAMP '2026-12-05 04:05', 25, NULL)")
+    fd.discover(con, Sec({index_of(day): short, index_of(date(2026, 12, 8)): wrapped_idx()}), today=date(2026, 12, 8), now=datetime(2026, 12, 9, 4, 0))
+    assert con.execute("SELECT status FROM facts_index_days WHERE day = ?", [day]).fetchone() == ("error",)
+    assert con.execute("SELECT count(*) FROM facts_pending").fetchone() == (0,)
+    fd.discover(con, Sec({index_of(day): good, index_of(date(2026, 12, 8)): wrapped_idx()}),
+                today=date(2026, 12, 8), now=datetime(2026, 12, 9, 5, 0))
+    assert con.execute("SELECT status FROM facts_index_days WHERE day = ?", [day]).fetchone() == ("closed",)
     assert con.execute("SELECT accn FROM facts_pending").fetchall() == [(ACCN,)]
-    errs = con.execute("SELECT error FROM facts_index_days WHERE status = 'error' ORDER BY day").fetchall()
-    assert len(errs) == 4 and all("no such file" in e for (e,) in errs)

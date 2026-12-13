@@ -47,9 +47,10 @@ STOP_AFTER = 3
 NOT_YET = "not in companyfacts yet"
 _HEADER = re.compile(r"\s*Company Name\s+Form Type\s+CIK\s+Date Filed\s+File Name\s*")
 _HEAD_TOP, _HEAD_TAIL = re.compile(r"\s*Company Name\s+Form Type\s+CIK\s*"), re.compile(r"\s*Date Filed\s+File Name\s*")
-# Read from the right: the form is the last run of single-spaced words before the CIK, so a company
-# name (which may hold double spaces, or a form's name) never decides the form.
-_ROW = re.compile(r"^.*\S\s{2,}(\S+(?: \S+)*?)\s+(\d{1,10})\s+(\d{8})\s+edgar/data/(\d+)/(\d{10}-\d{2}-\d{6})\.txt\s*$")
+# A row from the Form Type label's column on: SEC pads every company name to that column (column 63
+# in all 27,427 rows of company.20261201-11.idx), so a name, even one holding double spaces or a
+# form's name, never decides the form (Codex #130 C1).
+_ROW = re.compile(r"(\S+(?: \S+)*?)\s+(\d{1,10})\s+(\d{8})\s+edgar/data/(\d+)/(\d{10}-\d{2}-\d{6})\.txt\s*")
 
 
 def index_url(day: date) -> str:
@@ -68,15 +69,16 @@ def parse_index(body: bytes) -> list[tuple[str, int, str]]:
     one_line = bool(above) and _HEADER.fullmatch(above[-1])
     wrapped = len(above) == 2 and _HEAD_TOP.fullmatch(above[0]) and _HEAD_TAIL.fullmatch(above[1])
     if not (one_line or wrapped):
-        raise ValueError("not an EDGAR form index (no column header)")
+        raise ValueError("not an EDGAR company index (no column header)")
+    col = (above[0] if wrapped else above[-1]).index("Form Type")
     out = []
     for ln in lines[sep + 1:]:
         if not ln.strip():
             continue
-        m = _ROW.match(ln)
+        m = _ROW.fullmatch(ln, col) if ln[col - 1:col] == " " and ln[:col].strip() else None
         if not m:
             # A row that does not parse may hide an eligible filing: damaged if any of its words
-            # spell one of the loader's forms (the form column cannot be told apart from the name).
+            # spell one of the loader's forms (in a damaged row, the name cannot be told apart from the form).
             if FORMS & set(ln.split()):
                 raise ValueError(f"damaged index row: {ln[:120]!r}")
             continue

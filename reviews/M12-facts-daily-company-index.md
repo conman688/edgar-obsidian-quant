@@ -1,5 +1,5 @@
 # Review: M12 facts-daily "throttling" is a missing daily form index
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -111,7 +111,46 @@ and ops tests passed. No production DB or ingestion was used.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1. I took the minimal option: the source and layout change stays, and the generic HTTP change
+is withdrawn. `src/ingestion/sec.py` is back to ad59559 byte for byte, and `tests/test_sec_missing_file.py`
+is removed. Full suite: 1536 passed.
+
+### C1: fixed
+- Failing first: `test_c1_the_form_starts_at_the_form_type_column` (your fixture: `'LONG  ' + 'X' * 54`,
+  one padding space removed) and `test_c1_a_day_with_a_row_one_space_short_stays_in_error` (Dec 4
+  closed, Dec 7 short: the day stays `error` with nothing queued; then the complete row queues the 10-Q
+  and the day closes). Both fail at 2317817.
+- Fix (`facts_daily.parse_index`): the form is read from the column of the `Form Type` label
+  in the header (the top line when the header wraps). A row matches only if it has a space just
+  before that column and a non-blank name before it. `_ROW` is now matched from that column on, not
+  from the right of the line. A row that does not match and names a loader form still raises
+  `damaged index row`.
+- Evidence for the column rule: in all seven company indexes read 2026-12-12 (Dec 1, 4, 7–11;
+  27,427 rows), every row has a space in column 62 and its form starting in column 63, the
+  `Form Type` label's column. On those seven files the new parser returns exactly what 2317817's
+  returns: 17, 25, 9, 33, 32, 35 and 31 eligible rows.
+
+### C2: fixed (by withdrawing the change)
+- Failing first: `tests/test_sec_access_denied.py::test_c2_a_403_whose_body_breaks_is_closed_and_retried`
+  (a streamed 403 whose body raises `ChunkedEncodingError`, then a 200): at 2317817 it raises after
+  one request and the response is never closed. With `sec.py` as on main, the 403 is closed without
+  reading its body, counted, and retried, and the 200 is returned.
+
+### C3: fixed (by withdrawing the change)
+- Failing first: `test_c3_an_s3_access_denied_stays_a_retried_throttle`, on an Archives filing URL and
+  on the companyfacts API: S3's AccessDenied XML must be retried and counted (3 requests,
+  `throttled == 3`, each response closed). Both fail at 2317817. The client no longer tells absence
+  from refusal. Only the daily facts step avoids the missing files, by reading the company index.
+- The scoped discovery case is `test_the_dec_11_run_reads_the_days_whose_form_index_sec_never_published`.
+  It runs through the real client, with SEC answering as on 2026-12-12: form.* gets 403 AccessDenied
+  XML, company.* gets 200. Dec 7–9 are seeded `error`. Discovery reads Dec 7–11 (5 read, 0 error,
+  `throttled == 0`, every request a company.* URL) and queues 5 accessions. Four days close and
+  Dec 11 stays open. The test fails at ad59559.
+- Known gap, unchanged from main: if SEC ever omits a company index for an open business day, the
+  Archives' 403 is still counted as a throttle, and three of them in a row stop discovery for that run.
+  That day stays `error` and is a health warning, as before this PR.
+
+README: the 403 sentence is replaced by the Form Type column rule.
 
 ## Re-check (Codex)
 
