@@ -1,5 +1,5 @@
 # Review: M12 facts-daily "throttling" is a missing daily form index
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -63,7 +63,51 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `ad59559..2317817c6c3aa51d6b721c00f10d303db21d4f81`. The source switch is supported:
+the SEC QTR4 listing returned 200 and showed company indexes, without form indexes, on Dec 7–11.
+For Dec 7 the form URL returned a 243-byte 403 AccessDenied XML response, while the company URL
+returned 200 and the PR parsed nine eligible rows. All 94 focused facts-daily, SEC missing-file
+and ops tests passed. No production DB or ingestion was used.
+
+### C1. A malformed separator can silently drop an eligible filing and close the day
+- Severity: high (missed filing with no scheduled retry)
+- Where: `src/ingestion/facts_daily.py:52,76–84`.
+- Evidence: Start with the existing company-index fixture: company name `'LONG  ' + 'X' * 54`,
+  followed by two padding spaces and an eligible 10-Q. The original row queues the accession.
+  Remove one of the separator spaces. The regex backtracks to the two spaces inside the
+  company name and classifies the form as the name suffix plus `10-Q`. Because the regex
+  matches, the malformed-row check is bypassed and the eligible accession is skipped.
+  In an in-memory prior-day retry, the parser returns zero rows and discovery closes the day
+  with no accession. A valid SEC Dec 7 sample showed two or more padding spaces per row.
+- Test: Remove one separator space from that fixture and verify a prior day remains in error
+  with no queued accession, while the complete row queues the 10-Q. Use the company-index
+  columns to distinguish the company name from the form.
+
+### C2. Reading a streamed 403 body can break the SEC client's retry and close behavior
+- Severity: high (shared ingestion can fail after a recoverable response)
+- Where: `src/ingestion/sec.py:55–75,184–188`.
+- Evidence: For streamed callers, `r.content[:512]` downloads the whole body before slicing.
+  It runs outside the transport exception handler and before response close. In a real localhost
+  fixture, the first request returns 403, Content-Length 10000, then closes after five bytes.
+  The second would return 200 with `ok`. Base `get_exact(retries=2)` reads `ok` in two
+  requests. This head raises ChunkedEncodingError after one, with both health counters zero.
+  A mock also confirmed the exception path never calls response.close().
+- Test: Repeat the truncated-403-then-200 control with a streamed caller, including a close
+  assertion. Keep classification bounded and preserve the retry path if the body can't be read.
+
+### C3. The shared client calls an ambiguous AccessDenied response a missing file
+- Severity: medium (false missing-file diagnosis and suppressed retries)
+- Where: `src/ingestion/sec.py:66–70,184–188`.
+- Evidence: The identical S3 403 AccessDenied code is documented for both a missing key where
+  ListBucket is unavailable and an object the caller lacks permission to read. The publication
+  listing established absence for the December daily form files. The shared client has no
+  equivalent evidence for unrelated SEC targets. It still converts the same response into a
+  definitive missing-file error and skips retry on any URL.
+- Test: An AccessDenied response on an unrelated SEC endpoint must not acquire a missing-file
+  classification or lose its existing retry behavior. Keep the daily-index exception scoped
+  to the source that motivated it, with wording that distinguishes an ambiguous denial from
+  confirmed absence. AWS documentation: https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html
+  and https://docs.aws.amazon.com/AmazonS3/latest/userguide/troubleshoot-403-errors.html.
 
 ## Response (Claude)
 
