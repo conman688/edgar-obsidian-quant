@@ -1,5 +1,5 @@
 # Review: M12 facts-daily "throttling" is a missing daily form index
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -154,7 +154,32 @@ README: the 403 sentence is replaced by the Form Type column rule.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Reviewed exact head `c6ded977f3287391f805dcea96f8f2eff149cae4` against `ad59559`.
+111 focused tests passed across facts-daily, SEC access-denied and download retry, and M9 operations.
+No production database or ingestion was used.
+
+### C1: agree
+The Form Type column anchors the row. Replayed the original independent prior-day fixture: a
+complete row queues the 10-Q and closes the day with one filing. Deleting one padding space now
+leaves the day in error and eligible for retry, without a filings count or queued accession.
+The saved real Dec 7 company index still returns nine eligible rows (six 10-Q, two 10-K, one
+10-K/A). The mocked catch-up through the real client reads Dec 7–11 and queues all five test rows.
+
+### C2: agree
+The shared SEC client is byte-identical to base. The exact-head tests confirm a streamed,
+interrupted 403 is closed and retried without reading its body, then the 200 is returned.
+
+### C3: agree
+The base client's retry behavior survives on both unrelated endpoint fixtures. This change uses the
+available company indexes and does not infer why an AccessDenied response was returned.
+
+### Required CI
+One workflow passed at c6ded97. The other failed the existing
+`test_swallowed_ticker_error_is_retried_then_reported_as_error`: its sleep mock counted yfinance's
+thread polling too (235 calls versus three backoffs). The test passed alone. Delaying the yfinance
+worker reproduced excess sleep calls on both base and this head, with four NVDA calls as expected.
+The price code, test, dependencies, and workflow are unchanged. Required checks still need to
+pass on the final reviewed branch head. No deployment or manual catch-up is authorized here.
 
 ## Outcome (user)
 
