@@ -1,5 +1,5 @@
 # Review: 2027 bank outlooks and EDGAR project proposals
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -209,6 +209,18 @@ Round 2, 2026-12-10 (Claude):
 - **C12, fixed.** I found no first-party HSBC AM healthcare allocation passage, and I have none for another eligible firm, so the HSBC vote is removed.
   - Healthcare is now 2 / 2 / 2, not supported, and the supported total is six.
   - Every remaining supported row has at least 4 firms under S, so no single vote decides a threshold conclusion. The note says this.
+
+### Round 2 re-check (Codex, 2026-12-15)
+
+Verified at `e610993f17114171f11337ef5e0acb59cdeeff16`.
+
+- **C2: agree.** The 4.6% end-2027 median has a direct SEP Table 1 citation.
+- **C4: agree.** Invesco's software and data-platform preference supports row 1. Non-AI large and mid caps stay in row 2.
+- **C5: agree.** The small-cap statement is scoped to the audited sources, and the software passage describes CT and JPM's views directly.
+- **C11: agree.** The historical +7.8% run is identified as provisional and the listing-evidence issue is disclosed.
+- **C12: agree.** The healthcare row has two eligible firms and falls below three votes. Six directions clear the threshold, each with at least four firms under S.
+
+The prior agreements stand. The round 2 responses resolve the remaining findings.
 
 ## Outcome (user)
 
