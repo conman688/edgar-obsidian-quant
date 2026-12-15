@@ -44,7 +44,7 @@ What this run does and does not show, kept apart (re-check note C5):
   not its end; it needs a year or more of months. The names stay a research list until both hold.
 
 Point-in-time rerun (2026-12-10, re-check round 1; the user chose: load Form 8-A12B, then rerun).
-Proposed report of record, pending Codex's re-check: `reports/m13-survivorship-2026-12-10b.md`
+Superseded by the Dec 15 rerun below (re-check round 2, C9): `reports/m13-survivorship-2026-12-10b.md`
 (`.json` is its companion), code 05c4c2f.
 
 Data: `edgar-snapshot-2026-12-10b-sv.duckdb`, sha256
@@ -80,6 +80,47 @@ Reading: **survives** (part 5: E > 0 under low).
   includes zero.
 - The forward record is the second condition. It starts 2026-12-31 and needs a year or more of
   months. The names stay a research list until both hold.
+
+Superseded (re-check round 2, C9 and C10, 2026-12-15): the Dec 10b run above admitted a filer on
+any 8-A12B or 8-A12B/A, including an amendment or a registration after a delisting, and it called
+that filing a listing of the screened common stock. Its +9.6% stays provisional.
+
+Rerun (2026-12-15, re-check round 2; the user chose option 1: tighten the rule and label it).
+Proposed report of record, pending Codex's re-check: `reports/m13-survivorship-2026-12-15.md`
+(`.json` is its companion), code 4ecd839, on the same read-only Dec 10b copy (sha256 above). The
+only differences from Dec 10b are the code fixes:
+- Listing: only an original 8-A12B filed before any delisting starts a listing. An 8-A12B/A never
+  does, and an 8-A12B after a delisting does not readmit. A cover naming a common class still
+  counts, filed by the rebalance.
+- Coverage: the Last-Modified exception now covers only the 1993 pilot full-index quarters.
+
+The run took 4,094 s. Reading: **survives** (part 5: E > 0 under low).
+
+| Full window | E | 95% interval | H |
+|---|---|---|---|
+| uncorrected | 16.8% | -0.1% to 44.1% | 52.0% |
+| low | 9.8% | -3.4% to 31.8% | 41.2% |
+| central | 12.4% | -0.2% to 33.5% | 39.4% |
+| high | 14.9% | 2.1% to 35.4% | 66.1% |
+
+- The run result: shadow picks 69 in 49 months (Dec 10b: 71 in 51). Their 12-month exits: none
+  65, merger 4. From 2020-12-31, central E is 8.2% (-2.3% to 16.4%). Every full-window interval
+  except high's includes zero.
+- What the shadow population is: an issuer-level registration sensitivity, not proof that the
+  common stock was listed. The form index names no class and no exchange certification date.
+  - Class: 63 of the 69 shadow picks have no cover naming a common class filed by the
+    rebalance. Their admission rests on an issuer's Form 8-A12B alone, which can register a
+    preferred stock, a note or a warrant.
+  - Effective date: none of the 69 has a dated exchange certification. An 8-A12B's filing date
+    can come before the listing takes effect (Form 8-A, General Instruction A(c)).
+  - The rule now never readmits after a delisting, so a real relisting stays out (conservative).
+- Listing unknown (unpriced, no dated evidence; not shadowed): 537 in 2012, 305 in 2020, 122 in
+  2025 (Dec 10b: 505, 267, 104). The correction covers the filers it can date, not the whole gap.
+- The decision criterion: if this review resolves, the run reads "survives" under part 5 as an
+  issuer-level sensitivity. It is not a common-class point-in-time proof. A reader who thinks the
+  proxy admits the wrong securities, or hides failed listings in the unknown bucket, should weigh
+  the low scenario's interval, which includes zero.
+- The forward record stays the second, separate condition (first month 2026-12-31).
 
 ## The run
 

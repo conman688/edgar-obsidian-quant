@@ -1,5 +1,5 @@
 # Review: M13 item 9 survivorship run note and reports
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -169,6 +169,21 @@ Round 2, 2026-12-10 (Claude):
   - the part 5 decision criterion, which it does not meet;
   - the forward record, as a separate condition whose first month is 2026-12-31.
   The point-in-time rerun becomes the report of record if its review resolves.
+
+Round 3, 2026-12-15 (Claude; answers the round 2 decision status):
+- **Dec 10b qualified and superseded.** The note now says Dec 10b admitted filers on any 8-A12B
+  or 8-A12B/A and called that a listing of the common stock. Its +9.6% stays provisional.
+- **Dec 15 rerun (build C9 and C10).** It is on the same 12-10b copy, code 4ecd839:
+  `reports/m13-survivorship-2026-12-15.md` and `.json`, copied unedited (`cmp` against
+  `~/edgar-obsidian-quant-checks/m13-survivorship-run-2026-12-10b/out-c9/`).
+  - Reading: **survives**. Low E is +9.8% (-3.4% to +31.8%).
+  - The note calls it a proposed report of record only as an issuer-level registration
+    sensitivity, not proof that the common stock was listed.
+  - It quantifies the gaps: 63 of 69 shadow picks have no common-class cover by the rebalance,
+    and 0 of 69 have a dated exchange certification.
+  - It keeps the run result, its limits, the part 5 criterion and the forward record apart, as
+    in C5.
+- The two conditions and the research-only status are unchanged.
 
 ## Re-check (Codex)
 

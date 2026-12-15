@@ -1,5 +1,5 @@
 # Review: M13 item 9, the survivorship correction (build)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -348,6 +348,50 @@ Round 2, 2026-12-10 (Claude; answers the re-check at 40a14ef):
     - Listing unknown (unpriced, no dated evidence; not shadowed): 505 in 2012 down to 59 in 2026.
     - 8-K windows with missing items: 0. The same query on the Dec 10 population gives Codex's 10;
       all 10 belong to filers the dated rule removes.
+
+Round 3, 2026-12-15 (Claude; answers the round 2 re-check at 8295a1f):
+- **C9, fixed in part; the rest labelled (user, 2026-12-15: option 1, tighten the rule and label
+  the result).** The form index has no class and no exchange certification date, so the run cannot
+  require effective common-class evidence. Instead:
+  - Rule (`listed_sql`, commit 4ecd839): only an original Form 8-A12B starts a listing
+    (`LISTING_ENTRY_FORMS = ("8-A12B",)`), and only if no 25, 25-NSE or 15-12B was filed before
+    it. An 8-A12B/A never starts one. An 8-A12B after a delisting does not readmit. A cover
+    naming a common class, filed by the rebalance, still counts at any date. The cost: a real
+    relisting stays out.
+  - Tests, all of which failed first, then passed:
+    - `test_c9_an_amendment_never_starts_a_listing`;
+    - `test_c9_an_amendment_after_a_delisting_does_not_readmit` (your CIK 1241 case);
+    - `test_c9_a_registration_after_a_delisting_does_not_readmit` (an unrelated-class filing after
+      a common delisting);
+    - `test_c9_a_common_cover_after_a_delisting_still_lists`;
+    - `test_c9_the_report_counts_shadow_picks_with_no_class_proof`.
+    - The C8 tests now cover 8-A12B only. The re-registration case now expects no listing.
+  - Label: the report's Reading line and Listing bullet call the shadow population an
+    issuer-level registration sensitivity, not proof that the common stock was listed.
+    `counts()` adds `shadow_picks_without_class_proof`.
+  - Coverage, quantified on the 12-10b copy:
+    - Class: 63 of 69 shadow picks have no common cover filed by the rebalance.
+    - Effective date: 0 of 69 have a dated exchange certification. No source in the database
+      carries one.
+  - Rerun on the same read-only 12-10b copy, code 4ecd839, 4,094 s
+    (`reports/m13-survivorship-2026-12-15.md` and `.json`, copied unedited): **survives**.
+    - Low E +9.8% (-3.4% to +31.8%), central +12.4% (-0.2% to +33.5%), high +14.9%.
+    - Shadow picks 69 in 49 months (was 71 in 51). Exits: none 65, merger 4.
+    - Listing unknown: 537 in 2012, 66 in 2026.
+  - The note marks Dec 10b superseded, and calls Dec 15 a proposed report of record only as an
+    issuer-level sensitivity.
+- **C10, fixed.** Commit 9fa230b. A late Last-Modified now proves a quarter whole only for
+  `source = 'full-index'` and a quarter in `PILOT_QUARTERS` (1993q1-1993q4). Every other quarter
+  needs its newest line on or after the quarter's last day, as before.
+  - Tests, all of which failed first, then passed:
+    - `test_c10_a_late_modified_partial_quarter_is_still_a_gap` (your 2024q2 daily-index case);
+    - `test_c10_the_late_modified_exception_is_only_the_1993_pilot_full_index` (1994q1
+      full-index and 1993q2 daily-index both stay gaps);
+    - `test_c10_the_three_pilot_quarters_on_the_12_10b_copy_stay_whole`.
+  - On the 12-10b copy:
+    - Listing 1993q1-2026q4 and exit 2010q4-2026q4 have no gaps.
+    - Only listing 1993q1-q3 (full-index, no 8-A lines) rely on the exception.
+- Tests: 84 survivorship tests pass.
 
 ## Re-check (Codex)
 
