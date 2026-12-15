@@ -380,19 +380,27 @@ def counts(con: duckdb.DuckDBPyConnection) -> dict:
             "shadow_windows_with_8k_missing_items": no_items}
 
 
+# Review C10: EDGAR's 1993 pilot quarterly files end weeks before their quarter (1993q1 ends
+# 1993-02-26) and are final. They are the only quarters on copy 12-10b that need this exception:
+# listing 1993q1-q3, full index, SEC last modified 2026-12-05. A late Last-Modified never proves
+# any other quarter complete: republished early bytes do not cover the missing dates.
+PILOT_QUARTERS = ("1993q1", "1993q2", "1993q3", "1993q4")
+
+
 def exit_index_gaps(con: duckdb.DuckDBPyConnection, first, last, table: str = "exit_quarters") -> list[str]:
     """Review C4: the quarters from `first` to `last` the exit index has not read through `last` (or
     the quarter's end). A quarter whose bound leaves no EDGAR business day is whole (the ingest's
-    own rule, form_index.read_through); so is one whose file SEC last modified after the quarter
-    ended (EDGAR's 1993 pilot files end weeks early and are final); otherwise a quarter read on day
-    D holds filings before D."""
+    own rule, form_index.read_through); so is a 1993 pilot quarter (PILOT_QUARTERS) read from SEC's
+    full index whose file SEC last modified after the quarter ended (review C10); otherwise a
+    quarter read on day D holds filings before D."""
     from datetime import date as _date
 
     from src.ingestion.form_index import read_through
     whole = read_through(con, table)
     read = dict(con.execute(f"SELECT quarter, CAST(indexed_at AS DATE) FROM {table}").fetchall())
     modified = dict(con.execute(f"SELECT quarter, CAST(last_modified AS DATE) FROM {table} "
-                                "WHERE last_modified IS NOT NULL").fetchall())
+                                f"WHERE last_modified IS NOT NULL AND source = 'full-index' "
+                                f"AND quarter IN {PILOT_QUARTERS}").fetchall())
     gaps, y, q = [], first.year, (first.month - 1) // 3 + 1
     while (y, q) <= (last.year, (last.month - 1) // 3 + 1):
         end = _date(y + (q == 4), 1 if q == 4 else 3 * q + 1, 1)          # the day after the quarter

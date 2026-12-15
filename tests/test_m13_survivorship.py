@@ -713,3 +713,33 @@ def test_a_quarter_whose_index_sec_rebuilt_after_it_ended_is_whole(con):
     con.execute("INSERT INTO listing_quarters VALUES ('1993q2', 0, '0', 406, TIMESTAMP '1993-06-29 06:00:00', "
                 "TIMESTAMP '1993-05-15', 'full-index')")       # modified before the quarter ended
     assert sv.exit_index_gaps(con, date(1993, 1, 1), date(1993, 6, 30), "listing_quarters") == ["1993q2"]
+
+
+# --- Codex re-check round 2: C10 ------------------------------------------------------------------
+
+def test_c10_a_late_modified_partial_quarter_is_still_a_gap(con):
+    """Codex's case: a daily-index exit quarter read through 2024-05-01, its file modified 2025-02-01.
+    Republished early bytes do not cover May and June."""
+    from src import survivorship as sv
+    con.execute("INSERT INTO exit_quarters VALUES ('2024q2', 10, '0', 100, TIMESTAMP '2025-02-01 06:00:00', "
+                "TIMESTAMP '2024-05-01', 'daily-index')")
+    assert sv.exit_index_gaps(con, date(2024, 4, 1), date(2024, 6, 30)) == ["2024q2"]
+
+
+@pytest.mark.parametrize("quarter, source", [("1994q1", "full-index"), ("1993q2", "daily-index")])
+def test_c10_the_late_modified_exception_is_only_the_1993_pilot_full_index(con, quarter, source):
+    from src import survivorship as sv
+    y = int(quarter[:4])
+    con.execute("INSERT INTO listing_quarters VALUES (?, 0, '0', 400, TIMESTAMP '2026-12-05 06:00:08', ?, ?)",
+                [quarter, datetime(y, 2 if quarter.endswith("q1") else 5, 15), source])
+    first = date(y, 1, 1) if quarter.endswith("q1") else date(y, 4, 1)
+    assert sv.exit_index_gaps(con, first, date(first.year, first.month + 2, 28), "listing_quarters") == [quarter]
+
+
+def test_c10_the_three_pilot_quarters_on_the_12_10b_copy_stay_whole(con):
+    """The only quarters on copy 12-10b that need the exception: listing 1993q1-q3, full index."""
+    from src import survivorship as sv
+    for q, read in (("1993q1", "1993-02-27"), ("1993q2", "1993-05-15"), ("1993q3", "1993-09-29")):
+        con.execute(f"INSERT INTO listing_quarters VALUES ('{q}', 0, '0', 400, TIMESTAMP '2026-12-05 06:00:08', "
+                    f"TIMESTAMP '{read}', 'full-index')")
+    assert sv.exit_index_gaps(con, date(1993, 1, 1), date(1993, 9, 30), "listing_quarters") == []
