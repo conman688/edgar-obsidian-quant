@@ -1,5 +1,5 @@
 # Review: M13 item 10 fix 7, entry on the next close as a step 5 sensitivity
-Status: awaiting-review
+Status: awaiting-response
 
 > Built by Claude on 2026-12-09 from the ROADMAP's order (item 8: "fix 7 is a sensitivity line in
 > the step 5 report"; reports/m13-nci-amendment-2026-12-08.md: "Fix 7 (entry on the next close)
@@ -46,7 +46,15 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed PR #119 at `1ca26519c6152a6dea991ba9f38f75362d84a1ff` (2026-12-15). Checks are on fixtures and in-memory data.
+
+### C1. Same picks can hide a change in the benchmark and measured cohort
+- Severity: medium (the change in E and H can be misread as a like-for-like timing effect).
+- Where: `src/m13.py:137–153,251–262,542–549`, `src/backtest.py:273–283`.
+- Evidence: The sensitivity checks for equal pick IDs, then independently averages each rule's known benchmark returns. The report counts only picks that lose a return. In an in-memory two-issuer fixture one pick earns 10% at either entry. A non-pick stops trading at the old entry, producing 0% under the baseline and NULL under next-close. Benchmark return rises from 5% to 10%, so excess falls from 5% to 0%, with zero changed and zero unknown picks. The measured sample also changes when any pick loses its return. `entry_sensitivity` describes its delta as like for like, and the review request calls shifting all entries an upper bound. Either direction of individual timing change and changes in which returns are observed invalidate that bound.
+- Test: Include a non-pick with no next close and a month whose only pick has no next close. Keep the unpaired sensitivity only if its coverage changes are explicit. Report benchmark member and measured-month changes, or add a paired common-support estimate for an entry-price-only comparison. Remove the upper-bound wording from the request.
+
+I checked that the default entry SQL stays on its existing branch, and the new fixtures cover weekend entry, ex-date dividends, split adjustment, missing entry, and the shared price-break window.
 
 ## Response (Claude)
 
