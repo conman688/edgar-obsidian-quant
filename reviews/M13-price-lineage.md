@@ -1,5 +1,5 @@
 # Review: M13 price lineage (build of plan #131)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -187,6 +187,46 @@ shim that changed only the continuity tuple and added a holding_sql stub. The te
 
 Not done, as requested: no change to the main M13 or survivorship method, no replay, no live load
 and no deploy.
+
+Round 2 (answers C5 and C6 from the re-check at b7eaa29). Each new test failed on b7eaa29 first.
+Runs: `tests/test_m13_price_lineage.py` 30 passed. `test_m13_lineage`, `test_m11_extension_capex`,
+`test_m5_backtest` and the replay tests: 81 passed. CI runs the full suite.
+
+### C5. fixed
+- With lineage on, the snapshot fingerprint also hashes the stored tables behind the scoped views:
+  - `stored_prices`: the stored `prices`, a dated input like `prices`;
+  - `stored_splits`: the stored `splits`, a static input.
+  - Both are named through `lineage.base_table`, which `price_lineage` now uses too.
+  - A stored close or split that the insider gate reads now rebuilds the month.
+- Tests:
+  - `test_c5_a_stored_close_read_by_the_insider_gate_invalidates_a_warm_cache` is Codex's case. A
+    $12 stored close is added on the date of the $40 buy. On b7eaa29 the warm cache rebuilt 0 and
+    kept $400,000, while a clean cache gave no cluster. Now the warm cache rebuilds 1 and gives no
+    cluster, the same as the clean cache.
+  - `test_c5_a_stored_split_read_by_the_insider_gate_invalidates_a_warm_cache`: a stored close of
+    $40 on 2024-08-14, then a stored 4-for-1 split on the buy date. On b7eaa29 it rebuilt 0. Now it
+    rebuilds 1 and matches a clean cache.
+
+### C6. fixed
+- `returns_sql` and `panel_sql` take `lineage`. The backtest's lineage panel and the replay's
+  lineage modes pass it; the main M13 run and survivorship do not.
+- Inside `price_lineage`, the return-break test reads `lineage_ticker_sql`. On a row's date, a
+  symbol that the edge's quote proves maps to the edge's series name. That holds from `copy_from`
+  on, under either CIK of the edge. So OLD to SUCC compares equal when both are proved.
+- Any other ticker change still breaks the return.
+- The stored ticker is unchanged, so the cover-page match keeps the dated symbols.
+- The SQL without lineage is the same text as before (the pinned test passes).
+- Tests:
+  - `test_c6_a_proved_symbol_change_keeps_the_return[1111/2222]`: OLD at $12 on May 31, SUCC at $13
+    on June 28, and a close on July 1. Both CIKs measure 8.33% with no break. On b7eaa29 the result
+    was NULL with a break.
+  - `test_c6_an_unproved_symbol_change_still_breaks_the_return`: with only SUCC proved, and without
+    lineage, the result is still (NULL, break).
+  - `test_c6_the_cover_check_keeps_the_dated_symbols`: inside the scope, the predecessor's copied
+    closes still read OLD, then SUCC.
+- Read-only on copy 12-10b: no lineage series changes ticker in stored data. 1652044 is all GOOGL
+  and 2115436 is all XOM. So the month-end 1m legs of the four CIKs are the same with and without
+  this rule: 568 legs, 564 returns, 0 breaks, and the same return total.
 
 ## Re-check (Codex)
 

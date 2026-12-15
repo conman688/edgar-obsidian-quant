@@ -118,7 +118,7 @@ def replay(con: duckdb.DuckDBPyConnection, start: date = START, end: date = END,
                  for d in dates]
         con.execute(f"CREATE OR REPLACE TEMP TABLE r_snap AS SELECT * FROM read_parquet({files})")
         with lineage_scope(con, lineage):      # forward returns read the copied series (price lineage)
-            con.execute(f"CREATE OR REPLACE TEMP TABLE r_panel AS {backtest.panel_sql('r_snap')}")
+            con.execute(f"CREATE OR REPLACE TEMP TABLE r_panel AS {backtest.panel_sql('r_snap', lineage=lineage)}")
         res["modes"][mode], res["picks"][mode] = {}, {}
         for v, flt in backtest.VARIANTS.items():
             con.execute(f"CREATE OR REPLACE TEMP TABLE r_rank AS {rank_sql(flt, 'r_panel')}")

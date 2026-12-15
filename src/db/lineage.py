@@ -173,6 +173,12 @@ SERIES_TABLES = {"prices": "price_date", "splits": "ex_date", "dividends": "ex_d
                  "price_actions_held": "ex_date"}
 
 
+def base_table(con: duckdb.DuckDBPyConnection, table: str) -> str:
+    """The stored table behind any temp view of the same name (price_lineage shadows them)."""
+    db = con.execute("SELECT current_database()").fetchone()[0]
+    return f'"{db}".main.{table}'
+
+
 def seed_continuity() -> dict[tuple[int, int], tuple[date, str, str, tuple]]:
     return {(e.predecessor_cik, e.successor_cik):
             (e.continuity_from, e.continuity_accn, e.continuity_quote, e.continuity_symbols)
@@ -196,8 +202,7 @@ def price_lineage(con: duckdb.DuckDBPyConnection,
     row (review C1). Temp objects only: the stored tables are untouched, and all are dropped on exit.
     The insider price check reads the stored closes (`stored_prices_sql`, review C3)."""
     cont = seed_continuity() if continuity is None else continuity
-    db = con.execute("SELECT current_database()").fetchone()[0]
-    base = {t: f'"{db}".main.{t}' for t in (*SERIES_TABLES, "price_status")}
+    base = {t: base_table(con, t) for t in (*SERIES_TABLES, "price_status")}
     created: list[str] = []
     try:
         con.execute("CREATE OR REPLACE TEMP TABLE lineage_copy (predecessor_cik INTEGER, successor_cik INTEGER, "
@@ -258,6 +263,13 @@ def price_lineage(con: duckdb.DuckDBPyConnection,
             FROM {base["price_status"]} x JOIN lineage_copy c ON x.cik = c.successor_cik
             LEFT JOIN {base["price_status"]} own ON own.cik = c.predecessor_cik""")
         created.append("VIEW price_status")
+        # Review C6: the symbols a quote proves, for both CIKs of an edge from the copy on, so a proved
+        # change of symbol inside one series is not a return break (lineage_ticker_sql).
+        con.execute("""CREATE OR REPLACE TEMP VIEW lineage_series_symbols AS
+            SELECT x.cik, y.symbol, y.valid_to, c.copy_from, 'lineage ' || c.predecessor_cik || '>' || c.successor_cik AS series
+            FROM lineage_symbols y JOIN lineage_copy c USING (predecessor_cik, successor_cik),
+                 LATERAL (SELECT c.predecessor_cik AS cik UNION ALL SELECT c.successor_cik) x""")
+        created.append("VIEW lineage_series_symbols")
         # Review C3: the insider price check keeps the stored closes and splits (plan Part B).
         con.execute(f"CREATE OR REPLACE TEMP VIEW lineage_stored_prices AS SELECT * FROM {base['prices']}")
         created.append("VIEW lineage_stored_prices")
@@ -283,6 +295,16 @@ def membership_sql(alias: str = "v") -> str:
     day (review C2: a dated ticker mismatch must not leave both). Needs price_lineage's `lineage_copy`."""
     return f"""{alias}.cik NOT IN (SELECT successor_cik FROM lineage_copy WHERE active_from > $as_of)
       AND {alias}.cik NOT IN (SELECT predecessor_cik FROM lineage_copy WHERE active_from <= $as_of)"""
+
+
+def lineage_ticker_sql(alias: str) -> str:
+    """Review C6: <alias>'s ticker for the return-break test inside price_lineage. A symbol the
+    edge's quote proves on the row's date (from the copy on) reads as the edge's series name, so a
+    proved change of symbol compares equal; any other ticker reads as itself. The stored ticker
+    is unchanged for the cover-page match."""
+    return f"""coalesce((SELECT min(g.series) FROM lineage_series_symbols g
+              WHERE g.cik = {alias}.cik AND g.symbol = upper({alias}.ticker) AND {alias}.price_date >= g.copy_from
+                AND (g.valid_to IS NULL OR {alias}.price_date <= g.valid_to)), {alias}.ticker)"""
 
 
 def stored_prices_sql(sql: str) -> str:

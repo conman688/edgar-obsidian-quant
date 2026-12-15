@@ -256,3 +256,88 @@ def test_the_seeded_edges_name_the_proved_class_symbols():
     by = {(e.predecessor_cik, e.successor_cik): e for e in LINEAGE_SEED}
     assert by[(34088, 2115436)].continuity_symbols == (("XOM", None),)
     assert by[(1288776, 1652044)].continuity_symbols == (("GOOG", date(2014, 4, 2)), ("GOOGL", None))
+
+
+# --- Codex review round 2 -------------------------------------------------------------------
+
+def snapshot_buys(con, cache):
+    """A lineage snapshot at AS_OF from `cache`: (snapshots rebuilt, PRED's insider_buy_90d_usd)."""
+    import pyarrow.parquet as pq
+    from src.backtest import _snapshot_dir, snapshots
+    n = snapshots(con, [AS_OF], "as_first_reported", cache, lineage=True)
+    t = pq.read_table(_snapshot_dir(cache, "as_first_reported", "today", True) / f"metrics-{AS_OF}.parquet").to_pylist()
+    return n, next(r["insider_buy_90d_usd"] for r in t if r["cik"] == PRED)
+
+
+def test_c5_a_stored_close_read_by_the_insider_gate_invalidates_a_warm_cache(con, tmp_path, monkeypatch):
+    """The insider gate reads the stored closes (C3); the lineage fingerprint hashed only the scoped
+    series, so a stored predecessor close behind the copy left a stale $400,000 cluster cached."""
+    from tests.test_m4_screen import add_buy
+    import src.db.lineage as lin
+    monkeypatch.setattr(lin, "seed_continuity", lambda: CONT)
+    edge(con)
+    add_buy(con, PRED, "buy-1", price=40.0)
+    assert snapshot_buys(con, tmp_path / "warm") == (1, 400_000)
+    con.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, 'PRED', DATE '2024-08-15', 12.0, 't')",
+                [PRED])
+    clean = snapshot_buys(con, tmp_path / "clean")
+    assert clean[1] != 400_000                          # the $40 buy is now off the stored close
+    assert snapshot_buys(con, tmp_path / "warm") == clean
+
+
+def test_c5_a_stored_split_read_by_the_insider_gate_invalidates_a_warm_cache(con, tmp_path, monkeypatch):
+    from tests.test_m4_screen import add_buy
+    import src.db.lineage as lin
+    monkeypatch.setattr(lin, "seed_continuity", lambda: CONT)
+    edge(con)
+    add_buy(con, PRED, "buy-1", price=40.0)
+    # A stored close the day before the buy; a stored split between them puts the $40 buy at $160.
+    con.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, 'PRED', DATE '2024-08-14', 40.0, 't')",
+                [PRED])
+    first = snapshot_buys(con, tmp_path / "warm")
+    assert first == (1, 400_000)
+    con.execute("INSERT INTO splits VALUES (?, DATE '2024-08-15', 4.0, 'yahoo')", [PRED])    # stored only
+    clean = snapshot_buys(con, tmp_path / "clean")
+    assert clean[1] != first[1]
+    assert snapshot_buys(con, tmp_path / "warm") == clean
+
+
+def renamed_series(con):
+    """OLD until 2024-05-31 ($12 that day), SUCC from June ($13 on 06-28), a close on 07-01 so the
+    June exit is known. The quote proves both symbols."""
+    edge(con)
+    stamp(con, "OLD", before="2024-06-01")
+    con.executemany("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, ?, ?, ?, 't')",
+                    [(SUCC, "OLD", date(2024, 5, 31), 12.0), (SUCC, "SUCC", date(2024, 6, 28), 13.0),
+                     (SUCC, "SUCC", date(2024, 7, 1), 13.5)])
+    return {(PRED, SUCC): (date(2024, 1, 1), "acc-10k", "quote", (("OLD", date(2024, 5, 31)), ("SUCC", None)))}
+
+
+def may_leg(con, cik, cont):
+    from src.backtest import returns_sql
+    con.execute(f"CREATE OR REPLACE TEMP TABLE src AS SELECT {cik} AS cik, DATE '2024-05-31' AS as_of, "
+                "DATE '2024-05-31' AS price_date, 12.0 AS close_raw")
+    with price_lineage(con, cont):
+        return con.execute(f"SELECT ret_1m, price_break_1m FROM ({returns_sql('src', lineage=True)})").fetchone()
+
+
+@pytest.mark.parametrize("cik", [PRED, SUCC])
+def test_c6_a_proved_symbol_change_keeps_the_return(con, cik):
+    ret, broke = may_leg(con, cik, renamed_series(con))
+    assert broke is False and ret == pytest.approx(13.0 / 12.0 - 1)
+
+
+def test_c6_an_unproved_symbol_change_still_breaks_the_return(con):
+    renamed_series(con)
+    assert may_leg(con, SUCC, CONT) == (None, True)          # the quote proves SUCC only
+    con.execute(f"CREATE OR REPLACE TEMP TABLE src AS SELECT {SUCC} AS cik, DATE '2024-05-31' AS as_of, "
+                "DATE '2024-05-31' AS price_date, 12.0 AS close_raw")
+    assert con.execute(f"SELECT ret_1m, price_break_1m FROM ({returns_sql('src')})").fetchone() == (None, True)
+
+
+def test_c6_the_cover_check_keeps_the_dated_symbols(con):
+    cont = renamed_series(con)
+    with price_lineage(con, cont):
+        got = con.execute(f"SELECT ticker FROM prices WHERE cik = {PRED} AND price_date IN "
+                          "(DATE '2024-05-31', DATE '2024-06-28') ORDER BY price_date").fetchall()
+    assert got == [("OLD",), ("SUCC",)]

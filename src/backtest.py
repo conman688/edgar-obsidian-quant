@@ -40,7 +40,7 @@ from src.obsidian.writer import atomic_write, upsert_note
 from src.ingestion.factors import Snapshot
 from src.screen import FINANCIAL_SIC, SHELL_SIC, Filters, SicMode, metrics_sql, rank_sql
 from src.db.queries import sic_as_of_sql, sic_readings_sql
-from src.db.lineage import ACTIVE_FROM_SQL, active_edges_sql, holding_sql, lineage_scope, membership_sql
+from src.db.lineage import ACTIVE_FROM_SQL, active_edges_sql, base_table, holding_sql, lineage_ticker_sql, lineage_scope, membership_sql
 
 HORIZONS = (1, 3, 6, 12)
 EXIT_GAP_DAYS = 10          # last close this far before the exit date: stopped trading
@@ -151,6 +151,12 @@ def _input_hashes(con: duckdb.DuckDBPyConnection, policy: Policy,
     prefix: dict[str, tuple[list[date], list[int]]] = {}
     dated = {**_DATED_INPUTS, **({"sic": _sic_input(sic)} if sic != "today" else {}),
              **({"lineage": _LINEAGE_INPUT} if lineage else {})}
+    static_inputs = dict(_STATIC_INPUTS)
+    if lineage:
+        # Review C5: the insider gate reads the stored closes and splits (lineage_stored_*), which
+        # the scoped views hide behind the copy: they are inputs of a lineage snapshot too.
+        dated["stored_prices"] = (base_table(con, "prices"), "price_date", _DATED_INPUTS["prices"][2])
+        static_inputs["stored_splits"] = (base_table(con, "splits"), _STATIC_INPUTS["splits"][1])
     for name, (table, day, cols) in dated.items():
         day = day.format(key=key)
         # hash(hash(...)): DuckDB's multi-column hash is linear in each column, so one identical
@@ -163,7 +169,7 @@ def _input_hashes(con: duckdb.DuckDBPyConnection, policy: Policy,
             acc.append(x)
         prefix[name] = (days, acc)
     static = [int(con.execute(f"SELECT coalesce(bit_xor(hash(hash({cols}))), 0) FROM {table}").fetchall()[0][0])
-              for table, cols in _STATIC_INPUTS.values()]
+              for table, cols in static_inputs.values()]
     # The SQL calls macros by name (split_factor, form4_effective); their bodies are inputs too
     # (review C5). Read from the connection, so a redefinition by any path is seen.
     macros = con.execute("""SELECT coalesce(bit_xor(hash(hash(function_name, parameters::VARCHAR, macro_definition))), 0)
@@ -223,14 +229,17 @@ def _snapshots(con, dates, policy, out, insider_window_days, progress, sic, line
 
 # ---- forward returns --------------------------------------------------------------
 
-def returns_sql(source: str) -> str:
+def returns_sql(source: str, lineage: bool = False) -> str:
     """source rows (cik, as_of, price_date, close_raw, ...) plus ret_<h>m and exit_gap_<h>m.
 
     Total return on today's share basis: price / split_factor, plus split-adjusted dividends
     with ex-date after entry and on or before exit. NULL when the exit date is after the last
     price in the database (the future). A stock that stops trading exits at its last close.
     A window that contains a price break (see PRICE_BREAK) has no return: price_break_<h>m.
+    lineage (inside price_lineage): a change between two symbols a continuity quote proves for
+    the series on their dates is not a break (review C6); any other ticker change still is.
     """
+    series_ticker = lineage_ticker_sql("p") if lineage else "ticker"
     known = "m = {h} AND target <= last.d"
     cols = ",\n".join(
         f"max(CASE WHEN {known.format(h=h)} AND NOT broke THEN ret END) AS ret_{h}m, "
@@ -251,7 +260,8 @@ def returns_sql(source: str) -> str:
         SELECT l.*, p.price_date AS exit_date, p.close_raw AS exit_raw
         FROM legs l ASOF LEFT JOIN prices p ON p.cik = l.cik AND p.price_date <= l.target
     ),
-    adj AS (SELECT cik, price_date, ticker, close_raw / split_factor(cik, price_date) AS a FROM prices),
+    adj AS (SELECT cik, price_date, {series_ticker} AS ticker, close_raw / split_factor(cik, price_date) AS a
+            FROM prices p),
     pb AS (
         -- A 10x jump, or a change of ticker (possibly another security: review
         -- PRICES-ticker-change C1), breaks the series: no return across it.
@@ -283,10 +293,10 @@ def returns_sql(source: str) -> str:
     """
 
 
-def panel_sql(source: str) -> str:
+def panel_sql(source: str, lineage: bool = False) -> str:
     """Investable rows of source (close of at least MIN_PRICE on the date) with forward returns.
     Picks and the benchmark universe both come from it."""
-    return returns_sql(f"(SELECT * FROM {source} WHERE close_raw >= {MIN_PRICE})")
+    return returns_sql(f"(SELECT * FROM {source} WHERE close_raw >= {MIN_PRICE})", lineage)
 
 
 # ---- statistics -------------------------------------------------------------------
@@ -564,7 +574,7 @@ def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir: Path,
         files = [str(_snapshot_dir(cache_dir, policy, sic, lineage) / f"metrics-{d.isoformat()}.parquet") for d in dates]
         con.execute(f"CREATE OR REPLACE TEMP TABLE bt_snap AS SELECT * FROM read_parquet({files})")
         with lineage_scope(con, lineage):      # forward returns read the copied series (price lineage)
-            panel = holding_sql(f"({panel_sql('bt_snap')})") if lineage else panel_sql('bt_snap')
+            panel = holding_sql(f"({panel_sql('bt_snap', lineage=True)})") if lineage else panel_sql('bt_snap')
             con.execute(f"CREATE OR REPLACE TEMP TABLE bt_panel AS {panel}")
         for name, f in VARIANTS.items():
             con.execute(f"CREATE OR REPLACE TEMP TABLE bt_ranked AS {rank_sql(f, 'bt_panel')}")
