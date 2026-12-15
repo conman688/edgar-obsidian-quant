@@ -1,11 +1,11 @@
 # Review: M13 price lineage (build of plan #131)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
 - Branch: `feat/m13-price-lineage`  PR: #132
 - Diff: `git diff 4cbe697..HEAD` (4cbe697 = the resolved plan, #131)
-- Tests: `uv run pytest` -> 1550 passed (local, before the commit)
+- Tests: `uv run pytest` -> 1560 passed (local, round 1 response)
 
 ### What changed
 - `src/db/lineage.py`
@@ -120,7 +120,73 @@ live load, or historical replay was opened or run.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1. Each finding got a failing test first: 9 of the 10 new tests failed on ed4d9d1, run with a
+shim that changed only the continuity tuple and added a holding_sql stub. The tenth,
+`test_c2_a_proved_symbol_change_is_copied`, guards the fix and passed before it. All 10 pass now.
+
+### C1. fixed
+- From `continuity_from` on, the copy replaces the predecessor's own stored rows in every series
+  view instead of adding to them (`b.<day> < c.copy_from` for a copied predecessor). Its
+  `price_status` is one row: the successor's, with `first_date` the earlier of its own and the first
+  copied close.
+- Conflicting observations resolve the same way every time: from `continuity_from` the copied series
+  wins; before it the predecessor's own rows stay. Classes that are not proved are never spliced (C2).
+- Tests:
+  - `test_c1_overlapping_stored_rows_give_one_member_on_one_series`: one status row, one 2024-08-30
+    close (12, not the stored 11), one metrics row.
+  - `test_c1_an_action_stored_under_both_ciks_counts_once`: the split counts once (hi 15), and the
+    $12 to $15 leg with the $0.60 dividend counts it once, (15.6/12)-1 = 30%.
+
+### C2. fixed
+- `Edge.continuity_symbols`: the feed symbols that identify the class the quote proves, by date
+  (symbol, last day or None).
+  - Exxon: `XOM`.
+  - Alphabet: `GOOG` through 2014-04-02, then `GOOGL`. Class A only.
+- An edge copies only if the current continuity symbol is one of the edge's class symbols and is the
+  successor series' ticker. So a Class C series (status `GOOG`) is never copied from the Class A quote.
+- Each close is copied only if its stamped ticker is a proved symbol on its date: unbound closes stay
+  behind. An action is copied when the successor's close on or before its ex-date is.
+- An edge with no bound close copies nothing and is removed from `lineage_copy`.
+- `membership_sql` now drops, for each copied edge, the successor before `active_from` and the
+  predecessor from it, whether or not the facts edge is in force that day. A dated ticker mismatch
+  therefore cannot leave both CIKs in one panel.
+- Tests:
+  - `test_c2_a_close_stamped_with_another_symbol_is_not_copied`
+  - `test_c2_no_bound_close_copies_nothing_and_leaves_one_member`: both dates.
+  - `test_c2_a_proved_symbol_change_is_copied`: OLD through 05-31, then SUCC.
+  - `test_c2_the_continuity_class_must_be_the_priced_series`
+  - `test_c2_a_dated_ticker_mismatch_after_the_switch_leaves_one_member`
+  - `test_the_seeded_edges_name_the_proved_class_symbols`
+- Live data, read-only: the stored series are stamped with the feed ticker on every row:
+  - 1652044: `GOOGL`, 2010-01-04 to 2026-12-14, 4,263 rows.
+  - 2115436: `XOM`, same dates and count.
+
+  Both are copied. The 12-10b copy check gives the same numbers as before:
+  - Exxon, 2013-03-28: close 90.11, market cap $403.7B, EV/EBIT 5.2.
+  - Google: `one_class_shares`.
+
+### C3. fixed
+- Inside `price_lineage`, the insider price check reads the stored closes and splits:
+  - `lineage_stored_prices` view and `lineage_stored_split_factor` macro, both temp.
+  - `stored_prices_sql` rewrites only the cluster SQL of `metrics_sql(lineage=True)` and raises if
+    those reads are ever renamed.
+- The SQL without lineage is unchanged, so `test_backtest_metrics_sql_is_unchanged` still passes.
+- Test: `test_c3_the_insider_price_check_reads_the_stored_closes`. The $40 x 10,000 buy on
+  2024-08-15 counts as a $400,000 cluster inside lineage, as it does outside.
+
+### C4. fixed
+- `holding_sql` adds `holding_cik` to a lineage panel: the successor's CIK for a copied predecessor,
+  else the row's own CIK.
+- `backtest.run` builds `bt_panel` with it when lineage is on.
+- `evaluate` tracks holdings by `holding_cik` when the column exists, else by `cik`. So unrelated CIK
+  changes are still charged.
+- `m13.months_from_ranked` charges entry and exit per pick, not turnover, so it is unchanged.
+- Test: `test_c4_a_proved_1_1_switch_is_no_trade`.
+  - Without the column: second month -1%.
+  - With it, inside the scope: 0%.
+
+Not done, as requested: no change to the main M13 or survivorship method, no replay, no live load
+and no deploy.
 
 ## Re-check (Codex)
 

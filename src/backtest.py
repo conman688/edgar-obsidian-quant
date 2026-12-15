@@ -40,7 +40,7 @@ from src.obsidian.writer import atomic_write, upsert_note
 from src.ingestion.factors import Snapshot
 from src.screen import FINANCIAL_SIC, SHELL_SIC, Filters, SicMode, metrics_sql, rank_sql
 from src.db.queries import sic_as_of_sql, sic_readings_sql
-from src.db.lineage import ACTIVE_FROM_SQL, active_edges_sql, lineage_scope, membership_sql
+from src.db.lineage import ACTIVE_FROM_SQL, active_edges_sql, holding_sql, lineage_scope, membership_sql
 
 HORIZONS = (1, 3, 6, 12)
 EXIT_GAP_DAYS = 10          # last close this far before the exit date: stopped trading
@@ -354,9 +354,11 @@ def evaluate(con: duckdb.DuckDBPyConnection, ranked: str, cost_bps: float = 50) 
     # unknown from there: its CAGR, drawdown and turnover are reported as unknown rather than
     # stitched across the gap (review C7). The universe curve keeps every month it can measure.
     broke = "coalesce(price_break_1m, FALSE)" if "price_break_1m" in cols else "FALSE"
+    # A lineage panel names one holding across a proved 1:1 succession (holding_cik, review C4).
+    key = "holding_cik" if "holding_cik" in cols else "cik"
     months = con.execute(f"""
         SELECT as_of, avg(ret_1m) AS u,
-               list({{'cik': cik, 'r': ret_1m}} ORDER BY cik) FILTER (WHERE status = 'shortlist') AS picks,
+               list({{'cik': {key}, 'r': ret_1m}} ORDER BY {key}) FILTER (WHERE status = 'shortlist') AS picks,
                coalesce(bool_or({broke}) FILTER (WHERE status = 'shortlist'), FALSE) AS broke
         FROM {ranked} GROUP BY as_of ORDER BY as_of
     """).fetchall()
@@ -562,7 +564,8 @@ def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir: Path,
         files = [str(_snapshot_dir(cache_dir, policy, sic, lineage) / f"metrics-{d.isoformat()}.parquet") for d in dates]
         con.execute(f"CREATE OR REPLACE TEMP TABLE bt_snap AS SELECT * FROM read_parquet({files})")
         with lineage_scope(con, lineage):      # forward returns read the copied series (price lineage)
-            con.execute(f"CREATE OR REPLACE TEMP TABLE bt_panel AS {panel_sql('bt_snap')}")
+            panel = holding_sql(f"({panel_sql('bt_snap')})") if lineage else panel_sql('bt_snap')
+            con.execute(f"CREATE OR REPLACE TEMP TABLE bt_panel AS {panel}")
         for name, f in VARIANTS.items():
             con.execute(f"CREATE OR REPLACE TEMP TABLE bt_ranked AS {rank_sql(f, 'bt_panel')}")
             results.setdefault(name, {})[policy] = evaluate(con, "bt_ranked", cost_bps)

@@ -12,13 +12,16 @@ from datetime import date
 import pytest
 
 from src.backtest import returns_sql
-from src.db.lineage import LINEAGE_SEED, price_lineage
+from src.db.lineage import LINEAGE_SEED, holding_sql, price_lineage
 from src.db.schema import connect
 from src.screen import metrics_sql
 from tests.test_m4_screen import AS_OF, add_company, cheap_company
 
 PRED, SUCC = 1111, 2222
-CONT = {(PRED, SUCC): (date(2024, 1, 1), "acc-10k", "common stock (SUCC) is traded on the NYSE")}
+# (continuity_from, accession, quote, symbols): the feed symbols that identify the proved class on a
+# row date, each (symbol, last day or None for the current one). Review C2.
+SYMS = (("SUCC", None),)
+CONT = {(PRED, SUCC): (date(2024, 1, 1), "acc-10k", "common stock (SUCC) is traded on the NYSE", SYMS)}
 
 
 @pytest.fixture
@@ -89,7 +92,7 @@ def test_the_successors_window_after_the_switch_keeps_the_closes_before_it(con):
 
 def test_no_close_before_continuity_from_is_copied(con):
     edge(con)
-    late = {(PRED, SUCC): (date(2024, 6, 1), "acc-10k", "quote")}
+    late = {(PRED, SUCC): (date(2024, 6, 1), "acc-10k", "quote", SYMS)}
     assert rows(con)[PRED]["hi_52w"] == 30.0
     assert rows(con, continuity=late)[PRED]["hi_52w"] == 12.0
 
@@ -133,7 +136,7 @@ def test_the_context_leaves_no_trace(con):
 
 
 def test_lineage_sql_outside_the_context_is_refused(con):
-    with pytest.raises(Exception, match="lineage_copy"):
+    with pytest.raises(Exception, match="lineage_(copy|stored)"):
         con.sql(metrics_sql(90, "as_first_reported", lineage=True), params={"as_of": AS_OF}).fetchall()
 
 
@@ -142,3 +145,114 @@ def test_the_seeded_edges_carry_continuity():
     assert by[(34088, 2115436)].continuity_from == date(2009, 1, 1)
     assert by[(1288776, 1652044)].continuity_from == date(2004, 8, 19)
     assert all(e.continuity_accn and e.continuity_quote for e in LINEAGE_SEED)
+
+
+# --- Codex review round 1 -------------------------------------------------------------------
+
+def src_leg(con):
+    con.execute(f"CREATE OR REPLACE TEMP TABLE src AS SELECT {PRED} AS cik, DATE '2024-09-30' AS as_of, "
+                "DATE '2024-08-30' AS price_date, 12.0 AS close_raw")
+    with price_lineage(con, CONT):
+        return con.execute(f"SELECT ret_1m FROM ({returns_sql('src')})").fetchone()[0]
+
+
+def restore_predecessor_series(con):
+    """The predecessor keeps a stored status and closes overlapping the copy (C1)."""
+    con.execute("INSERT INTO price_status VALUES (?, 'PRED', 'ok', DATE '2023-01-03', DATE '2024-08-30', NULL, now())", [PRED])
+    con.executemany("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, 'PRED', ?, ?, 't')",
+                    [(PRED, date(2023, 6, 1), 9.0), (PRED, date(2024, 8, 30), 11.0)])
+
+
+def test_c1_overlapping_stored_rows_give_one_member_on_one_series(con):
+    edge(con)
+    restore_predecessor_series(con)
+    with price_lineage(con, CONT):
+        assert con.execute(f"SELECT count(*) FROM price_status WHERE cik = {PRED}").fetchone()[0] == 1
+        assert con.execute(f"SELECT count(*) FROM prices WHERE cik = {PRED} AND price_date = DATE '2024-08-30'"
+                           ).fetchone()[0] == 1
+    got = rows(con)
+    assert list(got) == [PRED]
+    assert got[PRED]["close_raw"] == 12.0          # the copied series wins from continuity_from on
+    assert got[PRED]["hi_52w"] == 30.0             # the predecessor's own 2023 close is before it
+
+
+def test_c1_an_action_stored_under_both_ciks_counts_once(con):
+    edge(con)
+    restore_predecessor_series(con)
+    for c in (PRED, SUCC):
+        con.execute("INSERT INTO dividends VALUES (?, DATE '2024-10-15', 0.6, 'yahoo')", [c])
+        con.execute("INSERT INTO splits VALUES (?, DATE '2024-05-01', 2.0, 'yahoo')", [c])
+    assert rows(con)[PRED]["hi_52w"] == 15.0       # one 2-for-1 split, not two
+    assert src_leg(con) == pytest.approx((15.0 + 0.6) / 12.0 - 1)
+
+
+def stamp(con, ticker, before=None):
+    con.execute(f"UPDATE prices SET ticker = ? WHERE cik = {SUCC}" + (f" AND price_date < DATE '{before}'" if before else ""),
+                [ticker])
+
+
+def test_c2_a_close_stamped_with_another_symbol_is_not_copied(con):
+    edge(con)
+    stamp(con, "UNBOUND", before="2024-06-01")
+    assert rows(con)[PRED]["hi_52w"] == 12.0       # only the bound closes, from June on
+
+
+def test_c2_no_bound_close_copies_nothing_and_leaves_one_member(con):
+    edge(con)
+    stamp(con, "UNBOUND")
+    for d in (AS_OF, date(2024, 11, 1)):
+        assert PRED not in rows(con, d)
+
+
+def test_c2_a_proved_symbol_change_is_copied(con):
+    edge(con)
+    stamp(con, "OLD", before="2024-06-01")
+    cont = {(PRED, SUCC): (date(2024, 1, 1), "acc-10k", "quote", (("OLD", date(2024, 5, 31)), ("SUCC", None)))}
+    assert rows(con, continuity=cont)[PRED]["hi_52w"] == 30.0
+
+
+def test_c2_the_continuity_class_must_be_the_priced_series(con):
+    """A quote proving class A never copies a class C series (the seeded Alphabet case, C2)."""
+    edge(con)
+    con.execute("INSERT INTO issuer_lineage_classes VALUES (?, ?, 'Old class C', 'New class C', 'CLC')", [PRED, SUCC])
+    con.execute(f"UPDATE price_status SET ticker = 'CLC' WHERE cik = {SUCC}")
+    stamp(con, "CLC")
+    assert PRED not in rows(con)
+
+
+def test_c2_a_dated_ticker_mismatch_after_the_switch_leaves_one_member(con):
+    edge(con)
+    con.execute(f"UPDATE prices SET ticker = 'NEWTK' WHERE cik = {SUCC} AND price_date = DATE '2024-10-31'")
+    assert PRED not in rows(con, date(2024, 11, 1))
+
+
+def test_c3_the_insider_price_check_reads_the_stored_closes(con):
+    """Plan Part B: lineage changes valuation, not the insider gate. A $40 buy on 2024-08-15 has no
+    stored close under the predecessor, so it counts as it does in the live screen."""
+    from tests.test_m4_screen import add_buy
+    edge(con)
+    add_buy(con, PRED, "buy-1", price=40.0)
+    assert rows(con)[PRED]["insider_buy_90d_usd"] == 400_000
+
+
+def test_c4_a_proved_1_1_switch_is_no_trade(con):
+    from src.backtest import evaluate
+    edge(con)
+    con.execute(f"""CREATE TEMP TABLE rk AS SELECT * FROM (VALUES
+        (DATE '2024-09-30', {PRED}, 'shortlist', 0.0), (DATE '2024-09-30', 9, 'pass', 0.0),
+        (DATE '2024-10-31', {SUCC}, 'shortlist', 0.0), (DATE '2024-10-31', 9, 'pass', 0.0))
+        t(as_of, cik, status, r)""")
+    con.execute("ALTER TABLE rk ADD COLUMN ret_1m DOUBLE"); con.execute("UPDATE rk SET ret_1m = r")
+    for h in (3, 6, 12):
+        con.execute(f"ALTER TABLE rk ADD COLUMN ret_{h}m DOUBLE")
+    charged = [m["strategy"] for m in evaluate(con, "rk", 50)["series"]]
+    assert charged[1] == pytest.approx(-0.01)              # unrelated CIKs: a sale and a purchase
+    with price_lineage(con, CONT):
+        con.execute(f"CREATE TEMP TABLE rk2 AS {holding_sql('rk')}")
+    assert [m["strategy"] for m in evaluate(con, "rk2", 50)["series"]][1] == 0.0
+
+
+def test_the_seeded_edges_name_the_proved_class_symbols():
+    by = {(e.predecessor_cik, e.successor_cik): e for e in LINEAGE_SEED}
+    assert by[(34088, 2115436)].continuity_symbols == (("XOM", None),)
+    assert by[(1288776, 1652044)].continuity_symbols == (("GOOG", date(2014, 4, 2)), ("GOOGL", None))
