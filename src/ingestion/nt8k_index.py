@@ -52,6 +52,10 @@ class Spec:
 
 NT8K = Spec("nt8k_index", "nt8k_quarters", frozenset(SOURCE_OF))
 EXITS = Spec("exit_index", "exit_quarters", frozenset(EXIT_FORMS))
+# Survivorship re-check C8: an exchange registration under section 12(b) (Form 8-A12B, filed when a
+# class lists) dates the start of a listing. The form type does not name the class.
+ENTRY_FORMS = ("8-A12B", "8-A12B/A")
+LISTINGS = Spec("listing_index", "listing_quarters", frozenset(ENTRY_FORMS))
 _RULE = re.compile(r"^Form Type +Company Name +CIK +Date Filed +File Name *\r?\n-{20,}[ \t]*(\r?\n|$)", re.M)
 _PATH = re.compile(r"edgar/data/\d+/[0-9-]+\.txt")
 

@@ -94,18 +94,19 @@ def sync_lineage(con: duckdb.DuckDBPyConnection) -> None:
 ACTIVE_FROM_SQL = "greatest(l.effective, l.succession_filed, l.cover_filed)"
 
 
-def active_edges_sql() -> str:
-    """Edges in force on $as_of: active, 1:1, full evidence, and a class pair whose symbol is the
-    ticker of the successor's latest quote by $as_of, the quote the panel prices it by (review C2).
-    No quote yet: not in force. One row per (predecessor, successor)."""
+def active_edges_sql(at: str = "$as_of") -> str:
+    """Edges in force on `at` (default $as_of): active, 1:1, full evidence, and a class pair whose
+    symbol is the ticker of the successor's latest quote by `at`, the quote the panel prices it by
+    (review C2). No quote yet: not in force. One row per (predecessor, successor). `at` may be a
+    column of an outer query (survivorship's horizon end)."""
     return f"""
     SELECT l.predecessor_cik, l.successor_cik FROM issuer_lineage l
-    WHERE {ACTIVE_FROM_SQL} <= $as_of AND l.share_ratio = 1
+    WHERE {ACTIVE_FROM_SQL} <= {at} AND l.share_ratio = 1
       AND l.effective IS NOT NULL AND l.succession_filed IS NOT NULL AND l.cover_filed IS NOT NULL
       AND l.succession_accn IS NOT NULL AND l.succession_quote IS NOT NULL
       AND l.cover_accn IS NOT NULL AND l.cover_quote IS NOT NULL
       AND EXISTS (SELECT 1 FROM issuer_lineage_classes c
-                  JOIN (SELECT ticker FROM prices WHERE cik = l.successor_cik AND price_date <= $as_of
+                  JOIN (SELECT ticker FROM prices WHERE cik = l.successor_cik AND price_date <= {at}
                         ORDER BY price_date DESC LIMIT 1) q ON upper(c.symbol) = upper(q.ticker)
                   WHERE c.predecessor_cik = l.predecessor_cik AND c.successor_cik = l.successor_cik
                     AND c.predecessor_class IS NOT NULL AND c.successor_class IS NOT NULL)
