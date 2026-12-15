@@ -34,43 +34,52 @@ Written before any part of it is built or run. No return was computed for this p
   Most look like successors, but not all: some are late foreign filers or preferred-share tickers.
   None of them is an edge until its filings are read (part C).
 
-## Part A: the rule
+## Part A: the rule (revised after the self-review, reviews/M13-price-lineage-plan.md)
 
-1. For an edge in the seed, on a date before the edge's `effective` date, the successor's price
-   rows are read as the predecessor's. This is a relabel, not a copy: the same rows leave the
-   successor for those dates, so one series is never counted twice (in the panel, the benchmark
-   or the universe counts).
+1. For an edge in the seed, the predecessor's price view gets the successor's whole series, before
+   and after the succession, as a copy. The successor keeps its rows. A leg opened by the
+   predecessor before the succession therefore finds its exit price after it. The successor's
+   52-week and price-break windows after the succession still see the rows before it (C1).
 2. Conditions, all required (the facts half's C4 tests, plus one new one):
    - `share_ratio` is 1, and the succession and cover evidence are complete, as
      `active_edges_sql` already requires.
    - The class pair's symbol is the successor series' ticker.
-   - New: a continuity quote, from a filing, saying the class kept trading under that symbol
-     through the succession. Without it, the edge gives no prices before `effective`.
-     - Alphabet 8-K12B: Class C and Class A shares "continue to trade ... on an uninterrupted
-       basis under the symbol GOOG and GOOGL respectively".
-     - Exxon successor 10-Q: EMHC "replaced EMC as the publicly held corporation traded on the New
-       York Stock Exchange under the ticker symbol XOM".
-3. Splits and dividends are keyed by CIK (`split_factor(cik, date)`, `dividends`). They move with
-   the prices: a successor's split or dividend dated before `effective` is read as the
-   predecessor's. Otherwise `close_raw / split_factor` would mix bases at the succession.
-4. On and after `effective`, nothing changes. Part B of #72 already moves the facts to the
-   successor from `active_from`.
-   - Open question for review: the gap between `effective` and `active_from` (Exxon: none;
-     Alphabet: none in the seed). In that gap a date would have the successor's prices and the
-     predecessor's facts. The plan leaves both as today and records the gap per edge in the report.
-5. Backtest only, like the facts half: `lineage=True` (`metrics_sql`, `panel_sql`, and the
+   - New: `continuity_from`, with a quote from a filing saying the class traded as this series from
+     that date through the succession, symbol changes included. No close before `continuity_from`
+     is copied. An edge without the quote copies nothing (C3).
+     - Alphabet: Class A was "listed ... under the symbol GOOG since August 19, 2004 and under the
+       symbol GOOGL since April 3, 2014" (2015 10-K). After the succession, the 8-K12B says Class C
+       and Class A shares "continue to trade ... on an uninterrupted basis".
+     - Exxon: after the succession, the successor 10-Q says EMHC "replaced EMC as the publicly
+       held corporation traded on the New York Stock Exchange under the ticker symbol XOM". Before
+       it, a quote from Exxon's own 10-K is to be read before the build.
+3. One member per date, with one switch date for prices and facts: `active_from` (C2).
+   - Before it, the predecessor is the panel member: its own facts and the copied closes. The
+     successor's row is dropped from the panel, the benchmark (`sv_u`) and the universe counts.
+   - From it on, the successor is the member, as the facts half already makes it, and the
+     predecessor is dropped.
+   - The copy is for legs and windows only. It never puts both CIKs in one cross-section.
+4. Splits and dividends are keyed by CIK (`split_factor(cik, date)`, `dividends`). The copy carries
+   them, so a series has one share basis under either CIK.
+5. Point in time (C5): the edge is known only after the succession, but it adds no information to
+   any date. Every copied close was public on its own date, under a symbol the continuity quote
+   names. The edge changes only where a close is stored. No close dated after the as-of date is
+   read by that date's cross-section, as today.
+6. Backtest only, like the facts half: `lineage=True` (`metrics_sql`, `panel_sql`, and the
    survivorship population). The live screen is as of today, where predecessors are gone, and does
    not change.
 
 ## Part B: where it applies
 
-- One SQL view, `lineage_prices_sql()` in `src/db/lineage.py`, gives prices with the relabel, as
+- One SQL view, `lineage_prices_sql()` in `src/db/lineage.py`, gives prices with the copy, as
   `lineage_facts_sql` does for facts. Matching views give splits and dividends.
 - The backtest reads prices through it everywhere `lineage=True` reaches: valuation as of the date
   (`queries/fundamentals.py`), forward returns (`backtest.py` legs and `adj`), drawdown, liquidity
   and the 52-week window.
+- The membership filter (Part A.3) sits beside the facts half's predecessor drop in `metrics_sql`
+  (`src/screen.py:80`).
 - Survivorship: the shadow population is "no close by the date" (`survivorship.py:139`). It reads
-  the same view, so a predecessor with an inherited series is priced, not shadowed.
+  the same view, so a predecessor with a copied series is priced, not shadowed.
 - Insider price checks (`queries/insiders.py`) and the journal are outside the backtest and stay
   as they are.
 
@@ -85,18 +94,21 @@ Written before any part of it is built or run. No return was computed for this p
 
 ## Tests (each written to fail first)
 
-1. A predecessor with facts and no prices, and a successor with inherited prices: with
-   `lineage=True`, before `effective` the predecessor is priced from the successor's closes and the
-   successor has no row. On and after `effective`, as today.
-2. The relabel never duplicates: the count of priced rows per date is the same with and without
+1. A predecessor with facts and no prices, and a successor holding the series: with
+   `lineage=True`, before `active_from` the predecessor is priced from the copied closes. A
+   12-month leg opened before `active_from` gets its exit price after it.
+2. One member per date: on every as-of date, exactly one of the two CIKs is in the panel, the
+   benchmark and the universe counts. The count of priced rows per date equals the count without
    lineage.
-3. A successor split before `effective` adjusts the predecessor's returns; one after it adjusts the
-   successor's.
-4. An edge without a continuity quote, with `share_ratio` not 1, or with a symbol that is not the
-   series' ticker gives no prices.
-5. Survivorship: the predecessor is not a shadow row on a date where it is priced through the edge.
-6. `lineage=False` is byte-for-byte today's output.
-7. Live screen unchanged.
+3. The successor's 52-week high, price-break and ticker-change windows just after `active_from`
+   include the closes before it.
+4. No copied close before `continuity_from`. An edge without a continuity quote, with
+   `share_ratio` not 1, or with a symbol that is not the series' ticker copies nothing.
+5. A split before `active_from` adjusts the predecessor's returns, as it does the successor's.
+6. Google (1288776) at 2014-06-30, three classes: valued only as the existing multi-class rule
+   allows, with a proved case or `multi_class_unverified` and no market cap.
+7. Survivorship: the predecessor is not a shadow row on a date where it is priced through the edge.
+8. `lineage=False` gives byte-for-byte today's output. The live screen is unchanged.
 
 ## Report
 
