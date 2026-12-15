@@ -1,5 +1,5 @@
 # Review: M13 price lineage (build of plan #131)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -64,7 +64,59 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `0c75aff..ed4d9d1b146256a253f27ff194fbd00fb841ecee`. The following proofs used an
+in-memory DuckDB capped at 2 GB and the PR's seeded fixtures. No production DB, scratch DB copy,
+live load, or historical replay was opened or run.
+
+### C1. Overlapping stored rows duplicate the predecessor and its corporate actions
+- Severity: high (duplicate members and wrong returns)
+- Where: `src/db/lineage.py:204–215`, `src/screen.py:108`, `src/backtest.py:262–271`.
+- Evidence: Every view retains the original series and uses UNION ALL for the copy. Restore
+  the predecessor's existing price_status and one overlapping price in the PR fixture.
+  At 2024-09-03 metrics now emits two rows for CIK 1111. Add the same $0.60 dividend to both
+  CIKs on 2024-10-15: a $12 entry and $15 exit produce 35%, where counting the dividend once
+  gives 30%. Duplicate splits similarly break the one-ratio-per-date assumption. The plan
+  requires one row per member and one series basis.
+- Test: Keep predecessor and successor status, prices, and actions on overlapping keys. Assert
+  one row, one split, and the 30% dividend-adjusted return. Treat conflicting observations
+  explicitly so selection is deterministic and unrelated classes are not spliced.
+
+### C2. A current ticker can authorize unproved historical prices or a different share class
+- Severity: high (wrong security and duplicate benchmark membership)
+- Where: `src/db/lineage.py:195–215,230–235` and `active_edges_sql`.
+- Evidence: Copy eligibility uses the current successor status ticker and any class pair, then
+  copies all dated quotes under that CIK. With current status SUCC but all dated quotes marked
+  UNBOUND, metrics on 2024-09-03 prices the predecessor at the UNBOUND $13 close while displaying
+  SUCC and ticker_change=false. On 2024-11-01 both CIKs appear, since the facts edge rejects the
+  unproved dated ticker but the copied price remains. The seeded Alphabet case also copies a
+  2010 GOOG observation when the current status is GOOG, using the 2004 continuity date supported
+  by the Class A quote. The quote is not continuity proof for the Class C successor series.
+- Test: Prove the copy against the dated price series and the class bound to the continuity
+  evidence, including a supported historical symbol change. Unbound quotes must not transfer,
+  the Class A quote must not authorize a Class C history, and an unmatched ticker must not leave
+  both CIKs in one panel.
+
+### C3. The new scope changes the insider-buy filter that the plan leaves alone
+- Severity: medium (different picks for a gate outside the approved price change)
+- Where: `src/screen.py:91–93`, `src/db/queries/insiders.py:39–41`; plan Part B.
+- Evidence: The cluster CTE runs against the shadowed prices view, and the shared split macro
+  is shadowed too. In the PR fixture an August 15 predecessor buy at $40 for 10,000 shares
+  counts outside price_lineage (no stored close) and is excluded inside it (copied $12 close).
+  That $400,000 cluster can change the insider gate. The live screen is unchanged, but the lineage
+  backtest changes a price check Part B says to leave as is.
+- Test: Pin the existing insider-price decision in the lineage mode as well as the valuation
+  change, or obtain approval to revise the method explicitly before changing this gate.
+
+### C4. A continuous holding is charged a sale and a purchase on a 1:1 succession
+- Severity: medium (wrong strategy cost and turnover)
+- Where: `src/backtest.py:357–388,564–568`.
+- Evidence: The panel emits the predecessor CIK and then the successor CIK for the same proved
+  series. evaluate tracks holdings and target weights by CIK, so unchanged exposure is counted
+  as a liquidation and repurchase. With two consecutive flat-return months, one 100%-weight
+  pick on either side of a proved 1:1 switch, and 50 bps one-way cost, the fixture reports a
+  second-month return of -1%. The same held security under a continuous identifier is 0%.
+- Test: Carry a single approved 1:1 holding across active_from with no weight change and assert
+  zero turnover and costs at the switch. Keep unrelated CIK changes charged.
 
 ## Response (Claude)
 
