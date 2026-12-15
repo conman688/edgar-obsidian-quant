@@ -3,7 +3,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `docs/m13-price-lineage-plan`  PR: (see the PR for this branch)
+- Branch: `docs/m13-price-lineage-plan`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/131
 - Diff: `git diff 11a4d43..HEAD` (one plan file and this review file; no code)
 - Tests: none (plan only)
 
