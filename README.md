@@ -339,11 +339,14 @@ the database's own disk, or the disk has too little room, the backup is skipped 
 report says so. The rest of the run goes ahead.
 
 Daily facts (M12 item 11, `ingest facts-daily`, a step of `run daily` before sync-vault): the EDGAR
-daily form index of each open business day lists the periodic filings (the loader's forms); each
+daily company index (`company.YYYYMMDD.idx`; SEC published no daily form index after 2026-12-04) of
+each open business day lists the periodic filings (the loader's forms); each
 company with a filing not yet loaded gets one companyfacts API request, and only those accessions
 are loaded, never replacing one. A day stays open until read on a later run; what a 10-minute
 budget or 3 consecutive SEC refusals leave undone stays pending (`facts_pending`) and is a health
-warning, and the step never stops the publish. The weekly bulk still loads everything; it replaces
+warning, and the step never stops the publish. A row's form is read at the Form Type column, where
+SEC pads every company name to; a row that does not line up and names a loader form leaves the day
+`error`. The weekly bulk still loads everything; it replaces
 a daily-loaded accession only when its Last-Modified is later than that accession's last trusted
 instant (`loaded_filings.ordered_at`), and a refused replacement is a warning (`facts_refused`).
 
