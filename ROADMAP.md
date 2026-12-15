@@ -1633,6 +1633,38 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
 14. Optional: the goodwill impairment line stays "Not checked" for 2,147 of 3,518 companies with no
     GoodwillImpairmentLoss tag; most likely have no goodwill. Clearing it needs evidence (the
     goodwill balance): a judgment call for the user.
+15. Next (user, 2026-12-10): macro context in the forward record. Source: idea #1 in
+    `research-notes/bank-outlooks-2027-2026-12-10.md` (#127), after Codex review C8. Descriptive
+    only: no change to picks, order or the M13 E/H, and it does not hold up the 2026-12-31 record.
+    - Each forward month-end records the macro context known at the decision. Build it through the
+      macro owner (`src/ingestion/macro.py`) into `m13.forward`. Start with the series live
+      already holds: T10Y2Y and NFCI. Record each series' observation date, vintage and source,
+      plus a stale or missing flag.
+    - Cutoffs: use an observation and vintage only when it was published before the decision. A
+      date-only feed takes a conservative cutoff unless earlier publication is proved.
+    - Failing tests first:
+      - a future observation;
+      - a future revision;
+      - a same-day timing case;
+      - a stale series and a missing series;
+      - identical picks and order;
+      - the publish-once record unchanged.
+    - Check on a read-only copy: compare the chosen values against the eligible vintages, and give
+      freshness and coverage per series.
+    - Later, each with the user's yes for live ingestion: the US 10y (DGS10), Brent, and a 60-session
+      stock/bond total-return correlation, from verified series only. Splitting the forward record
+      by regime waits for a plan fixed first; with few months, any split is descriptive.
+16. Next (user, 2026-12-10): sector counts in the M13 reports. Source: idea #2 in the same note,
+    after Codex review C11. A dated diagnostic only.
+    - Show the picks' sector mix per month, using the SIC mode selected as of each rebalance
+      (`src/db/queries/filings.py`), with an "unknown" bin. Membership and order are unchanged.
+    - First failing test: an issuer whose SIC changes after a rebalance, or that has conflicting
+      same-date readings, stays in its old sector (or unknown), and the picks stay identical.
+    - Check on a read-only copy: sector counts and unknowns by month for priced and shadow picks,
+      reconciled to the pick total.
+    - Not included: a revenue-trend or sector gate. That would need a preregistered hypothesis, a
+      held-out period, multiple-comparison handling, both priced and shadow cohorts, and the user's
+      yes.
 
 Each needs the user's yes separately, at any point in the order:
 - deploying merged work (standing yes since 2026-12-03 for reviewed merges);
