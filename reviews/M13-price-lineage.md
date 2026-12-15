@@ -1,5 +1,5 @@
 # Review: M13 price lineage (build of plan #131)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -190,7 +190,24 @@ and no deploy.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Re-check at `e8efe378857c33a7893760df86c5652f1655cffd` (2026-12-15).
+
+- **C1: agree.** The copy replaces overlapping predecessor prices and actions after the copy boundary. The fixture verifies unique rows and the once-adjusted 30% return.
+- **C2: agree in part.** The dated-symbol allowlist prevents copying the wrong class, and membership selects one CIK. A proved symbol transition still breaks forward returns (C6).
+- **C3: agree in part.** Fresh metrics read the stored prices and splits in the insider gate. The warm-cache path still uses the result of an earlier price check after those inputs change (C5).
+- **C4: agree.** The linked CIKs share a holding key in the lineage panel. The fixture removes the second month's 1% switch cost for the same exposure.
+
+### C5. The lineage snapshot cache omits the stored prices used by the insider gate
+- Severity: high (a warm cache preserves a stale shortlist).
+- Where: `src/backtest.py:149–213`, `src/db/lineage.py:245–267`, `src/screen.py:93`.
+- Evidence: The new insider CTE reads `lineage_stored_prices` and `lineage_stored_split_factor`. The dated prices and static split fingerprints resolve to the scoped views, which omit predecessor rows once the copy begins. In the PR's in-memory C3 fixture, the first snapshot built once and reported a $400,000 cluster. Adding a stored $12 predecessor close on the date of the $40 buy changed fresh metrics to a missing cluster. The lineage input hashes stayed equal and the warm cache rebuilt zero snapshots.
+- Test: Extend the C3 proof to a warm cache. Add the $12 stored close after caching, then require one rebuild and the same cluster decision as a clean cache. Include the stored split inputs used by that gate in the fingerprint.
+
+### C6. An explicitly proved symbol change still makes the holding's return unknown
+- Severity: medium (return and benchmark observation omitted).
+- Where: `src/backtest.py:255–276`, `src/db/lineage.py:229–235`, `tests/test_m13_price_lineage.py:207–211`.
+- Evidence: The new dated-symbol fixture proves that both sides of OLD → SUCC are copied, but only checks the 52-week high. The return break still compares the raw tickers across successive closes. In memory, the proved $12 OLD close on May 31 and $13 SUCC close on June 28 gave ret_1m NULL and price_break_1m TRUE, with another quote on July 1 to make the window mature.
+- Test: Extend the proved OLD/SUCC fixture with a $12 May close and a $13 June close, with market data through July. A May entry and June exit should measure 8.33% with no break. Keep unproved symbol changes flagged. Preserve the original dated symbols for cover-page checks.
 
 ## Outcome (user)
 
