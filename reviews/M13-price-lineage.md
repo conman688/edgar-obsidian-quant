@@ -3,9 +3,9 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `feat/m13-price-lineage`  PR: (see the PR for this branch)
+- Branch: `feat/m13-price-lineage`  PR: #132
 - Diff: `git diff 4cbe697..HEAD` (4cbe697 = the resolved plan, #131)
-- Tests: `uv run pytest` -> see the PR
+- Tests: `uv run pytest` -> 1550 passed (local, before the commit)
 
 ### What changed
 - `src/db/lineage.py`
