@@ -131,6 +131,12 @@ Safeguards and limits:
   reads the FSN `sub` SIC known each month, dated by its zip's publication (none before
   2020-12-22, SEC's oldest Last-Modified); `--sic as_filed` dates the same readings by their
   filing. In both, a company with no reading yet is excluded and counted each month.
+- Issuer lineage (`--lineage`, M13 item 3): after a reviewed succession (`src/db/lineage.py`), the
+  successor reads its predecessor's facts. Before it, today's ticker map stores the shared price
+  history under the successor's CIK (XOM under 2115436, GOOGL under 1652044). With a filing quote
+  that the class traded as that series (`continuity_from`), a lineage run copies the series,
+  splits and dividends to the predecessor, in temp views only (`price_lineage`). One CIK per date
+  is in the screen: the predecessor before `active_from`, the successor from it.
 
 ## Obsidian vault
 

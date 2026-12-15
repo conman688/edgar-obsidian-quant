@@ -13,6 +13,7 @@ session; prices stay as today's ticker map gives them.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 
@@ -35,6 +36,11 @@ class Edge:
     cover_quote: str
     share_ratio: float
     classes: tuple[tuple[str, str, str], ...]       # (predecessor class, successor class, symbol)
+    # Price lineage (plan 2026-12-14, A.2): a filing quote that the class traded as the successor's
+    # series from continuity_from through the succession. None: no closes are copied.
+    continuity_from: date | None = None
+    continuity_accn: str | None = None
+    continuity_quote: str | None = None
 
 
 def active_from(effective: date, succession_filed: date, cover_filed: date) -> date:
@@ -53,7 +59,13 @@ LINEAGE_SEED: tuple[Edge, ...] = (
          "0001193125-26-291990", date(2026, 7, 1),
          "cover page, Securities registered pursuant to Section 12(b) of the Act",
          "Common Stock, par value $0.001 XOM New York Stock Exchange",
-         1.0, (("Common Stock, without par value", "Common Stock, par value $0.001", "XOM"),)),
+         1.0, (("Common Stock, without par value", "Common Stock, par value $0.001", "XOM"),),
+         # 10-K for 2009 (filed 2010-02-26), Item 5. The 10-K for 2025 (0000034088-26-000045, filed
+         # 2026-02-18) lists "Common Stock, without par value XOM New York Stock Exchange" on its cover,
+         # and the successor's 10-Q the hand-over (cover_quote). Evidence fetched 2026-12-14:
+         # edgar-obsidian-quant-checks/price-lineage-evidence/ (manifest.json, sha256).
+         date(2009, 1, 1), "0001193125-10-042929",
+         "The principal market where ExxonMobil common stock (XOM) is traded is the New York Stock Exchange"),
     Edge(1288776, 1652044, date(2015, 10, 2),
          "0001193125-15-336577", "8-K12B", date(2015, 10, 2),
          "Explanatory Note (Rule 12g-3(a) successor issuer); Items 1.01 and 3.03 (conversion)",
@@ -64,7 +76,12 @@ LINEAGE_SEED: tuple[Edge, ...] = (
          "Alphabet Class C shares and Alphabet Class A shares continue to trade on the NASDAQ Global Select "
          "Market on an uninterrupted basis under the symbol “GOOG” and “GOOGL” respectively",
          1.0, (("Google Class A Common Stock", "Alphabet Class A Common Stock", "GOOGL"),
-               ("Google Class C Capital Stock", "Alphabet Class C Capital Stock", "GOOG"))),
+               ("Google Class C Capital Stock", "Alphabet Class C Capital Stock", "GOOG")),
+         # Alphabet's 10-K for 2015 (m13-3-lineage/raw/googl-10k-2015.html), Item 5: one Class A line
+         # under GOOG, then GOOGL. The 8-K12B adds the uninterrupted trading through the succession.
+         date(2004, 8, 19), "0001652044-16-000012",
+         "Our Class A common stock has been listed on the Nasdaq Global Select Market under the symbol "
+         "“GOOG” since August 19, 2004 and under the symbol \"GOOGL\" since April 3, 2014"),
 )
 
 
@@ -138,3 +155,81 @@ def lineage_facts_sql(policy: str = "as_first_reported") -> str:
                         AND {admissible_sql(policy, "s")}
                       )
     )"""
+
+
+# ---- price lineage (plan reports/m13-price-lineage-plan-2026-12-14.md) -----------------------
+
+# Tables keyed by CIK that describe one price series. Inside price_lineage a temp view of the same
+# name shadows each (DuckDB resolves the temp catalog first, in macros too: split_factor).
+SERIES_TABLES = {"prices": "price_date", "splits": "ex_date", "dividends": "ex_date",
+                 "price_actions_held": "ex_date"}
+
+
+def seed_continuity() -> dict[tuple[int, int], tuple[date, str, str]]:
+    return {(e.predecessor_cik, e.successor_cik): (e.continuity_from, e.continuity_accn, e.continuity_quote)
+            for e in LINEAGE_SEED if e.continuity_from and e.continuity_accn and e.continuity_quote}
+
+
+@contextmanager
+def price_lineage(con: duckdb.DuckDBPyConnection,
+                  continuity: dict[tuple[int, int], tuple[date, str, str]] | None = None):
+    """Backtest only (lineage=True). Copies each qualifying edge's successor series (prices, splits,
+    dividends, held price actions, price status) to its predecessor, from continuity_from on (A.1,
+    A.2, A.4): a leg or window crossing the succession reads one series under either CIK. Which
+    CIK is in a cross-section is metrics_sql's membership rule (A.3), on `lineage_copy`.
+
+    An edge qualifies with a 1:1 ratio, complete succession and cover evidence, a class symbol equal
+    to the successor series' ticker, and a continuity quote (`continuity`, default the seed's).
+    Temp views only: the stored tables are untouched, and every view is dropped on exit."""
+    cont = seed_continuity() if continuity is None else continuity
+    db = con.execute("SELECT current_database()").fetchone()[0]
+    base = {t: f'"{db}".main.{t}' for t in (*SERIES_TABLES, "price_status")}
+    created: list[str] = []
+    try:
+        con.execute("CREATE OR REPLACE TEMP TABLE lineage_copy (predecessor_cik INTEGER, successor_cik INTEGER, "
+                    "copy_from DATE, continuity_accn VARCHAR)")
+        created.append("TABLE lineage_copy")
+        if cont:
+            con.executemany("INSERT INTO lineage_copy SELECT ?, ?, ?, ?",
+                            [(p, s, f, a) for (p, s), (f, a, q) in sorted(cont.items()) if f and a and q])
+        con.execute(f"""DELETE FROM lineage_copy c WHERE NOT EXISTS (
+            SELECT 1 FROM issuer_lineage l
+            JOIN issuer_lineage_classes k USING (predecessor_cik, successor_cik)
+            JOIN {base["price_status"]} ps ON ps.cik = l.successor_cik AND upper(ps.ticker) = upper(k.symbol)
+            WHERE l.predecessor_cik = c.predecessor_cik AND l.successor_cik = c.successor_cik
+              AND l.share_ratio = 1 AND l.effective IS NOT NULL AND l.succession_filed IS NOT NULL
+              AND l.cover_filed IS NOT NULL AND l.succession_accn IS NOT NULL AND l.succession_quote IS NOT NULL
+              AND l.cover_accn IS NOT NULL AND l.cover_quote IS NOT NULL
+              AND k.predecessor_class IS NOT NULL AND k.successor_class IS NOT NULL)""")
+        for t, day in SERIES_TABLES.items():
+            con.execute(f"""CREATE OR REPLACE TEMP VIEW {t} AS
+                SELECT * FROM {base[t]}
+                UNION ALL
+                SELECT x.* REPLACE (c.predecessor_cik AS cik) FROM {base[t]} x
+                JOIN lineage_copy c ON x.cik = c.successor_cik AND x.{day} >= c.copy_from""")
+            created.append(f"VIEW {t}")
+        con.execute(f"""CREATE OR REPLACE TEMP VIEW price_status AS
+            SELECT * FROM {base["price_status"]}
+            UNION ALL
+            SELECT x.* REPLACE (c.predecessor_cik AS cik, greatest(x.first_date, c.copy_from) AS first_date)
+            FROM {base["price_status"]} x JOIN lineage_copy c ON x.cik = c.successor_cik""")
+        created.append("VIEW price_status")
+        yield
+    finally:
+        for obj in reversed(created):
+            kind, name = obj.split()
+            con.execute(f"DROP {kind} IF EXISTS temp.main.{name}")
+
+
+def lineage_scope(con: duckdb.DuckDBPyConnection, lineage: bool):
+    """price_lineage(con) for a lineage run, else a no-op: the one switch callers use."""
+    from contextlib import nullcontext
+    return price_lineage(con) if lineage else nullcontext()
+
+
+def membership_sql(alias: str = "v") -> str:
+    """A.3, as a WHERE clause on <alias>.cik: before an edge's active_from its successor is not a member
+    when the predecessor holds the copied series. The predecessor's drop from active_from on is
+    the facts half's (active_edges_sql). Needs price_lineage's `lineage_copy`."""
+    return f"""{alias}.cik NOT IN (SELECT c.successor_cik FROM lineage_copy c JOIN issuer_lineage l
+                         USING (predecessor_cik, successor_cik) WHERE {ACTIVE_FROM_SQL} > $as_of)"""

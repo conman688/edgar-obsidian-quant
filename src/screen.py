@@ -28,7 +28,7 @@ import pyarrow.parquet as pq
 
 from typing import Literal
 
-from src.db.lineage import active_edges_sql, lineage_facts_sql
+from src.db.lineage import active_edges_sql, lineage_facts_sql, membership_sql
 from src.db.pit import FACTS, Policy
 from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, LATE_FILING_DAYS, STALE_DAYS, UNTRUSTED_SHARE_ISSUES,
                              index_known_sql,
@@ -73,11 +73,13 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known",
     sic="as_of" (backtest, M13 item 3) reads the FSN assignment as of $as_of; unknown is excluded.
     sic="as_filed" (backtest, item 3c) is the same, with each reading dated by its filing (sic_readings_sql).
     lineage=True (backtest, M13 item 3) reads facts through issuer lineage edges in force on $as_of
-    and drops their predecessors (src/db/lineage.py).
+    and drops their predecessors (src/db/lineage.py). It runs inside price_lineage(con), whose
+    copied series price a predecessor before active_from, when its successor is not a member.
     shadow_px (backtest only, M13 item 9): unpriced filers priced by their public float
     (src/survivorship.py), which have no price_status row. None leaves the SQL text unchanged."""
     facts = lineage_facts_sql(policy) if lineage else FACTS
-    drop = (f"\n      AND v.cik NOT IN (SELECT predecessor_cik FROM ({active_edges_sql()}))" if lineage else "")
+    drop = (f"\n      AND v.cik NOT IN (SELECT predecessor_cik FROM ({active_edges_sql()}))"
+            f"\n      AND {membership_sql()}" if lineage else "")
     if sic != "today":
         sic_join = f"\n    LEFT JOIN ({sic_as_of_sql(sic)}) sa ON sa.cik = v.cik"
         keep = (f"sa.sic IS NOT NULL AND NOT sa.sic BETWEEN {FINANCIAL_SIC[0]} AND {FINANCIAL_SIC[1]} "

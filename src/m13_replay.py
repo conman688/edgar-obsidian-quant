@@ -21,7 +21,7 @@ from pathlib import Path
 import duckdb
 
 from src import backtest, m13
-from src.db.lineage import ACTIVE_FROM_SQL
+from src.db.lineage import ACTIVE_FROM_SQL, lineage_scope
 from src.db.queries import sic_as_of_sql
 from src.screen import rank_sql
 
@@ -117,7 +117,8 @@ def replay(con: duckdb.DuckDBPyConnection, start: date = START, end: date = END,
         files = [str(backtest._snapshot_dir(cache_dir, POLICY, sic, lineage) / f"metrics-{d.isoformat()}.parquet")
                  for d in dates]
         con.execute(f"CREATE OR REPLACE TEMP TABLE r_snap AS SELECT * FROM read_parquet({files})")
-        con.execute(f"CREATE OR REPLACE TEMP TABLE r_panel AS {backtest.panel_sql('r_snap')}")
+        with lineage_scope(con, lineage):      # forward returns read the copied series (price lineage)
+            con.execute(f"CREATE OR REPLACE TEMP TABLE r_panel AS {backtest.panel_sql('r_snap')}")
         res["modes"][mode], res["picks"][mode] = {}, {}
         for v, flt in backtest.VARIANTS.items():
             con.execute(f"CREATE OR REPLACE TEMP TABLE r_rank AS {rank_sql(flt, 'r_panel')}")

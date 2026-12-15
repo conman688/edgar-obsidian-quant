@@ -220,9 +220,11 @@ def lineage_setup(con):  # noqa: F811
 
 
 def metrics(con, d, policy):  # noqa: F811
+    from src.db.lineage import lineage_scope
     from src.screen import metrics_sql
-    rel = con.sql(metrics_sql(90, policy, lineage=True), params={"as_of": d})
-    return {r["cik"]: r for r in (dict(zip(rel.columns, t)) for t in rel.fetchall())}
+    with lineage_scope(con, True):
+        rel = con.sql(metrics_sql(90, policy, lineage=True), params={"as_of": d})
+        return {r["cik"]: r for r in (dict(zip(rel.columns, t)) for t in rel.fetchall())}
 
 
 @pytest.mark.parametrize("policy, prior", [("as_last_known", "0001596993-26-000052"),
@@ -279,6 +281,9 @@ def test_the_lineage_metrics_plan_materializes_no_shared_facts_cte(con):  # noqa
             names.append(n.get("extra_info", {}).get("CTE Name"))
         for c in n.get("children", []):
             walk(c)
-    for n in json.loads(con.execute("EXPLAIN (FORMAT JSON) " + sql).fetchall()[0][1]):
+    from src.db.lineage import lineage_scope
+    with lineage_scope(con, True):
+        plan = json.loads(con.execute("EXPLAIN (FORMAT JSON) " + sql).fetchall()[0][1])
+    for n in plan:
         walk(n)
     assert "pit" in names and "x" not in names

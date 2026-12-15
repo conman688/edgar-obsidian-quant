@@ -13,7 +13,7 @@ from datetime import date
 import pytest
 
 from src import backtest
-from src.db.lineage import LINEAGE_SEED, active_from
+from src.db.lineage import LINEAGE_SEED, active_from, lineage_scope
 from src.db.schema import connect
 from src.ingestion.companyfacts import load_docs
 from src.screen import metrics_sql
@@ -48,8 +48,9 @@ def setup(con, pred_tags=None, succ_tags=None):
 
 
 def rows(con, d, policy="as_first_reported", lineage=True):
-    rel = con.sql(metrics_sql(90, policy, lineage=lineage), params={"as_of": d})
-    return {r["ticker"]: r for r in (dict(zip(rel.columns, t)) for t in rel.fetchall())}
+    with lineage_scope(con, lineage):     # these edges carry no continuity quote: no copied closes
+        rel = con.sql(metrics_sql(90, policy, lineage=lineage), params={"as_of": d})
+        return {r["ticker"]: r for r in (dict(zip(rel.columns, t)) for t in rel.fetchall())}
 
 
 # --- activation (C1) --------------------------------------------------------------------
@@ -246,9 +247,10 @@ def test_the_shared_fact_check_reads_only_the_edge_ciks(con, tmp_path, query):
     sql = (f"SELECT count(*) FROM {lineage_facts_sql()} f" if query == "facts"
            else f"SELECT count(*) FROM ({metrics_sql(90, 'as_first_reported', lineage=True)})")
     out = tmp_path / "profile.json"
-    con.execute("PRAGMA enable_profiling = 'json'"); con.execute(f"PRAGMA profiling_output = '{out}'")
-    con.execute(sql, {"as_of": date(2024, 9, 3)}).fetchall()
-    con.execute("PRAGMA disable_profiling")
+    with lineage_scope(con, query != "facts"):
+        con.execute("PRAGMA enable_profiling = 'json'"); con.execute(f"PRAGMA profiling_output = '{out}'")
+        con.execute(sql, {"as_of": date(2024, 9, 3)}).fetchall()
+        con.execute("PRAGMA disable_profiling")
     import json
     inputs = [x for op in json.loads(out.read_text())["operator"] for x in _anti_join_inputs(op)]
     assert inputs, "no anti join in the plan: the test no longer looks at the shared-fact check"

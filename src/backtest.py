@@ -40,7 +40,7 @@ from src.obsidian.writer import atomic_write, upsert_note
 from src.ingestion.factors import Snapshot
 from src.screen import FINANCIAL_SIC, SHELL_SIC, Filters, SicMode, metrics_sql, rank_sql
 from src.db.queries import sic_as_of_sql, sic_readings_sql
-from src.db.lineage import ACTIVE_FROM_SQL, active_edges_sql
+from src.db.lineage import ACTIVE_FROM_SQL, active_edges_sql, lineage_scope, membership_sql
 
 HORIZONS = (1, 3, 6, 12)
 EXIT_GAP_DAYS = 10          # last close this far before the exit date: stopped trading
@@ -196,6 +196,11 @@ def snapshots(con: duckdb.DuckDBPyConnection, dates: list[date], policy: Policy,
     (re)computed; a snapshot whose fingerprint still matches is kept."""
     out = _snapshot_dir(cache_dir, policy, sic, lineage)
     out.mkdir(parents=True, exist_ok=True)
+    with lineage_scope(con, lineage):     # hashes too: the copied rows are inputs (price lineage)
+        return _snapshots(con, dates, policy, out, insider_window_days, progress, sic, lineage)
+
+
+def _snapshots(con, dates, policy, out, insider_window_days, progress, sic, lineage) -> int:
     sql = metrics_sql(insider_window_days, policy, sic, lineage)
     hashes_at = _input_hashes(con, policy, sic, lineage)
     computed = 0
@@ -425,7 +430,13 @@ def sic_coverage(con: duckdb.DuckDBPyConnection, dates: list[date], lineage: boo
     (review C1): each company's latest close by the date, as metrics_sql's px, in companies and
     price_status, with the close at least MIN_PRICE. With lineage, without the predecessors of
     edges in force, as metrics_sql drops them (3b review C3)."""
-    drop = f"\n                  AND px.cik NOT IN (SELECT predecessor_cik FROM ({active_edges_sql()}))" if lineage else ""
+    drop = (f"\n                  AND px.cik NOT IN (SELECT predecessor_cik FROM ({active_edges_sql()}))"
+            f"\n                  AND {membership_sql('px')}" if lineage else "")
+    with lineage_scope(con, lineage):
+        return _sic_coverage(con, dates, sic, drop)
+
+
+def _sic_coverage(con, dates, sic, drop) -> list[dict]:
     out = []
     for d in dates:
         priced, unknown, nonfin, excluded = con.execute(f"""
@@ -550,7 +561,8 @@ def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir: Path,
                   progress=(lambda d, c, p=policy: progress(p, d, c)) if progress else None, sic=sic, lineage=lineage)
         files = [str(_snapshot_dir(cache_dir, policy, sic, lineage) / f"metrics-{d.isoformat()}.parquet") for d in dates]
         con.execute(f"CREATE OR REPLACE TEMP TABLE bt_snap AS SELECT * FROM read_parquet({files})")
-        con.execute(f"CREATE OR REPLACE TEMP TABLE bt_panel AS {panel_sql('bt_snap')}")
+        with lineage_scope(con, lineage):      # forward returns read the copied series (price lineage)
+            con.execute(f"CREATE OR REPLACE TEMP TABLE bt_panel AS {panel_sql('bt_snap')}")
         for name, f in VARIANTS.items():
             con.execute(f"CREATE OR REPLACE TEMP TABLE bt_ranked AS {rank_sql(f, 'bt_panel')}")
             results.setdefault(name, {})[policy] = evaluate(con, "bt_ranked", cost_bps)
