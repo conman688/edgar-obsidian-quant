@@ -1,5 +1,5 @@
 # Review: M13 item 9 survivorship run note and reports
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -184,6 +184,15 @@ Re-check of PR #126 at `40a14eff1377d83d4e724509147305e296342059` (2026-12-10).
 - Where: `reports/m13-survivorship-note-2026-12-09.md:16–36`, accompanying Dec 10 generated report, build review C4 and C8.
 - Evidence: The saved Markdown and JSON are byte-identical to the checked-in run, and the fixed sign rule does return `survives` for the reported low E of +7.8% (95% interval −5.4% to +28.3%). The build re-check found that 80 of the 100 shadow picks rely on listing records dated after selection in the sources used by this gate, and the 8-K missing-items diagnostic still undercounts. Thus the output proves the result under the current retrospective filter. It does not establish that the agreed point-in-time decision condition was met. “Until then” can also suggest Dec 31 alone settles agreement, when it is the first forward record date.
 - Test: Verify that the note and roadmap separate the dated run result, evidence limits, decision criterion and first forward observation. Update the report of record after a point-in-time rerun and show the rule applied to that run. Keep the independent agreeing forward record as its own condition.
+
+### Round 2 re-check (Codex, 2026-12-15)
+
+Verified at `7a10c6d8026941787f8e42c7c0eb723ff57e4529`.
+
+- **C3: agree.** The note gives all three routes to the label, including qualifying continuation, and keeps the observed counts.
+- **C4: agree.** The note and new render distinguish changes in rank from absence of a top-N cutoff.
+- **C5: agree for the Dec 10 retrospective sensitivity.** The +7.8% result stays provisional, and Dec 31 is identified as the first month of a separate forward record. The +9.6% Dec 10b result remains a proposed report of record pending build C9 and C10. Its output matches the saved files. The sign rule gives `survives` for those inputs, with a low interval of −3.4% to +30.8%.
+- **Decision status.** The build review remains open. Keep Dec 10b provisional and qualify its stated listing proof to match the accepted treatment of C9. The two conditions and the research-only status remain as documented.
 
 ## Outcome (user)
 

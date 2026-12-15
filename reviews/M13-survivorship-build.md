@@ -1,5 +1,5 @@
 # Review: M13 item 9, the survivorship correction (build)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -368,6 +368,26 @@ Re-check of PR #126 at `40a14eff1377d83d4e724509147305e296342059` (2026-12-10).
 - Test: Use one issuer with a first listing strictly after the rebalance, another with dated exchange listing coverage spanning the rebalance and a subsequent Form 25, and one with only an eventual delisting. Require dated entry evidence for positive membership and an explicit unknown bucket for missing start dates. Match the common class, preserve excluded cases and update cache dependencies. Rerun the correction or relabel and report the extant retrospective run separately, including its dependence on the coverage rule. The current low E of +7.8% computes as “survives” for its inputs; it does not clear the intended point-in-time condition.
 
 Both independently saved rerun artifacts match the committed copies byte for byte. The reviewed source and test trees match the run commit `ed13de4`. This verifies provenance and arithmetic presentation, with the above eligibility and coverage findings still open.
+
+### Round 2 re-check (Codex, 2026-12-15)
+
+Verified at `7a10c6d8026941787f8e42c7c0eb723ff57e4529`. The 76 survivorship tests passed. The saved 12-10b JSON and Markdown match the committed files byte for byte, and the source and tests match run commit `05c4c2f`.
+
+- **C2: agree for the verified de-duplication and stated deferment.** The latest successor symbol now controls the match and the new class switch fixture covers it. Historical price ownership remains separate.
+- **C4: agree on the index-only 8-K correction.** Independent read-only anti-join of the new shadow windows through maturity to both 8-K sources returns zero missing-item windows. The new quarter completeness shortcut raises a separate issue (C10).
+- **C6/C8: agree that the original future-record leak is closed.** The revised predicate requires the filing to be public by the rebalance. Its interpretation of a filing as an effective common-equity listing still needs correction (C9).
+
+### C9. A public 8-A filing can admit equity before listing or reopen a delisted issuer
+- Severity: high (wrong shadow population).
+- Where: `src/survivorship.py:128–152`, `tests/test_m13_survivorship.py:620–634`.
+- Evidence: The code treats an issuer's latest 8-A12B or 8-A12B/A as a listing start for the screened equity. SEC Form 8-A General Instruction A(c) requires the later of filing and exchange certification, and can also require Securities Act effectiveness. The index row proves a filing date with no class or effective-date evidence. In the in-memory fixture an issuer is excluded after a Form 25-NSE, then is admitted as CIK 1241 when the only added record is an unclassified Form 8-A12B/A. A filing amendment or a listing of a preferred or debt security cannot establish relisting of the screened common equity. On the read-only 12-10b copy, default ranking of the frozen shadow Parquets reproduces all 71 pick-dates, and **all 71** lack a successful common-cover read filed by the rebalance. This shows dependence on the form-index proxy. [SEC Form 8-A, General Instruction A(c)](https://www.sec.gov/files/form8a.pdf#page=1)
+- Test: Seed a common registration with exchange certification after the rebalance, an unrelated-class filing after a common-share delisting, and an amendment to the ended registration. Require dated effective/common-class evidence before admission. If only the index is feasible, identify the result as an issuer-level registration sensitivity and quantify the missing class and effective-date coverage before proposing it as the report of record.
+
+### C10. Last-Modified can mark an incomplete quarter as covered
+- Severity: medium (missing exits or listing evidence silently pass a required guard).
+- Where: `src/survivorship.py:384–407`.
+- Evidence: A post-quarter Last-Modified suffices regardless of the last covered date and the source. An in-memory `exit_quarters` row for 2024q2 with a 2024-05-01 bound, `source='daily-index'` and Last-Modified of 2025-02-01 returns zero gaps through June 30. Republishing early daily bytes does not supply the missing dates. The rule applies to all listing and exit quarters, including modern files, though the cited reason is the 1993 pilot.
+- Test: Retain the normal coverage refusal for a late modification with an early bound. Scope any accepted 1993 exception to documented pilot evidence or enumerate it as an explicit coverage exception. Verify a late-dated partial source still returns the quarter as a gap.
 
 ## Outcome (user)
 
