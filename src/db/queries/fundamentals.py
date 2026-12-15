@@ -106,8 +106,21 @@ def latest_periodic_sql(ciks: str) -> str:
         QUALIFY row_number() OVER (PARTITION BY cik ORDER BY filed DESC, accn DESC) = 1"""
 
 
-def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS) -> str:
-    """SQL behind valuation(); binds only $as_of, so other screens can embed it."""
+_PX = """
+        SELECT cik, close_raw, price_date, ticker FROM prices WHERE price_date <= $as_of
+        QUALIFY row_number() OVER (PARTITION BY cik ORDER BY price_date DESC) = 1
+    """
+
+_SHADOW_PX = "SELECT cik, close_raw, price_date, ticker, float_usd FROM {px}"
+_FLOAT_MCAP = "WHEN px.float_usd IS NOT NULL THEN px.float_usd\n                    "
+
+
+def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS, px: str | None = None) -> str:
+    """SQL behind valuation(); binds only $as_of, so other screens can embed it.
+
+    px (backtest only, M13 item 9): rows (cik, close_raw, price_date, ticker, float_usd) that replace
+    the latest closes; a row with float_usd takes it as its market cap (src/survivorship.py). None
+    leaves the SQL text exactly as the live screen's."""
     def one(concept: str) -> str:
         return f"SELECT * FROM pit WHERE concept = '{concept}'"
 
@@ -145,10 +158,7 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS) -> str:
                                                                       CAST($as_of AS DATE), INTERVAL 1 DAY)) AS DATE) AS d)
                 WHERE isodow(d) < 6 AND d NOT IN (SELECT day FROM market_holidays)) AS feed_expected
     ),
-    px AS (
-        SELECT cik, close_raw, price_date, ticker FROM prices WHERE price_date <= $as_of
-        QUALIFY row_number() OVER (PARTITION BY cik ORDER BY price_date DESC) = 1
-    ),
+    px AS ({_PX if px is None else _SHADOW_PX.format(px=px)}),
     cover AS (
         -- The priced symbol's security on the newest cover read by as_of (shortlist fix 6b). No
         -- read, or a symbol the cover does not list (a not_found read lists none), is unknown:
@@ -392,7 +402,7 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS) -> str:
                -- M11 2b: a proved cover-class count replaces an older or non-DEI count. Counted classes
                -- with no proved case give no market cap: the older or one-class count they replace is
                -- not a fallback (ROADMAP item 12, FOXA: a 2019 count of 1 share, $68).
-               CASE WHEN (cu.cover_method IS NOT NULL AND cu.cover_current)
+               CASE {_FLOAT_MCAP if px is not None else ""}WHEN (cu.cover_method IS NOT NULL AND cu.cover_current)
                     THEN px.close_raw * cu.cover_shares_adj
                     WHEN cu.cover_current THEN NULL
                     ELSE px.close_raw * sh.value * split_factor(px.cik, sh.period_end)

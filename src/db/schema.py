@@ -893,6 +893,29 @@ CREATE TABLE IF NOT EXISTS nt8k_quarters (
 -- daily files read and last_modified is the newest of theirs.
 ALTER TABLE nt8k_quarters ADD COLUMN source VARCHAR DEFAULT 'full-index';
 """),
+    (30, """
+-- M13 item 9 (plan reports/m13-survivorship-plan-2026-12-08.md): Forms 25 and 25-NSE (delisting) and
+-- 15-12B, 15-12G and 15-15D (deregistration) from EDGAR's quarterly form.idx, for the backtest's exit
+-- dates. Same shape and proofs as nt8k_index/nt8k_quarters (src/ingestion/nt8k_index.py, Spec EXITS);
+-- filled by `ingest exit-index`, read only by the survivorship correction (src/survivorship.py).
+CREATE TABLE IF NOT EXISTS exit_index (
+    quarter    VARCHAR NOT NULL,
+    accn       VARCHAR NOT NULL,
+    cik        INTEGER NOT NULL,
+    form_type  VARCHAR NOT NULL,
+    filed      DATE    NOT NULL,
+    PRIMARY KEY (quarter, accn, cik)
+);
+CREATE TABLE IF NOT EXISTS exit_quarters (
+    quarter        VARCHAR   PRIMARY KEY,
+    lines          INTEGER   NOT NULL,       -- Form 25 and 15 lines kept
+    gz_sha256      VARCHAR   NOT NULL,
+    gz_bytes       BIGINT    NOT NULL,
+    last_modified  TIMESTAMP,
+    indexed_at     TIMESTAMP NOT NULL,
+    source         VARCHAR   DEFAULT 'full-index'
+);
+"""),
 
 ]
 

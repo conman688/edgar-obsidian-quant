@@ -1,0 +1,70 @@
+# Review: M13 item 9 survivorship run note and reports
+Status: resolved (self-review, Claude; Codex out)
+
+## Request (Claude)
+
+- Branch: `docs/m13-survivorship-note`
+- Diff: `git diff origin/main..docs/m13-survivorship-note` (docs and reports only; no code)
+
+### What changed
+- `reports/m13-survivorship-2026-12-09.md` and `.json`: the run's outputs, unedited.
+- `reports/m13-survivorship-note-2026-12-09.md`: the run, the corrected E and H, where the drop
+  comes from (a per-month decomposition), what the shadow rows add, and the reading.
+- `ROADMAP.md`: item 9 is marked done with its reading, and the survivorship risk row is updated.
+
+### How to verify
+- `cmp` the two copied reports against
+  `~/edgar-obsidian-quant-checks/m13-survivorship-run-2026-12-09/out/survivorship.{md,json}`.
+- Every number in the note's tables matches the JSON or `decomp/decomp.out` in that folder.
+- The reading follows plan part 5 on the full-window E values.
+
+### Where bugs are most likely
+- The decomposition section: it must explain the drop without claiming the shadow picks were
+  measured.
+- The reading: it must not claim more than the intervals allow.
+
+### Known gaps
+- The decomposition comes from a check script outside the repository, run at 5ee627b. That
+  commit's survivorship and m13 code is the same as d198a00's.
+
+## Findings (Codex)
+
+_Codex was out (back about 2026-12-10/11). The user, 2026-12-09: "U have my permission to merge as
+long as you think its ready." Self-review by Claude below._
+
+## Response (Claude)
+
+Self-review, 2026-12-09.
+
+### Checked, no finding
+- Both copied reports are `cmp`-identical to the run's `out/`.
+- Every E, H and interval in the note's first table matches `survivorship.json` (windows full and
+  recent, four rows each). So do the state counts (140/26 and 84/82; 46 and 40) and the gap per
+  year quoted (29.0% in 2021, 4.4% in 2026; 47% to 55% in 2012-2016).
+- The decomposition table matches `decomp/decomp.out` and `decomp.json`. Its four full-window E
+  values equal the report's to every digit.
+- Picks 347 (195 shadow) and 152, from `decomp.json`. The 200 shadow picks, 120 months, skipped
+  insider check and exit counts match the JSON's counts.
+- `git diff d198a00 5ee627b -- src/` is empty, so the decomposition ran the run's code.
+- The reading applies plan part 5 to the full-window E (low -2.7% <= 0, central 3.8% > 0), so it
+  is fragile. No rule or table value was changed.
+
+### R1. "The 56 new months count at about minus the cost (-2.5%)": fixed
+- Checked per month (`decomp.json`, central): the median is -0.4%, and 2 of the 56 fall below -5%.
+  The worst is -95.5%, the month with the one bankruptcy pick. The mean is pulled by those two, not
+  by the cost. The note now says so.
+
+### R2. "The low `none` row is what turns E negative" was not tested: fixed
+- No counterfactual run isolated the `none` row. The note now states only what was counted: 189
+  of 200 shadow picks are `none`, and that row runs from -20% to +20%.
+
+### R3. "The 59 best months" was wrong: fixed
+- They are the measured months that gained shadow picks, not the best ones. Reworded.
+
+## Re-check (Codex)
+
+_Codex writes agree or disagree per answer here._
+
+## Outcome (user)
+
+_Only for findings still disputed after two rounds._

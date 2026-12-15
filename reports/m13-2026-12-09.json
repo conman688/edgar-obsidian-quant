@@ -1,0 +1,1863 @@
+{
+  "meta": {
+    "commit": "a20fff1e1cae97fb40261ed0f5dc6d083dd78a28",
+    "db": "edgar-snapshot-2026-12-09.duckdb",
+    "db_sha256": "f2d3e1a6d3c505a1971d14b35e75f59a651dfe45829db09af91946e17ac71803",
+    "run_date": "2026-12-09"
+  },
+  "result": {
+    "comparisons": {
+      "insider_fcf": {
+        "E": 0.027194076592581093,
+        "E_ci95": [
+          -0.004017141853322783,
+          0.06627653986868283
+        ],
+        "H": 0.45471587580550676,
+        "H_ci95": [
+          0.40572754612300566,
+          0.5168351380336481
+        ],
+        "dropped": 0,
+        "states": {
+          "empty": 0,
+          "immature": 12,
+          "measured": 166,
+          "unmeasured": 0
+        },
+        "valid": 10000
+      },
+      "value": {
+        "E": 0.028848122023715766,
+        "E_ci95": [
+          -0.02708760690645706,
+          0.08326626883410608
+        ],
+        "H": 0.49897645854657113,
+        "H_ci95": [
+          0.41376503703357803,
+          0.5661677666817435
+        ],
+        "dropped": 0,
+        "states": {
+          "empty": 0,
+          "immature": 12,
+          "measured": 166,
+          "unmeasured": 0
+        },
+        "valid": 10000
+      }
+    },
+    "cost_bps": 50,
+    "coverage": {
+      "8k_red_flag": {
+        "all": true,
+        "first": "2012-01-31",
+        "gaps": [],
+        "reason": ""
+      },
+      "cluster_sell": {
+        "all": true,
+        "first": "2012-01-31",
+        "gaps": [],
+        "reason": ""
+      },
+      "going_concern": {
+        "all": false,
+        "first": "2021-01-31",
+        "gaps": [
+          "2021-12-31",
+          "2022-01-31",
+          "2022-02-28",
+          "2022-03-31",
+          "2022-04-30",
+          "2022-05-31",
+          "2022-06-30",
+          "2022-07-31",
+          "2022-08-31",
+          "2022-09-30",
+          "2022-10-31",
+          "2022-11-30",
+          "2022-12-31",
+          "2023-01-31",
+          "2023-02-28",
+          "2023-03-31",
+          "2023-04-30",
+          "2023-05-31",
+          "2023-06-30",
+          "2023-07-31",
+          "2023-08-31",
+          "2023-09-30",
+          "2023-10-31",
+          "2023-11-30",
+          "2023-12-31",
+          "2024-01-31",
+          "2024-02-29",
+          "2024-03-31",
+          "2024-06-30",
+          "2024-09-30",
+          "2024-12-31",
+          "2025-03-31",
+          "2025-04-30",
+          "2025-05-31",
+          "2025-06-30",
+          "2025-09-30",
+          "2025-10-31",
+          "2025-12-31",
+          "2026-01-31",
+          "2026-02-28",
+          "2026-03-31",
+          "2026-04-30",
+          "2026-05-31",
+          "2026-06-30",
+          "2026-07-31",
+          "2026-08-31",
+          "2026-09-30"
+        ],
+        "reason": "source not known on every month: first known 2021-01-31, 47 unknown months after it"
+      },
+      "late_filing": {
+        "all": true,
+        "first": "2012-01-31",
+        "gaps": [],
+        "reason": ""
+      },
+      "low_insider_stake": {
+        "all": true,
+        "first": "2012-01-31",
+        "gaps": [],
+        "reason": ""
+      },
+      "new_13d": {
+        "all": false,
+        "first": null,
+        "gaps": [],
+        "reason": "this run's code checks 13D coverage for the as_of quarter only, not the 3-year stake window (#66 is not in it): unproved, not tested (Codex C10)"
+      }
+    },
+    "dates": [
+      "2012-01-31",
+      "2026-10-31"
+    ],
+    "default": {
+      "ablations": {
+        "8k_red_flag": {
+          "D": 0.010445540187887153,
+          "D_star_nonpositive": 3077,
+          "E": 0.17816659898102197,
+          "H": 0.5223880597014925,
+          "bonferroni_lower": -0.02443391385779622,
+          "helps": false,
+          "holm_p": 0.9233076692330766,
+          "p": 0.3077692230776922,
+          "paired_dropped": 0,
+          "paired_valid": 10000,
+          "states": {
+            "empty": 88,
+            "immature": 12,
+            "measured": 78,
+            "unmeasured": 0
+          }
+        },
+        "cluster_sell": {
+          "D": -0.03329246946396375,
+          "D_star_nonpositive": 8576,
+          "E": 0.13442858932917107,
+          "H": 0.49606299212598426,
+          "bonferroni_lower": -0.0722535954293196,
+          "helps": false,
+          "holm_p": 0.9233076692330766,
+          "p": 0.8576142385761424,
+          "paired_dropped": 0,
+          "paired_valid": 10000,
+          "states": {
+            "empty": 88,
+            "immature": 12,
+            "measured": 78,
+            "unmeasured": 0
+          }
+        },
+        "low_insider_stake": {
+          "D": 0.14449821172368532,
+          "D_star_nonpositive": 3183,
+          "E": 0.31221927051682014,
+          "H": 0.3684210526315789,
+          "bonferroni_lower": -0.3726257457135688,
+          "helps": false,
+          "holm_p": 0.9233076692330766,
+          "p": 0.3183681631836816,
+          "paired_dropped": 0,
+          "paired_valid": 10000,
+          "states": {
+            "empty": 140,
+            "immature": 12,
+            "measured": 26,
+            "unmeasured": 0
+          }
+        }
+      },
+      "baseline": {
+        "E": 0.16772105879313481,
+        "E_ci95": [
+          -0.0008392804749883497,
+          0.4405825693452677
+        ],
+        "H": 0.5197368421052632,
+        "H_ci95": [
+          0.4177215189873418,
+          0.6644776957637997
+        ],
+        "dropped": 0,
+        "states": {
+          "empty": 82,
+          "immature": 12,
+          "measured": 84,
+          "unmeasured": 0
+        },
+        "valid": 10000
+      },
+      "settings": {
+        "block_months": 12,
+        "draws": 10000,
+        "mature_months": 166,
+        "seed": 20261130,
+        "start_indices_first_five": [
+          [
+            124,
+            101,
+            68,
+            50,
+            140,
+            74,
+            141,
+            0,
+            111,
+            67,
+            91,
+            71,
+            59,
+            78
+          ],
+          [
+            139,
+            105,
+            73,
+            124,
+            83,
+            141,
+            76,
+            139,
+            122,
+            92,
+            121,
+            114,
+            84,
+            59
+          ],
+          [
+            8,
+            104,
+            146,
+            112,
+            133,
+            55,
+            26,
+            109,
+            85,
+            15,
+            62,
+            63,
+            153,
+            9
+          ],
+          [
+            130,
+            132,
+            129,
+            88,
+            29,
+            37,
+            109,
+            12,
+            147,
+            25,
+            90,
+            60,
+            6,
+            110
+          ],
+          [
+            55,
+            131,
+            146,
+            82,
+            35,
+            125,
+            61,
+            130,
+            53,
+            56,
+            29,
+            138,
+            78,
+            142
+          ]
+        ]
+      }
+    },
+    "eligibility": {
+      "8k_red_flag": {
+        "eligible": true,
+        "why": "152 of 152 picks known (100%), 18 positive picks"
+      },
+      "cluster_sell": {
+        "eligible": true,
+        "why": "152 of 152 picks known (100%), 25 positive picks"
+      },
+      "going_concern": {
+        "eligible": false,
+        "why": "source not known on every month: first known 2021-01-31, 47 unknown months after it"
+      },
+      "late_filing": {
+        "eligible": false,
+        "why": "152 of 152 picks known (100%), 0 positive picks (needs 75% known and 5 positive)"
+      },
+      "low_insider_stake": {
+        "eligible": true,
+        "why": "141 of 152 picks known (93%), 114 positive picks"
+      },
+      "new_13d": {
+        "eligible": false,
+        "why": "this run's code checks 13D coverage for the as_of quarter only, not the 3-year stake window (#66 is not in it): unproved, not tested (Codex C10)"
+      }
+    },
+    "family": [
+      "8k_red_flag",
+      "cluster_sell",
+      "low_insider_stake"
+    ],
+    "helped": [],
+    "mature_through": "2025-10-31",
+    "monthly": {
+      "cagr": 0.060574085583901205,
+      "max_drawdown": 0.4403448068865249,
+      "months": 178,
+      "months_unmeasured": 0,
+      "months_with_picks": 90,
+      "turnover": 0.3674257023161583,
+      "universe_cagr": 0.0950866954180456,
+      "universe_max_drawdown": 0.3483609558747952
+    },
+    "nt8k_index": {
+      "parity": {
+        "8k_red_flag": {
+          "compared": 161,
+          "left_out": 0
+        },
+        "late_filing": {
+          "compared": 161,
+          "left_out": 0
+        }
+      },
+      "quarters": [
+        {
+          "bound": "2011-04-01",
+          "conflicts": 0,
+          "listed": 4275,
+          "matched": 4275,
+          "pass": true,
+          "quarter": "2011q1",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2011-07-01",
+          "conflicts": 0,
+          "listed": 4810,
+          "matched": 4810,
+          "pass": true,
+          "quarter": "2011q2",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2011-10-01",
+          "conflicts": 0,
+          "listed": 4039,
+          "matched": 4039,
+          "pass": true,
+          "quarter": "2011q3",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2011-12-31",
+          "conflicts": 0,
+          "listed": 4233,
+          "matched": 4233,
+          "pass": true,
+          "quarter": "2011q4",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2012-03-31",
+          "conflicts": 0,
+          "listed": 4399,
+          "matched": 4399,
+          "pass": true,
+          "quarter": "2012q1",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2012-06-30",
+          "conflicts": 0,
+          "listed": 4845,
+          "matched": 4844,
+          "pass": true,
+          "quarter": "2012q2",
+          "share": 0.9997936016511868,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2012-09-29",
+          "conflicts": 0,
+          "listed": 4039,
+          "matched": 4039,
+          "pass": true,
+          "quarter": "2012q3",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2013-01-01",
+          "conflicts": 0,
+          "listed": 4516,
+          "matched": 4516,
+          "pass": true,
+          "quarter": "2012q4",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2013-03-30",
+          "conflicts": 0,
+          "listed": 4430,
+          "matched": 4430,
+          "pass": true,
+          "quarter": "2013q1",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2013-06-29",
+          "conflicts": 0,
+          "listed": 5022,
+          "matched": 5022,
+          "pass": true,
+          "quarter": "2013q2",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2013-10-01",
+          "conflicts": 0,
+          "listed": 4185,
+          "matched": 4185,
+          "pass": true,
+          "quarter": "2013q3",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2014-01-01",
+          "conflicts": 0,
+          "listed": 4676,
+          "matched": 4676,
+          "pass": true,
+          "quarter": "2013q4",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2014-04-01",
+          "conflicts": 0,
+          "listed": 4750,
+          "matched": 4750,
+          "pass": true,
+          "quarter": "2014q1",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2014-07-01",
+          "conflicts": 0,
+          "listed": 5469,
+          "matched": 5469,
+          "pass": true,
+          "quarter": "2014q2",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2014-10-01",
+          "conflicts": 0,
+          "listed": 4586,
+          "matched": 4586,
+          "pass": true,
+          "quarter": "2014q3",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2015-01-01",
+          "conflicts": 0,
+          "listed": 4935,
+          "matched": 4935,
+          "pass": true,
+          "quarter": "2014q4",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2015-04-01",
+          "conflicts": 0,
+          "listed": 5233,
+          "matched": 5233,
+          "pass": true,
+          "quarter": "2015q1",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2015-07-01",
+          "conflicts": 0,
+          "listed": 5976,
+          "matched": 5976,
+          "pass": true,
+          "quarter": "2015q2",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2015-10-01",
+          "conflicts": 0,
+          "listed": 4876,
+          "matched": 4876,
+          "pass": true,
+          "quarter": "2015q3",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2016-01-01",
+          "conflicts": 0,
+          "listed": 5208,
+          "matched": 5208,
+          "pass": true,
+          "quarter": "2015q4",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2016-04-01",
+          "conflicts": 0,
+          "listed": 5354,
+          "matched": 5354,
+          "pass": true,
+          "quarter": "2016q1",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2016-07-01",
+          "conflicts": 0,
+          "listed": 6039,
+          "matched": 6039,
+          "pass": true,
+          "quarter": "2016q2",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2016-10-01",
+          "conflicts": 0,
+          "listed": 5009,
+          "matched": 5009,
+          "pass": true,
+          "quarter": "2016q3",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2016-12-31",
+          "conflicts": 0,
+          "listed": 5202,
+          "matched": 5202,
+          "pass": true,
+          "quarter": "2016q4",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2017-04-01",
+          "conflicts": 0,
+          "listed": 5730,
+          "matched": 5730,
+          "pass": true,
+          "quarter": "2017q1",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2017-07-01",
+          "conflicts": 0,
+          "listed": 6484,
+          "matched": 6484,
+          "pass": true,
+          "quarter": "2017q2",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2017-09-30",
+          "conflicts": 0,
+          "listed": 5173,
+          "matched": 5173,
+          "pass": true,
+          "quarter": "2017q3",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2017-12-30",
+          "conflicts": 0,
+          "listed": 5631,
+          "matched": 5631,
+          "pass": true,
+          "quarter": "2017q4",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2018-03-31",
+          "conflicts": 0,
+          "listed": 6044,
+          "matched": 6044,
+          "pass": true,
+          "quarter": "2018q1",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2018-06-30",
+          "conflicts": 0,
+          "listed": 6864,
+          "matched": 6864,
+          "pass": true,
+          "quarter": "2018q2",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2018-09-29",
+          "conflicts": 0,
+          "listed": 5409,
+          "matched": 5409,
+          "pass": true,
+          "quarter": "2018q3",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2019-01-01",
+          "conflicts": 0,
+          "listed": 5952,
+          "matched": 5952,
+          "pass": true,
+          "quarter": "2018q4",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2019-03-30",
+          "conflicts": 0,
+          "listed": 6169,
+          "matched": 6169,
+          "pass": true,
+          "quarter": "2019q1",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2019-06-29",
+          "conflicts": 0,
+          "listed": 7256,
+          "matched": 7256,
+          "pass": true,
+          "quarter": "2019q2",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2019-10-01",
+          "conflicts": 0,
+          "listed": 5949,
+          "matched": 5949,
+          "pass": true,
+          "quarter": "2019q3",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2020-01-01",
+          "conflicts": 0,
+          "listed": 6358,
+          "matched": 6358,
+          "pass": true,
+          "quarter": "2019q4",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2020-04-01",
+          "conflicts": 0,
+          "listed": 7203,
+          "matched": 7203,
+          "pass": true,
+          "quarter": "2020q1",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2020-07-01",
+          "conflicts": 0,
+          "listed": 9193,
+          "matched": 9193,
+          "pass": true,
+          "quarter": "2020q2",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2020-10-01",
+          "conflicts": 0,
+          "listed": 6702,
+          "matched": 6702,
+          "pass": true,
+          "quarter": "2020q3",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2021-01-01",
+          "conflicts": 0,
+          "listed": 7012,
+          "matched": 7012,
+          "pass": true,
+          "quarter": "2020q4",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2021-04-01",
+          "conflicts": 0,
+          "listed": 7835,
+          "matched": 7835,
+          "pass": true,
+          "quarter": "2021q1",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2021-07-01",
+          "conflicts": 0,
+          "listed": 8701,
+          "matched": 8701,
+          "pass": true,
+          "quarter": "2021q2",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2021-10-01",
+          "conflicts": 0,
+          "listed": 7301,
+          "matched": 7301,
+          "pass": true,
+          "quarter": "2021q3",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2022-01-01",
+          "conflicts": 0,
+          "listed": 7607,
+          "matched": 7607,
+          "pass": true,
+          "quarter": "2021q4",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2022-04-01",
+          "conflicts": 0,
+          "listed": 7656,
+          "matched": 7656,
+          "pass": true,
+          "quarter": "2022q1",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2022-07-01",
+          "conflicts": 0,
+          "listed": 8781,
+          "matched": 8781,
+          "pass": true,
+          "quarter": "2022q2",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2022-10-01",
+          "conflicts": 0,
+          "listed": 7196,
+          "matched": 7196,
+          "pass": true,
+          "quarter": "2022q3",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2022-12-31",
+          "conflicts": 0,
+          "listed": 7635,
+          "matched": 7635,
+          "pass": true,
+          "quarter": "2022q4",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2023-04-01",
+          "conflicts": 0,
+          "listed": 8337,
+          "matched": 8337,
+          "pass": true,
+          "quarter": "2023q1",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2023-07-01",
+          "conflicts": 0,
+          "listed": 9598,
+          "matched": 9598,
+          "pass": true,
+          "quarter": "2023q2",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2023-09-30",
+          "conflicts": 0,
+          "listed": 7710,
+          "matched": 7710,
+          "pass": true,
+          "quarter": "2023q3",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2023-12-30",
+          "conflicts": 0,
+          "listed": 8065,
+          "matched": 8065,
+          "pass": true,
+          "quarter": "2023q4",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2024-03-30",
+          "conflicts": 0,
+          "listed": 8474,
+          "matched": 8474,
+          "pass": true,
+          "quarter": "2024q1",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2024-06-29",
+          "conflicts": 0,
+          "listed": 10103,
+          "matched": 10103,
+          "pass": true,
+          "quarter": "2024q2",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2024-10-01",
+          "conflicts": 0,
+          "listed": 8108,
+          "matched": 8108,
+          "pass": true,
+          "quarter": "2024q3",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2025-01-01",
+          "conflicts": 0,
+          "listed": 8539,
+          "matched": 8539,
+          "pass": true,
+          "quarter": "2024q4",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2025-04-01",
+          "conflicts": 0,
+          "listed": 8920,
+          "matched": 8920,
+          "pass": true,
+          "quarter": "2025q1",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2025-07-01",
+          "conflicts": 0,
+          "listed": 10548,
+          "matched": 10548,
+          "pass": true,
+          "quarter": "2025q2",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2025-10-01",
+          "conflicts": 0,
+          "listed": 8832,
+          "matched": 8832,
+          "pass": true,
+          "quarter": "2025q3",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2026-01-01",
+          "conflicts": 0,
+          "listed": 9103,
+          "matched": 9103,
+          "pass": true,
+          "quarter": "2025q4",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2026-04-01",
+          "conflicts": 0,
+          "listed": 9334,
+          "matched": 9334,
+          "pass": true,
+          "quarter": "2026q1",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2026-07-01",
+          "conflicts": 0,
+          "listed": 11284,
+          "matched": 11284,
+          "pass": true,
+          "quarter": "2026q2",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2026-10-01",
+          "conflicts": 0,
+          "listed": 9326,
+          "matched": 9326,
+          "pass": true,
+          "quarter": "2026q3",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2026-12-05",
+          "conflicts": 0,
+          "listed": 7695,
+          "matched": 7695,
+          "pass": true,
+          "quarter": "2026q4",
+          "share": 1.0,
+          "source": "8k_red_flag",
+          "unlisted": 0
+        },
+        {
+          "bound": "2011-04-01",
+          "conflicts": 0,
+          "listed": 35,
+          "matched": 35,
+          "pass": true,
+          "quarter": "2011q1",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2011-07-01",
+          "conflicts": 0,
+          "listed": 39,
+          "matched": 39,
+          "pass": true,
+          "quarter": "2011q2",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2011-10-01",
+          "conflicts": 0,
+          "listed": 27,
+          "matched": 27,
+          "pass": true,
+          "quarter": "2011q3",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2011-12-31",
+          "conflicts": 0,
+          "listed": 28,
+          "matched": 28,
+          "pass": true,
+          "quarter": "2011q4",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2012-03-31",
+          "conflicts": 0,
+          "listed": 39,
+          "matched": 39,
+          "pass": true,
+          "quarter": "2012q1",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2012-06-30",
+          "conflicts": 0,
+          "listed": 41,
+          "matched": 41,
+          "pass": true,
+          "quarter": "2012q2",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2012-09-29",
+          "conflicts": 0,
+          "listed": 23,
+          "matched": 23,
+          "pass": true,
+          "quarter": "2012q3",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2013-01-01",
+          "conflicts": 0,
+          "listed": 36,
+          "matched": 36,
+          "pass": true,
+          "quarter": "2012q4",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2013-03-30",
+          "conflicts": 0,
+          "listed": 33,
+          "matched": 33,
+          "pass": true,
+          "quarter": "2013q1",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2013-06-29",
+          "conflicts": 0,
+          "listed": 44,
+          "matched": 44,
+          "pass": true,
+          "quarter": "2013q2",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2013-10-01",
+          "conflicts": 0,
+          "listed": 32,
+          "matched": 32,
+          "pass": true,
+          "quarter": "2013q3",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2014-01-01",
+          "conflicts": 0,
+          "listed": 35,
+          "matched": 35,
+          "pass": true,
+          "quarter": "2013q4",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2014-04-01",
+          "conflicts": 0,
+          "listed": 40,
+          "matched": 40,
+          "pass": true,
+          "quarter": "2014q1",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2014-07-01",
+          "conflicts": 0,
+          "listed": 42,
+          "matched": 42,
+          "pass": true,
+          "quarter": "2014q2",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2014-10-01",
+          "conflicts": 0,
+          "listed": 34,
+          "matched": 34,
+          "pass": true,
+          "quarter": "2014q3",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2015-01-01",
+          "conflicts": 0,
+          "listed": 36,
+          "matched": 36,
+          "pass": true,
+          "quarter": "2014q4",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2015-04-01",
+          "conflicts": 0,
+          "listed": 44,
+          "matched": 44,
+          "pass": true,
+          "quarter": "2015q1",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2015-07-01",
+          "conflicts": 0,
+          "listed": 45,
+          "matched": 45,
+          "pass": true,
+          "quarter": "2015q2",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2015-10-01",
+          "conflicts": 0,
+          "listed": 40,
+          "matched": 40,
+          "pass": true,
+          "quarter": "2015q3",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2016-01-01",
+          "conflicts": 0,
+          "listed": 37,
+          "matched": 37,
+          "pass": true,
+          "quarter": "2015q4",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2016-04-01",
+          "conflicts": 0,
+          "listed": 61,
+          "matched": 61,
+          "pass": true,
+          "quarter": "2016q1",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2016-07-01",
+          "conflicts": 0,
+          "listed": 37,
+          "matched": 37,
+          "pass": true,
+          "quarter": "2016q2",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2016-10-01",
+          "conflicts": 0,
+          "listed": 40,
+          "matched": 40,
+          "pass": true,
+          "quarter": "2016q3",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2016-12-31",
+          "conflicts": 0,
+          "listed": 55,
+          "matched": 55,
+          "pass": true,
+          "quarter": "2016q4",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2017-04-01",
+          "conflicts": 0,
+          "listed": 67,
+          "matched": 67,
+          "pass": true,
+          "quarter": "2017q1",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2017-07-01",
+          "conflicts": 0,
+          "listed": 61,
+          "matched": 61,
+          "pass": true,
+          "quarter": "2017q2",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2017-09-30",
+          "conflicts": 0,
+          "listed": 44,
+          "matched": 44,
+          "pass": true,
+          "quarter": "2017q3",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2017-12-30",
+          "conflicts": 0,
+          "listed": 39,
+          "matched": 39,
+          "pass": true,
+          "quarter": "2017q4",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2018-03-31",
+          "conflicts": 0,
+          "listed": 47,
+          "matched": 47,
+          "pass": true,
+          "quarter": "2018q1",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2018-06-30",
+          "conflicts": 0,
+          "listed": 91,
+          "matched": 91,
+          "pass": true,
+          "quarter": "2018q2",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2018-09-29",
+          "conflicts": 0,
+          "listed": 42,
+          "matched": 42,
+          "pass": true,
+          "quarter": "2018q3",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2019-01-01",
+          "conflicts": 0,
+          "listed": 45,
+          "matched": 45,
+          "pass": true,
+          "quarter": "2018q4",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2019-03-30",
+          "conflicts": 0,
+          "listed": 59,
+          "matched": 59,
+          "pass": true,
+          "quarter": "2019q1",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2019-06-29",
+          "conflicts": 0,
+          "listed": 82,
+          "matched": 82,
+          "pass": true,
+          "quarter": "2019q2",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2019-10-01",
+          "conflicts": 0,
+          "listed": 51,
+          "matched": 51,
+          "pass": true,
+          "quarter": "2019q3",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2020-01-01",
+          "conflicts": 0,
+          "listed": 45,
+          "matched": 45,
+          "pass": true,
+          "quarter": "2019q4",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2020-04-01",
+          "conflicts": 0,
+          "listed": 69,
+          "matched": 69,
+          "pass": true,
+          "quarter": "2020q1",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2020-07-01",
+          "conflicts": 0,
+          "listed": 59,
+          "matched": 59,
+          "pass": true,
+          "quarter": "2020q2",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2020-10-01",
+          "conflicts": 0,
+          "listed": 45,
+          "matched": 45,
+          "pass": true,
+          "quarter": "2020q3",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2021-01-01",
+          "conflicts": 0,
+          "listed": 36,
+          "matched": 36,
+          "pass": true,
+          "quarter": "2020q4",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2021-04-01",
+          "conflicts": 0,
+          "listed": 49,
+          "matched": 49,
+          "pass": true,
+          "quarter": "2021q1",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2021-07-01",
+          "conflicts": 0,
+          "listed": 135,
+          "matched": 135,
+          "pass": true,
+          "quarter": "2021q2",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2021-10-01",
+          "conflicts": 0,
+          "listed": 56,
+          "matched": 56,
+          "pass": true,
+          "quarter": "2021q3",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2022-01-01",
+          "conflicts": 0,
+          "listed": 58,
+          "matched": 58,
+          "pass": true,
+          "quarter": "2021q4",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2022-04-01",
+          "conflicts": 0,
+          "listed": 74,
+          "matched": 74,
+          "pass": true,
+          "quarter": "2022q1",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2022-07-01",
+          "conflicts": 0,
+          "listed": 106,
+          "matched": 106,
+          "pass": true,
+          "quarter": "2022q2",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2022-10-01",
+          "conflicts": 0,
+          "listed": 66,
+          "matched": 66,
+          "pass": true,
+          "quarter": "2022q3",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2022-12-31",
+          "conflicts": 0,
+          "listed": 61,
+          "matched": 61,
+          "pass": true,
+          "quarter": "2022q4",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2023-04-01",
+          "conflicts": 0,
+          "listed": 106,
+          "matched": 106,
+          "pass": true,
+          "quarter": "2023q1",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2023-07-01",
+          "conflicts": 0,
+          "listed": 123,
+          "matched": 123,
+          "pass": true,
+          "quarter": "2023q2",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2023-09-30",
+          "conflicts": 0,
+          "listed": 111,
+          "matched": 111,
+          "pass": true,
+          "quarter": "2023q3",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2023-12-30",
+          "conflicts": 0,
+          "listed": 92,
+          "matched": 92,
+          "pass": true,
+          "quarter": "2023q4",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2024-03-30",
+          "conflicts": 0,
+          "listed": 79,
+          "matched": 79,
+          "pass": true,
+          "quarter": "2024q1",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2024-06-29",
+          "conflicts": 0,
+          "listed": 206,
+          "matched": 206,
+          "pass": true,
+          "quarter": "2024q2",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2024-10-01",
+          "conflicts": 0,
+          "listed": 111,
+          "matched": 111,
+          "pass": true,
+          "quarter": "2024q3",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2025-01-01",
+          "conflicts": 0,
+          "listed": 93,
+          "matched": 93,
+          "pass": true,
+          "quarter": "2024q4",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2025-04-01",
+          "conflicts": 0,
+          "listed": 130,
+          "matched": 130,
+          "pass": true,
+          "quarter": "2025q1",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2025-07-01",
+          "conflicts": 0,
+          "listed": 133,
+          "matched": 133,
+          "pass": true,
+          "quarter": "2025q2",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2025-10-01",
+          "conflicts": 0,
+          "listed": 102,
+          "matched": 102,
+          "pass": true,
+          "quarter": "2025q3",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2026-01-01",
+          "conflicts": 0,
+          "listed": 89,
+          "matched": 89,
+          "pass": true,
+          "quarter": "2025q4",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2026-04-01",
+          "conflicts": 0,
+          "listed": 102,
+          "matched": 102,
+          "pass": true,
+          "quarter": "2026q1",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2026-07-01",
+          "conflicts": 0,
+          "listed": 150,
+          "matched": 150,
+          "pass": true,
+          "quarter": "2026q2",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2026-10-01",
+          "conflicts": 0,
+          "listed": 90,
+          "matched": 90,
+          "pass": true,
+          "quarter": "2026q3",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        },
+        {
+          "bound": "2026-12-05",
+          "conflicts": 0,
+          "listed": 102,
+          "matched": 102,
+          "pass": true,
+          "quarter": "2026q4",
+          "share": 1.0,
+          "source": "late_filing",
+          "unlisted": 0
+        }
+      ]
+    },
+    "placebo": {
+      "D": -0.0092556884040218,
+      "D_star_nonpositive": 6099,
+      "E": 0.158465370389113,
+      "H": 0.5271317829457365,
+      "bonferroni_lower": -0.032707276795236766,
+      "helps": false,
+      "holm_p": 0.6099390060993901,
+      "p": 0.6099390060993901,
+      "paired_dropped": 0,
+      "paired_valid": 10000,
+      "states": {
+        "empty": 87,
+        "immature": 12,
+        "measured": 79,
+        "unmeasured": 0
+      }
+    },
+    "placebo_absent": null,
+    "placebo_share": 0.16447368421052633,
+    "provenance": {
+      "form4_filings_by_status": {
+        "done": 3428981
+      },
+      "form4_quarters": {
+        "by_source": {
+          "dataset": 72,
+          "index": 1
+        },
+        "first": "2008q4",
+        "last": "2026q4",
+        "n": 73
+      },
+      "max_price_date": "2026-12-08",
+      "migrations": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29
+      ],
+      "security_reads": [
+        [
+          4,
+          "error",
+          9
+        ],
+        [
+          4,
+          "incomplete",
+          75
+        ],
+        [
+          4,
+          "not_found",
+          12
+        ],
+        [
+          4,
+          "ok",
+          3167
+        ]
+      ]
+    },
+    "survivorship_gap": 0.5715273478353124
+  }
+}

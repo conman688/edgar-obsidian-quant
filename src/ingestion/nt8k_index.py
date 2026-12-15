@@ -22,6 +22,7 @@ import gzip
 import hashlib
 import re
 import zlib
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 
@@ -36,6 +37,21 @@ GZ_URL = "https://www.sec.gov/Archives/edgar/full-index/{year}/QTR{n}/form.gz"
 EIGHT_K_FORMS = ("8-K", "8-K/A")
 # form.idx type -> the M13 signal whose source it is
 SOURCE_OF = {**{f: "late_filing" for f in NT_NOTICE_FORMS}, **{f: "8k_red_flag" for f in EIGHT_K_FORMS}}
+# M13 item 9 (survivorship plan 2026-12-08): delisting (Form 25; 25-NSE when the exchange files) and
+# deregistration (Form 15). Amendments and the foreign 15F are not exits the plan dates.
+EXIT_FORMS = ("25", "25-NSE", "15-12B", "15-12G", "15-15D")
+
+
+@dataclass(frozen=True)
+class Spec:
+    """Which form.idx lines a read keeps, and the tables it writes. The body proofs are the same."""
+    index_table: str
+    quarters_table: str
+    forms: frozenset[str]
+
+
+NT8K = Spec("nt8k_index", "nt8k_quarters", frozenset(SOURCE_OF))
+EXITS = Spec("exit_index", "exit_quarters", frozenset(EXIT_FORMS))
 _RULE = re.compile(r"^Form Type +Company Name +CIK +Date Filed +File Name *\r?\n-{20,}[ \t]*(\r?\n|$)", re.M)
 _PATH = re.compile(r"edgar/data/\d+/[0-9-]+\.txt")
 
@@ -95,7 +111,7 @@ def _last_modified(value: str | None) -> datetime | None:
 
 
 def load_quarter(con: duckdb.DuckDBPyConnection, quarter: str, raw: bytes, headers: dict,
-                 fetched_at: datetime) -> int:
+                 fetched_at: datetime, spec: Spec = NT8K) -> int:
     """Replace one quarter's evidence with a whole body, in one transaction; the lines kept.
     indexed_at is the coverage bound (plan part 1, Codex C5): the day after the newest line of
     any form, never later than the fetch. A header-only body for a quarter that has ended raises
@@ -105,12 +121,13 @@ def load_quarter(con: duckdb.DuckDBPyConnection, quarter: str, raw: bytes, heade
         form_index.check_lists_filings(quarter, text, fetched_at)
     except form_index.EmptyIndex as e:
         raise EmptyQuarter(str(e)) from e
-    return _store(con, quarter, text, hashlib.sha256(raw).hexdigest(), len(raw),
+    return _store(con, spec, quarter, text, hashlib.sha256(raw).hexdigest(), len(raw),
                   _last_modified({k.lower(): v for k, v in headers.items()}.get("last-modified")),
                   fetched_at, "full-index")
 
 
-def load_rebuilt(con: duckdb.DuckDBPyConnection, quarter: str, rebuilt, fetched_at: datetime) -> int:
+def load_rebuilt(con: duckdb.DuckDBPyConnection, quarter: str, rebuilt, fetched_at: datetime,
+                 spec: Spec = NT8K) -> int:
     """load_quarter for a quarter rebuilt from the daily index (daily_index.Rebuilt): its text
     passes the same line checks; gz_sha256 and gz_bytes then describe the daily files read."""
     check_lines(quarter, rebuilt.text)
@@ -118,21 +135,21 @@ def load_rebuilt(con: duckdb.DuckDBPyConnection, quarter: str, rebuilt, fetched_
         form_index.check_lists_filings(quarter, rebuilt.text, fetched_at)
     except form_index.EmptyIndex as e:
         raise BadIndex(f"daily index: {e}") from e
-    return _store(con, quarter, rebuilt.text, rebuilt.sha256, rebuilt.nbytes, rebuilt.last_modified,
+    return _store(con, spec, quarter, rebuilt.text, rebuilt.sha256, rebuilt.nbytes, rebuilt.last_modified,
                   fetched_at, "daily-index")
 
 
-def _store(con: duckdb.DuckDBPyConnection, quarter: str, text: str, sha256: str, nbytes: int,
+def _store(con: duckdb.DuckDBPyConnection, spec: Spec, quarter: str, text: str, sha256: str, nbytes: int,
            last_modified: datetime | None, fetched_at: datetime, source: str) -> int:
     rows = [(quarter, accn, cik, form, filed) for accn, cik, form, filed, _ in
-            form_index.parse_form_index(text, frozenset(SOURCE_OF))]
+            form_index.parse_form_index(text, spec.forms)]
     bound = min(form_index.covered_until(quarter, text), fetched_at)
     con.begin()
     try:
-        con.execute("DELETE FROM nt8k_index WHERE quarter = ?", [quarter])
+        con.execute(f"DELETE FROM {spec.index_table} WHERE quarter = ?", [quarter])
         if rows:
-            con.executemany("INSERT INTO nt8k_index VALUES (?, ?, ?, ?, ?)", rows)
-        con.execute("INSERT OR REPLACE INTO nt8k_quarters (quarter, lines, gz_sha256, gz_bytes, last_modified, "
+            con.executemany(f"INSERT INTO {spec.index_table} VALUES (?, ?, ?, ?, ?)", rows)
+        con.execute(f"INSERT OR REPLACE INTO {spec.quarters_table} (quarter, lines, gz_sha256, gz_bytes, last_modified, "
                     "indexed_at, source) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     [quarter, len(rows), sha256, nbytes, last_modified, bound, source])
         con.commit()
@@ -142,12 +159,13 @@ def _store(con: duckdb.DuckDBPyConnection, quarter: str, text: str, sha256: str,
     return len(rows)
 
 
-def read_through(con: duckdb.DuckDBPyConnection) -> set[str]:
+def read_through(con: duckdb.DuckDBPyConnection, spec: Spec = NT8K) -> set[str]:
     """Quarters whose bytes reach their end (no EDGAR business day left after the bound): the
     ingest does not read these again. A quarter rebuilt from the daily index is read again, so its
     quarterly form.gz replaces the rebuild once SEC serves it whole."""
-    rebuilt = {q for (q,) in con.execute("SELECT quarter FROM nt8k_quarters WHERE source = 'daily-index'").fetchall()}
-    return form_index.read_through(con, "nt8k_quarters") - rebuilt
+    rebuilt = {q for (q,) in con.execute(f"SELECT quarter FROM {spec.quarters_table} "
+                                         "WHERE source = 'daily-index'").fetchall()}
+    return form_index.read_through(con, spec.quarters_table) - rebuilt
 
 
 def fetch(client, quarter: str) -> tuple[bytes, dict]:
