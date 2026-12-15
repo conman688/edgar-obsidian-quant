@@ -126,15 +126,27 @@ FLOAT_MAX_AGE_DAYS = 456
 
 
 # Review C6 (user, 2026-12-10: exclude never-listed issuers), made point in time by re-check C8 (user,
-# 2026-12-10: dated proof). Listed at $as_of: the latest dated evidence that a listing began, filed by
-# $as_of, with no exchange delisting or 12(b) deregistration filed after it and by $as_of. Evidence
-# that a listing began: a Form 8-A12B or 8-A12B/A (listing_index), or a cover naming a common class
-# read from a filing made by $as_of. A later Form 25 proves a listing before the exit, not when it
-# began, so it is never evidence of one. Neither form names its class (a preferred or note listing
-# can stand in); a filer with no dated evidence is counted as unknown (gap_by_year), not shadowed.
-LISTING_ENTRY_FORMS = ("8-A12B", "8-A12B/A")
+# 2026-12-10: dated proof), tightened by re-check C9 (user, 2026-12-15: option 1). Listed at $as_of: the
+# latest dated evidence that a listing began, filed by $as_of, with no exchange delisting or 12(b)
+# deregistration filed after it and by $as_of. Evidence that a listing began:
+# - an original Form 8-A12B (listing_index) filed before any delisting of the filer. An 8-A12B/A only
+#   amends a registration, and an 8-A12B after a delisting may register another class (a preferred
+#   or a note): neither form names its class, so neither starts or reopens a listing;
+# - a cover naming a common class, read from a filing made by $as_of (class evidence, at any date).
+# A later Form 25 proves a listing before the exit, not when it began, so it is never evidence of one.
+# The index proves a filing date only: no class, no exchange certification date (Form 8-A General
+# Instruction A(c)). So the result is an issuer-level registration sensitivity, and the report counts
+# the shadow picks with no cover naming a common class (counts()). A filer with no dated evidence is
+# counted as unknown (gap_by_year), not shadowed.
+LISTING_ENTRY_FORMS = ("8-A12B",)
 LISTING_FORMS = ("25", "25-NSE", "15-12B")      # these end a listing
 LISTING_FIRST = "1993q1"                        # EDGAR's first quarterly form.idx
+
+
+def common_cover_sql(cik: str) -> str:
+    """A cover naming a common class, read from a filing made by $as_of."""
+    return f"""SELECT r.filed FROM security_covers c JOIN security_reads r USING (cik, accn)
+                WHERE c.cik = {cik} AND c.kind = 'common' AND r.status = 'ok' AND r.filed <= $as_of"""
 
 
 def listed_sql(cik: str) -> str:
@@ -143,9 +155,10 @@ def listed_sql(cik: str) -> str:
             SELECT max(d) AS began FROM (
                 SELECT l.filed AS d FROM listing_index l
                 WHERE l.cik = {cik} AND l.form_type IN {LISTING_ENTRY_FORMS} AND l.filed <= $as_of
+                  AND NOT EXISTS (SELECT 1 FROM exit_index x WHERE x.cik = {cik} AND x.form_type IN {LISTING_FORMS}
+                                    AND x.filed < l.filed)
                 UNION ALL
-                SELECT r.filed FROM security_covers c JOIN security_reads r USING (cik, accn)
-                WHERE c.cik = {cik} AND c.kind = 'common' AND r.status = 'ok' AND r.filed <= $as_of)) e
+                {common_cover_sql(cik)})) e
         WHERE e.began IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM exit_index x WHERE x.cik = {cik} AND x.form_type IN {LISTING_FORMS}
                             AND x.filed > e.began AND x.filed <= $as_of))"""
@@ -374,8 +387,12 @@ def counts(con: duckdb.DuckDBPyConnection) -> dict:
                      AND n.filed > w.as_of AND n.filed <= w.target
                      AND NOT EXISTS (SELECT 1 FROM filings_8k k WHERE k.cik = n.cik AND k.accn = n.accn
                                        AND k.items IS NOT NULL)))""").fetchone()[0]
+    # Re-check C9: shadow picks listed on the index alone (no cover naming a common class by the rebalance).
+    no_class = con.execute(f"""SELECT count(*) FROM sv_ranked r WHERE r.shadow AND r.status = 'shortlist'
+        AND NOT EXISTS ({common_cover_sql('r.cik').replace('$as_of', 'r.as_of')})""").fetchone()[0]
     return {"population_avg": pop[0], "population_min": pop[1], "population_max": pop[2],
-            "shadow_picks": picks, "months_with_shadow_picks": months_n, "insider_price_check_skipped": skipped,
+            "shadow_picks": picks, "shadow_picks_without_class_proof": no_class,
+            "months_with_shadow_picks": months_n, "insider_price_check_skipped": skipped,
             "pick_exit_types_12m": types, "population_exit_types_12m": pop_types, "shadow_status": status,
             "shadow_windows_with_8k_missing_items": no_items}
 
@@ -503,7 +520,8 @@ def render(res: dict, meta: dict) -> str:
              "Plan: reports/m13-survivorship-plan-2026-12-08.md. "
              f"Code {meta['commit']}; data {meta['db']} (sha256 {meta['db_sha256']}), read-only.", "",
              f"Reading: **{res['reading']}** (plan part 5: survives if E > 0 under low; fragile if E > 0 under "
-             "central only; gone if E <= 0 under central).", ""]
+             "central only; gone if E <= 0 under central). The shadow population is an issuer-level registration "
+             "sensitivity (re-check C9): see Listing below.", ""]
     for w, title in (("full", "Full window"), ("recent", f"From {res['recent_from']}")):
         lines += [f"## {title}", "", "| | E | 95% interval | H | 95% interval | measured / empty / unmeasured / immature |",
                   "|---|---|---|---|---|---|"]
@@ -526,9 +544,14 @@ def render(res: dict, meta: dict) -> str:
               "so it passes the EV/EBIT gate more easily, and raises its net debt against market cap, so it "
               "fails the debt gate more easily (review C4). The bias runs both ways. It also changes their EV/EBIT rank; "
               "the default has no top N, so a rank change alone cannot add or drop a pick (re-check note C4).",
-              "- Listing (re-check C8): a filer is shadowed only with dated evidence, filed by the rebalance, that a "
-              "listing had begun (Form 8-A12B, or a cover naming a common class) and no delisting since. Neither "
-              "form names the class. Filers with no such evidence are counted as unknown below, not shadowed.",
+              "- Listing (re-check C8, C9): a filer is shadowed only with dated evidence, filed by the rebalance, that a "
+              "listing had begun and no delisting since: an original Form 8-A12B filed before any delisting, or a "
+              "cover naming a common class. An 8-A12B/A, or an 8-A12B after a delisting, never counts. The index "
+              "names no class and no exchange certification date, so this is an issuer-level registration "
+              "sensitivity, not proof that the common stock was listed: "
+              f"{c.get('shadow_picks_without_class_proof', '?')} of {c['shadow_picks']} shadow picks have no cover "
+              "naming a common class filed by the rebalance. Filers with no evidence are counted as unknown below, "
+              "not shadowed.",
               f"- Shadow windows with an 8-K whose items were never read: {c.get('shadow_windows_with_8k_missing_items', 0)}.", "",
               "## Gap per year (population: float of $75M or more)", "",
               "| Year | Population | Unpriced | Gap | Unpriced, listing unknown |", "|---|---|---|---|---|"]

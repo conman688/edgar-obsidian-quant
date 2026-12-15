@@ -616,10 +616,9 @@ def test_c8_an_exchange_registration_filed_after_the_rebalance_is_not_listed_yet
     assert population(con) == []
 
 
-@pytest.mark.parametrize("form", ["8-A12B", "8-A12B/A"])
-def test_c8_an_exchange_registration_by_the_rebalance_is_listed(con, form):
+def test_c8_an_exchange_registration_by_the_rebalance_is_listed(con):
     shadow_company(con, listed=False)
-    listing_entry(con, date(2016, 4, 1), form=form)
+    listing_entry(con, date(2016, 4, 1))
     assert population(con) == [SHADOW]
 
 
@@ -631,7 +630,7 @@ def test_c8_a_delisting_after_the_last_registration_ends_the_listing(con):
     exit_form(con, "25-NSE", date(2018, 5, 1), cik=SHADOW)
     assert population(con) == []
     listing_entry(con, date(2024, 8, 1))
-    assert population(con) == [SHADOW]
+    assert population(con) == []          # review C9 (user 2026-12-15, option 1): no reopening by index
 
 
 def test_c8_a_common_cover_counts_from_its_filing_date(con):
@@ -743,3 +742,55 @@ def test_c10_the_three_pilot_quarters_on_the_12_10b_copy_stay_whole(con):
         con.execute(f"INSERT INTO listing_quarters VALUES ('{q}', 0, '0', 400, TIMESTAMP '2026-12-05 06:00:08', "
                     f"TIMESTAMP '{read}', 'full-index')")
     assert sv.exit_index_gaps(con, date(1993, 1, 1), date(1993, 9, 30), "listing_quarters") == []
+
+
+# --- Codex re-check round 2: C9 (user 2026-12-15: option 1, tighten and label) ----------------------
+
+def test_c9_an_amendment_never_starts_a_listing(con):
+    """An 8-A12B/A amends a registration: it proves neither a new listing nor its class."""
+    shadow_company(con, listed=False)
+    listing_entry(con, date(2016, 4, 1), form="8-A12B/A")
+    assert population(con) == []
+
+
+def test_c9_an_amendment_after_a_delisting_does_not_readmit(con):
+    """Codex's fixture: out after a Form 25-NSE, then back in on an unclassified 8-A12B/A."""
+    shadow_company(con)                                              # 8-A12B 2019-06-03
+    exit_form(con, "25-NSE", date(2021, 5, 3), cik=SHADOW)
+    listing_entry(con, date(2022, 2, 1), form="8-A12B/A")
+    assert population(con) == []
+
+
+def test_c9_a_registration_after_a_delisting_does_not_readmit(con):
+    """It may list another class (a preferred or a note): the index names none."""
+    shadow_company(con)
+    exit_form(con, "25", date(2021, 5, 3), cik=SHADOW)
+    listing_entry(con, date(2022, 2, 1))
+    assert population(con) == []
+
+
+def test_c9_a_common_cover_after_a_delisting_still_lists(con):
+    """A cover naming a common class is class evidence, dated by its filing."""
+    shadow_company(con)
+    exit_form(con, "25", date(2021, 5, 3), cik=SHADOW)
+    con.execute("INSERT INTO security_covers VALUES (?, 'cov-1', 'SHDW', 'Common Stock', 'common')", [SHADOW])
+    con.execute("INSERT INTO security_reads VALUES (?, 'cov-1', DATE '2024-02-20', 'ok', NULL, now(), 1)", [SHADOW])
+    assert population(con) == [SHADOW]
+
+
+def test_c9_the_report_counts_shadow_picks_with_no_class_proof(con, tmp_path):
+    """Codex: all 71 shadow picks on 12-10b rest on the index alone (no common cover by the rebalance).
+    The count is reported, and the result is named an issuer-level registration sensitivity."""
+    sv = built(con, tmp_path, True)
+    assert sv.counts(con)["shadow_picks_without_class_proof"] == 1
+    con.execute("INSERT INTO security_covers VALUES (?, 'cov-1', 'SHDW', 'Common Stock', 'common')", [SHADOW])
+    con.execute("INSERT INTO security_reads VALUES (?, 'cov-1', DATE '2024-02-20', 'ok', NULL, now(), 1)", [SHADOW])
+    assert sv.counts(con)["shadow_picks_without_class_proof"] == 0
+    base = {"E": 0.1, "E_ci95": [-0.01, 0.2], "H": 0.5, "H_ci95": [0.4, 0.6],
+            "states": {"measured": 10, "empty": 2, "unmeasured": 0, "immature": 1}}
+    res = {"windows": {w: {s: base for s in ("uncorrected",) + tuple(sv.SCENARIOS)} for w in ("full", "recent")},
+           "reading": "survives", "counts": {**sv.counts(con), "shadow_picks_without_class_proof": 71, "shadow_picks": 71},
+           "gap_by_year": {}, "recent_from": "2020-12-31"}
+    md = sv.render(res, {"run_date": "2026-12-15", "db": "x.duckdb", "db_sha256": "abc", "commit": "c"})
+    assert "issuer-level registration sensitivity" in md
+    assert "71 of 71 shadow picks have no cover naming a common class" in md
