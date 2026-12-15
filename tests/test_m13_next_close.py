@@ -128,3 +128,61 @@ def test_the_run_and_report_carry_the_sensitivity(tmp_path):
     assert s["same_picks"] is True and {"E", "H", "E_ci95", "H_ci95", "E_change", "H_change"} <= set(s)
     md = m13.render(r, {"run_date": "d", "commit": "c", "db": "x", "db_sha256": "s"})
     assert "Entry at the next close (sensitivity, fix 7; not the method of record)" in md
+
+
+# ---- Codex review round 1: C1 ------------------------------------------------------------------
+
+def c1_panels(con):
+    """Twelve mature months. The pick (1) earns 10% under either entry; a non-pick (2) earns 0% at
+    the as_of close and has no next close (unknown) in every month; in month 5 the pick has no next
+    close either. Same picks, no pick's known return changes."""
+    from datetime import timedelta
+    dates = [date(2023 + (m + 1) // 12, (m + 1) % 12 + 1, 1) - timedelta(days=1) for m in range(12)]
+    rows = []
+    for i, d in enumerate(dates):
+        rows += [("rec", 1, d, "shortlist", 0.10), ("rec", 2, d, "pass", 0.0),
+                 ("nxt", 1, d, "shortlist", None if i == 5 else 0.10), ("nxt", 2, d, "pass", None)]
+    for t in ("rec", "nxt"):
+        con.execute(f"CREATE OR REPLACE TABLE {t} (cik INTEGER, as_of DATE, status VARCHAR, ret_1m DOUBLE, "
+                    "ret_3m DOUBLE, ret_6m DOUBLE, ret_12m DOUBLE)")
+        con.executemany(f"INSERT INTO {t} VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        [(c, d, s, r, r, r, r) for k, c, d, s, r in rows if k == t])
+    return dates
+
+
+def c1_sensitivity(con):
+    dates = c1_panels(con)
+    for t in ("rec", "nxt"):
+        con.execute(f"CREATE OR REPLACE TABLE {t}_common AS {m13.common_support_sql(t, 'nxt' if t == 'rec' else 'rec')}")
+    ms = {t: m13.months_from_ranked(con, t, {}, 50, dates, dates[-1]) for t in ("rec", "nxt", "rec_common", "nxt_common")}
+    return m13.entry_sensitivity(ms["rec"], ms["nxt"], draws=20, common=(ms["rec_common"], ms["nxt_common"]),
+                                 coverage=m13.entry_coverage(con, "rec", "nxt", dates[-1]))
+
+
+def test_c1_a_benchmark_member_lost_to_entry_timing_is_reported(con):
+    s = c1_sensitivity(con)
+    assert s["picks_return_changed"] == 1 and s["picks_unknown_only_next"] == 1      # month 5 only
+    assert s["E_change"] == pytest.approx(-0.05)          # unpaired: the benchmark lost its 0% member
+    assert s["coverage"] == {"horizon_months": 12, "benchmark_returns_record": 24, "benchmark_returns_next": 11,
+                             "known_only_record": 13, "known_only_next": 0}
+    assert (s["months_measured_record"], s["months_measured_next"]) == (12, 11)
+
+
+def test_c1_the_paired_estimate_on_common_support_isolates_the_entry_price(con):
+    p = c1_sensitivity(con)["paired"]
+    assert p["E_change"] == pytest.approx(0.0) and p["H_change"] == pytest.approx(0.0)
+    assert p["months_measured"] == 11 and p["E_record"] == pytest.approx(p["E_next"])
+
+
+def test_c1_the_report_shows_the_coverage_change_and_the_paired_estimate(tmp_path):
+    from tests.test_m13_runner import fixture_file
+    path = fixture_file(tmp_path)
+    c = m13.open_read_only(str(path))
+    r = m13.run(c, date(2023, 9, 30), date(2024, 8, 31), tmp_path / "cache", draws=50,
+                mature_through=date(2024, 8, 31))
+    c.close()
+    s = r["entry_next_close"]
+    assert {"paired", "coverage", "months_measured_record", "months_measured_next"} <= set(s)
+    md = m13.render(r, {"run_date": "d", "commit": "c", "db": "x", "db_sha256": "s"})
+    assert "benchmark returns known" in md and "common support" in md
+    assert "like for like" not in m13.entry_sensitivity.__doc__

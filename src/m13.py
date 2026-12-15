@@ -134,23 +134,65 @@ def mature_picks(months: list[dict]) -> list[dict]:
     return [p for m in months if m["mature"] for p in m["picks"]]
 
 
-def entry_sensitivity(record: list[dict], next_close: list[dict], draws: int = DRAWS, seed: int = SEED) -> dict:
+def entry_sensitivity(record: list[dict], next_close: list[dict], draws: int = DRAWS, seed: int = SEED, *,
+                      common: tuple[list[dict], list[dict]] | None = None, coverage: dict | None = None) -> dict:
     """ROADMAP M13 item 10 fix 7, a sensitivity in the step 5 report, never the method of record:
     the default with every pick and the benchmark bought at the first close after the as_of close
     (`next_close`) instead of at it (`record`). The two month lists must hold the same picks; only
-    returns differ. E and H use step 4's statistics and resamples, so the change is like for like."""
+    returns differ. E and H use step 4's statistics and resamples.
+
+    The unpaired change also moves with coverage: a benchmark member or a pick whose next close
+    falls outside its window has no return under next_close (review C1). So the result reports
+    that coverage (`coverage`, from entry_coverage; months measured under each rule), and a paired
+    estimate on common support (`common`: both month lists rebuilt from common_support_sql, only
+    the returns known under both rules), where only the entry price differs."""
     keys = lambda ms: [(m["as_of"], [p["cik"] for p in m["picks"]]) for m in ms]
     assert keys(record) == keys(next_close), "entry timing changed the picks"
     base = analyse(next_close, (), draws=draws, seed=seed)["baseline"]
-    rec = estimate(observations(record)[0], range(sum(m["mature"] for m in record)))
-    pairs = [(a["return_net"], b["return_net"]) for m, n in zip(record, next_close) if m["mature"]
-             for a, b in zip(m["picks"], n["picks"])]
-    return {**base,
-            "E_change": None if base["E"] is None or rec is None else base["E"] - rec[0],
-            "H_change": None if base["H"] is None or rec is None else base["H"] - rec[1],
-            "same_picks": True,
-            "picks_return_changed": sum(a != b and (a is None or b is None or abs(a - b) > 1e-12) for a, b in pairs),
-            "picks_unknown_only_next": sum(a is not None and b is None for a, b in pairs)}
+    n = sum(m["mature"] for m in record)
+    rec_stats, rec_states = observations(record)
+    rec = estimate(rec_stats, range(n))
+    pairs = [(a["return_net"], b["return_net"]) for m, x in zip(record, next_close) if m["mature"]
+             for a, b in zip(m["picks"], x["picks"])]
+    out = {**base,
+           "E_change": None if base["E"] is None or rec is None else base["E"] - rec[0],
+           "H_change": None if base["H"] is None or rec is None else base["H"] - rec[1],
+           "same_picks": True,
+           "picks_return_changed": sum(a != b and (a is None or b is None or abs(a - b) > 1e-12) for a, b in pairs),
+           "picks_unknown_only_next": sum(a is not None and b is None for a, b in pairs),
+           "months_measured_record": rec_states["measured"], "months_measured_next": base["states"]["measured"],
+           "coverage": coverage}
+    if common is not None:
+        assert keys(common[0]) == keys(record) == keys(common[1]), "common support changed the picks"
+        (rs, rst), (ns, _) = observations(common[0]), observations(common[1])
+        r, x = estimate(rs, range(n)), estimate(ns, range(n))
+        out["paired"] = {"months_measured": rst["measured"],
+                         "E_record": r and r[0], "E_next": x and x[0], "H_record": r and r[1], "H_next": x and x[1],
+                         "E_change": None if r is None or x is None else x[0] - r[0],
+                         "H_change": None if r is None or x is None else x[1] - r[1]}
+    return out
+
+
+def common_support_sql(panel: str, other: str) -> str:
+    """Review C1: `panel`'s rows with each forward return kept only where `other` (the same rows
+    under the other entry rule) knows it too. Status and rank do not read returns, so the picks stay."""
+    from src.backtest import HORIZONS
+    keep = ", ".join(f"CASE WHEN o.ret_{h}m IS NOT NULL THEN p.ret_{h}m END AS ret_{h}m" for h in HORIZONS)
+    return f"SELECT p.* REPLACE ({keep}) FROM {panel} p LEFT JOIN {other} o USING (cik, as_of)"
+
+
+def entry_coverage(con: duckdb.DuckDBPyConnection, record: str, next_close: str, mature_through: date,
+                   horizon: int = 12) -> dict:
+    """Review C1: benchmark rows (every ranked row, as months_from_ranked) with a known return under
+    each entry rule over the mature months, and how many are known under one rule only."""
+    ret = f"ret_{horizon}m"
+    a, b, only_a, only_b = con.execute(f"""
+        SELECT count(r.x), count(n.x), count_if(r.x IS NOT NULL AND n.x IS NULL), count_if(r.x IS NULL AND n.x IS NOT NULL)
+        FROM (SELECT cik, as_of, {ret} AS x FROM {record}) r
+        FULL JOIN (SELECT cik, as_of, {ret} AS x FROM {next_close}) n USING (cik, as_of)
+        WHERE as_of <= ?""", [mature_through]).fetchone()
+    return {"horizon_months": horizon, "benchmark_returns_record": a, "benchmark_returns_next": b,
+            "known_only_record": only_a, "known_only_next": only_b}
 
 
 def eligibility(months: list[dict], signal: str, source_ok: bool, reason: str = "") -> tuple[bool, str]:
@@ -434,6 +476,10 @@ def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir, cost_
     for name in ("default",) + COMPARISONS:
         con.execute(f"CREATE OR REPLACE TEMP TABLE m13_rk_{name} AS {rank_sql(VARIANTS[name], 'm13_panel')}")
     con.execute(f"CREATE OR REPLACE TEMP TABLE m13_rk_default_next AS {rank_sql(VARIANTS['default'], 'm13_panel_next')}")
+    for name, panel, other in (("record", "m13_panel", "m13_panel_next"), ("next", "m13_panel_next", "m13_panel")):
+        con.execute(f"CREATE OR REPLACE TEMP TABLE m13_panel_common_{name} AS {common_support_sql(panel, other)}")
+        con.execute(f"CREATE OR REPLACE TEMP TABLE m13_rk_common_{name} AS "
+                    f"{rank_sql(VARIANTS['default'], f'm13_panel_common_{name}')}")
     index = nt8k_check.load(con)
     pick_labels = {(d, c): lab for d in dates for c, lab in labels(con, "m13_rk_default", d, index=index).items()}
     months = months_from_ranked(con, "m13_rk_default", pick_labels, cost_bps, dates, mature_through)
@@ -449,8 +495,10 @@ def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir, cost_
     plac = analyse(months, ("placebo",), draws=draws)["ablations"]["placebo"] if share else None
     comps = {n: analyse(months_from_ranked(con, f"m13_rk_{n}", {}, cost_bps, dates, mature_through), (),
                         draws=draws)["baseline"] for n in COMPARISONS}
-    nxt = entry_sensitivity(months, months_from_ranked(con, "m13_rk_default_next", {}, cost_bps, dates, mature_through),
-                            draws=draws)
+    ms = lambda rk: months_from_ranked(con, rk, {}, cost_bps, dates, mature_through)   # noqa: E731
+    nxt = entry_sensitivity(months, ms("m13_rk_default_next"), draws=draws,
+                            common=(ms("m13_rk_common_record"), ms("m13_rk_common_next")),
+                            coverage=entry_coverage(con, "m13_rk_default", "m13_rk_default_next", mature_through))
     return {"dates": [dates[0].isoformat(), dates[-1].isoformat()], "mature_through": mature_through.isoformat(),
             "cost_bps": cost_bps, "provenance": provenance(con), "coverage": coverage,
             "eligibility": {s: {"eligible": ok, "why": why} for s, (ok, why) in gate.items()},
@@ -545,9 +593,21 @@ def render(result: dict, meta: dict) -> str:
                   f"({pct(nx['E_ci95'][0])} to {pct(nx['E_ci95'][1])}), {pp(nx['E_change'])}; H {pct(nx['H'])} "
                   f"({pct(nx['H_ci95'][0])} to {pct(nx['H_ci95'][1])}), {pp(nx['H_change'])}. Same picks; "
                   f"{nx['picks_return_changed']} mature picks' returns change, {nx['picks_unknown_only_next']} become "
-                  f"unknown (no close after as_of inside the window); {nx['states']['measured']} months measured. "
+                  f"unknown (no close after as_of inside the window); {nx['months_measured_next']} months measured "
+                  f"against {nx['months_measured_record']}. "
                   "EDGAR dates filings accepted up to 22:00 ET as that day, so the as_of close can come before "
                   "a filing the screen read."]
+        cov = nx.get("coverage")
+        if cov:
+            lines.append(f"Coverage ({cov['horizon_months']}m, mature months): benchmark returns known "
+                         f"{cov['benchmark_returns_record']} at the as_of close, {cov['benchmark_returns_next']} at the "
+                         f"next close ({cov['known_only_record']} only at the as_of close, {cov['known_only_next']} only "
+                         "at the next). The unpaired change above includes that coverage change.")
+        pr = nx.get("paired")
+        if pr:
+            lines.append(f"Paired, on common support (returns known under both rules; only the entry price differs): "
+                         f"E {pct(pr['E_record'])} to {pct(pr['E_next'])}, {pp(pr['E_change'])}; H {pct(pr['H_record'])} "
+                         f"to {pct(pr['H_next'])}, {pp(pr['H_change'])}; {pr['months_measured']} months measured.")
     s = b["states"]
     lines += ["", f"Months: {s['measured']} measured, {s['empty']} empty, {s['unmeasured']} unmeasured, "
               f"{s['immature']} immature. Resamples without a measured month: {b['dropped']} of "

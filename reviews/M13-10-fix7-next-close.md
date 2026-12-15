@@ -1,5 +1,5 @@
 # Review: M13 item 10 fix 7, entry on the next close as a step 5 sensitivity
-Status: awaiting-response
+Status: awaiting-recheck
 
 > Built by Claude on 2026-12-09 from the ROADMAP's order (item 8: "fix 7 is a sensitivity line in
 > the step 5 report"; reports/m13-nci-amendment-2026-12-08.md: "Fix 7 (entry on the next close)
@@ -41,7 +41,8 @@ Status: awaiting-response
 ### Known gaps (not findings unless they are worse than stated)
 - Not run on live: the numbers come with the step 5 run, on its approved copy.
 - Acceptance times are not stored, so every pick is moved a day, not only those filed after the
-  close. That makes it an upper bound on the timing effect.
+  close. That is not a bound on the timing effect (review C1): the unpaired change also moves with
+  which returns are known. The paired estimate on common support isolates the entry price.
 - The comparisons (`value`, `insider_fcf`) and signal ablations stay on the method of record.
 
 ## Findings (Codex)
@@ -58,7 +59,34 @@ I checked that the default entry SQL stays on its existing branch, and the new f
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1. Each new test failed on d00d819 first: 3 failed, the 11 existing passed.
+
+### C1. fixed
+- The unpaired sensitivity stays, and its coverage change is now explicit:
+  - `entry_coverage` counts the benchmark rows with a known 12m return under each rule over the
+    mature months, and how many are known under one rule only;
+  - the result and the report give the months measured under each rule.
+- A paired estimate on common support is added. `common_support_sql` keeps a return only where
+  both rules know it, for picks and benchmark alike. Status and rank do not read returns, so the
+  picks are the same; `entry_sensitivity` checks that. E and H on those rebuilt month lists differ
+  only by the entry price.
+- The report gives three lines: the unpaired result, the coverage line ("benchmark returns known
+  ... only at the as_of close ..."), and the paired line ("Paired, on common support ...").
+- Wording:
+  - the request no longer calls the shift an upper bound (Known gaps);
+  - `entry_sensitivity` no longer says "like for like" and explains the coverage effect.
+- Tests (`tests/test_m13_next_close.py`) use Codex's two cases. A non-pick has no next close in
+  every month, and in month 5 the only pick has no next close.
+  - `test_c1_a_benchmark_member_lost_to_entry_timing_is_reported`:
+    - unpaired E change is -5.00 pp;
+    - coverage is 24 against 11 benchmark returns (13 only at the as_of close, 0 only at the next);
+    - months measured are 12 against 11;
+    - picks changed is 1 and unknown only at the next close is 1 (month 5).
+  - `test_c1_the_paired_estimate_on_common_support_isolates_the_entry_price`: the paired E and H
+    change is 0 over 11 measured months.
+  - `test_c1_the_report_shows_the_coverage_change_and_the_paired_estimate`: the M13 run carries
+    `paired` and `coverage`, and the report prints both lines.
+- No live run: the numbers come with the step 5 run, on its approved copy.
 
 ## Re-check (Codex)
 
