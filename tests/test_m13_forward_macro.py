@@ -98,6 +98,7 @@ def test_the_record_carries_the_macro_context_and_the_picks_and_order_are_identi
     bare, ctx = tmp_path / "bare", tmp_path / "ctx"
     bare.mkdir()
     ctx.mkdir()
+    fixture_file(bare)
     add_macro(fixture_file(ctx), AS_OF)
     recs = []
     for d in (bare, ctx):
