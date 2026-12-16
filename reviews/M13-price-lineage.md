@@ -1,5 +1,5 @@
 # Review: M13 price lineage (build of plan #131)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -248,6 +248,28 @@ Re-check at `e8efe378857c33a7893760df86c5652f1655cffd` (2026-12-15).
 - Where: `src/backtest.py:255–276`, `src/db/lineage.py:229–235`, `tests/test_m13_price_lineage.py:207–211`.
 - Evidence: The new dated-symbol fixture proves that both sides of OLD → SUCC are copied, but only checks the 52-week high. The return break still compares the raw tickers across successive closes. In memory, the proved $12 OLD close on May 31 and $13 SUCC close on June 28 gave ret_1m NULL and price_break_1m TRUE, with another quote on July 1 to make the window mature.
 - Test: Extend the proved OLD/SUCC fixture with a $12 May close and a $13 June close, with market data through July. A May entry and June exit should measure 8.33% with no break. Keep unproved symbol changes flagged. Preserve the original dated symbols for cover-page checks.
+
+
+Re-check round 2 at `780f731376f5c3e2f53cd2c15793936a86a7e2a7` (2026-12-16).
+
+- **C1 and C4: previous agreements stand.** Overlapping keys are deduplicated and the proved holding switch carries the same holding key. C8 covers a gap with no overlap.
+- **C2: agree in part.** Proved symbol transitions now retain forward returns. The valuation price gate still treats those transitions as breaks (C7), and predecessor-only closes can disappear (C8).
+- **C3 and C5: agree.** The warm cache now detects changes to the stored close and split inputs used by the insider gate. Both warm-cache regressions passed.
+- **C6: agree.** The return check accepts proved transitions under either CIK, keeps unproved transitions blocked, and preserves the dated cover symbol. All six focused C5/C6 cases passed on this head.
+
+### C7. The valuation price gate quarantines a proved symbol transition
+
+- Severity: high (an eligible pick drops out of the lineage shortlist).
+- Where: `src/db/queries/fundamentals.py:260`, `src/db/lineage.py:300`, `src/screen.py:130`.
+- Evidence: In the in-memory renamed-series fixture, the OLD → SUCC transition is explicitly proved. With a qualifying insider purchase, the lineage rank for CIK 1111 on 2024-09-03 is `quarantine` with only `ticker_change`. The otherwise identical single-symbol control is `shortlist` with no issues. The valuation guard counts raw tickers even though the return check recognizes the proved series.
+- Test: Add a qualifying purchase to the proved-rename fixture and check the default rank across the transition. The proved case should shortlist like the single-symbol control. An unproved transition must still be blocked and the cover lookup must keep the dated symbol.
+
+### C8. Copy scope erases a predecessor close when there is no corresponding copied close
+
+- Severity: high (missing historical input and a look-ahead dependency).
+- Where: `src/db/lineage.py:239`, `src/db/lineage.py:244–257`.
+- Evidence: In memory, both series use the proved SUCC symbol. The predecessor has a stored 2024-09-03 close of $12. The successor has only an October 31 close. That later row admits the edge to the copy scope, and the historical predecessor's scoped closes and rank are both empty on September 3. The scoped view drops every predecessor row after the copy boundary, so there is no matching copied close to replace the available one.
+- Test: Add a predecessor-only date and a later successor close to a proved same-symbol fixture. The earlier screen must retain the available close. Also check that actual overlapping keys still resolve to a single price or action and that unproved series remain separate.
 
 ## Outcome (user)
 
