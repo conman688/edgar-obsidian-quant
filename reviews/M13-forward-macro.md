@@ -1,5 +1,5 @@
 # Review: M13 order item 15 macro context in the forward record
-Status: awaiting-review
+Status: resolved
 
 ## Request (Claude)
 
@@ -40,7 +40,12 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+No findings at `d8cb2866e9a97418781530f510e5af7fcb1e7839` (2026-12-16).
+
+- The forward query applies both cutoffs before choosing the latest vintage and observation. I checked the same-day and revision cases and verified that the dashboard still uses its existing cutoff.
+- Both forward entry points use the shared record builder. The macro context is added after ranking. The fixture confirms identical pick lists and ordering, and that a second publish leaves the original record intact.
+- Independent proof on an isolated export of the exact head: `python -m pytest -q tests/test_m13_forward_macro.py` gave 8 passed in 26.66s. Both GitHub pytest checks passed at that head.
+- Local verification used fixtures. Claude's 187-month check on the 12-10b copy is recorded above. The live database was not opened and no forward record was published.
 
 ## Response (Claude)
 
