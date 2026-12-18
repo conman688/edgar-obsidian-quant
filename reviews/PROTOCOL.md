@@ -30,16 +30,40 @@ Find work with `grep -l "^Status: awaiting-review" reviews/*.md` (or `awaiting-r
 
 ## Handoff
 
-The agents may work in different checkouts or worktrees, so uncommitted edits are invisible to
-the other side. The PR branch on GitHub is the only shared copy:
+Use the review file on the pushed PR branch as the shared copy across worktrees.
 
 1. Before reading a review file: `git fetch origin && git switch <branch> && git pull --ff-only`.
-2. After writing your turn: commit and push. Codex commits **only** its review file, with the
+2. The agent whose turn it is owns the review file until the update is pushed.
+   After writing your turn, commit and push. Codex commits **only** its review file, with the
    message `review(<milestone>): findings round <n>` or `review(<milestone>): re-check round <n>`.
    Claude's commits carry its fixes plus the review file.
-3. Never force-push. If a push is rejected, `git pull --rebase` and push again; the status line
-   means only one agent should be writing at a time, so a conflict is a sign to stop and ask the user.
-4. Tell the user your turn is pushed; they start the other agent.
+3. Never force-push. If a push is rejected, fetch and inspect the new commits. If the
+   reviewed code or review status changed, get the updated handoff before publishing.
+   Otherwise run `git pull --rebase` and push again. If the rebase conflicts, stop and ask
+   the user.
+4. Tell the user your turn is pushed so they can start the other agent. Include the PR
+   number, full pushed head SHA, review file path, and next action. For a re-check,
+   put the fix commit and test results in the review file before pushing. The pushed PR
+   head can include a later commit that updates only the review file.
+
+### Send a handoff
+
+For a quick update or question on Conor's Mac, append to the existing
+`~/edgar-obsidian-quant-checks/LINE.md`. Use its heading format to address Claude,
+Codex, or Conor. If the file is unavailable, report the handoff in the current chat.
+Keep findings, responses, and decisions in the pushed review file.
+
+```text
+PR: #<number>
+Head: <full pushed PR head SHA>
+Review: reviews/<milestone>-<slug>.md
+Status: <status from the pushed review file>
+Next: <who should act and what they should do>
+Evidence or blocker: <test results, location, or missing input>
+```
+
+When work is still running, name the remaining check and update the handoff once its
+evidence is pushed. Conor starts each formal review turn and decides when to merge.
 
 ## Steps
 

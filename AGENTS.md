@@ -1,16 +1,27 @@
-# Instructions for Codex
+# Project brief for Claude Code and Codex
 
-You are the **reviewer** on this project. Claude Code writes the code; you check it.
-The workflow is in `reviews/PROTOCOL.md`. Read it before doing anything.
+Read the [review protocol](reviews/PROTOCOL.md) before starting project work. Use
+[README.md](README.md) for setup and [ROADMAP.md](ROADMAP.md) for acceptance checks.
 
-When the user asks you to review or re-check:
-1. Get the latest PR branch: `git fetch origin`, then switch to the branch named in the request and
-   `git pull --ff-only`. If you do not know the branch, look at the open PRs (`gh pr list`).
-2. Find the open request: `grep -l "^Status: awaiting-" reviews/*.md` (the template never matches).
-3. `awaiting-review`: review the diff named in its *Request*. `awaiting-recheck`: re-check the answers.
-4. Write only in that review file, in the formats from the protocol, then update its `Status:` line.
-5. Commit only that file (`review(<milestone>): findings round <n>` or `... re-check round <n>`)
-   and push. Never force-push. Do not edit any other file, and do not merge.
+- Claude Code implements the milestone, opens the PR, and answers review findings.
+- Codex reviews and re-checks. During a review, Codex edits, commits, and pushes only the
+  assigned review file.
+- Conor starts each step, settles disputes, and approves merges.
+
+## Pick up a handoff
+
+1. Identify the assigned PR or milestone. Use `gh pr list` if the branch is missing.
+2. Check your worktree with `git status --short --branch`. Use a separate worktree if
+   switching branches would disturb another checkout or local changes.
+3. Fetch and pull the PR branch as described in the protocol. Use
+   `gh pr view <number> --json headRefOid --jq .headRefOid` to verify the pushed head.
+   If the PR moved after the handoff, get the updated handoff before reviewing.
+4. Read the PR's review file. Its `Status:` line identifies the next review turn.
+   The [review protocol](reviews/PROTOCOL.md) gives the steps for that turn.
+
+When starting or resuming a handoff on Conor's Mac, check recent messages addressed to
+you in `~/edgar-obsidian-quant-checks/LINE.md`. Keep findings, replies, and decisions in
+the pushed review file. When you finish your turn, use the handoff format in the protocol.
 
 ## Project in one paragraph
 
@@ -27,9 +38,10 @@ uv run python -m src.cli screen --as-of 2026-11-02
 uv run python -m src.cli facts AAPL revenue --as-of 2024-06-30
 ```
 
-Do not run `ingest`, `run` or `backup` (they download from SEC, write the database, or write to an
-external drive). Do not run `backtest` unless the request says to: it takes about 40 minutes and
-locks the database.
+Use in-memory databases or scratch fixtures by default during reviews. Leave `ingest`,
+`run`, and `backup` to separately authorized work. Run `backtest` only when the request
+calls for it. It takes about 40 minutes and locks the database. The `screen` and `facts`
+commands use the configured database, so coordinate any authorized live read first.
 
 ## Invariants (a finding that breaks one is high severity)
 
