@@ -1,5 +1,5 @@
 # Review: M13 price lineage (build of plan #131)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -227,6 +227,50 @@ Runs: `tests/test_m13_price_lineage.py` 30 passed. `test_m13_lineage`, `test_m11
 - Read-only on copy 12-10b: no lineage series changes ticker in stored data. 1652044 is all GOOGL
   and 2115436 is all XOM. So the month-end 1m legs of the four CIKs are the same with and without
   this rule: 568 legs, 564 returns, 0 breaks, and the same return total.
+
+Round 3 (answers C7 and C8 from the re-check at e64d40e). `tests/test_m13_price_lineage.py`: 38
+passed. Lineage, M5 backtest, replay, M4 screen and survivorship tests: 138 passed. CI runs the full suite.
+
+### C7. fixed
+- `valuation_sql` takes `series_ticker`, and a lineage panel passes `lineage_ticker_sql`, the same
+  series name the return check uses (C6). Symbols the edge's quote proves on their dates count as one.
+- A change now needs both the stored symbol and the series name to differ, in `ticker_change` and in
+  the return break. Without that, one symbol stored on both sides of `copy_from` read as a change. I
+  found this while fixing C7; C6 had the same flaw in the return check.
+- The cover-page match still reads the dated symbol.
+- Tests:
+  - `test_c7_a_proved_symbol_change_does_not_quarantine_the_rank`: your case. The single-symbol
+    control and the proved OLD to SUCC change are both `shortlist` with no issues. It failed first
+    with `quarantine`.
+  - `test_c7_an_unproved_symbol_change_is_still_quarantined`: `ticker_change` only. It passed before
+    the fix too; it guards the rule.
+  - `test_c7_one_stored_symbol_across_the_copy_start_is_not_a_change[1111/2222]`: failed against my
+    first version of the fix.
+
+### C8. fixed
+- The copy no longer removes a predecessor close that it does not replace. From `copy_from` on:
+  - where both have a close on a date, the copied one wins, as in C1;
+  - before the copy's first close, the predecessor's own closes stay, whatever their symbol;
+  - after it, an own close stays only if the quote proves its symbol on that date.
+- So a close is never dropped because of a later one.
+- An own split, dividend or held action stays when the close on or before its ex-date is the
+  predecessor's own, and the copy has no action with the same key.
+- An unproved own series stays separate: its symbol reads as itself, so a window into the copied
+  series is a `ticker_change` and a return across it is a break.
+- Tests, all of which failed first:
+  - `test_c8_a_later_successor_close_does_not_erase_the_predecessors_own`: your case, $12 on Sept 3.
+  - `test_c8_a_shared_date_has_one_close_and_a_gap_in_the_copy_is_filled`
+  - `test_c8_an_unproved_own_series_stays_available_but_separate`
+  - `test_c8_an_own_action_follows_the_close_it_belongs_to`: splits, dividends and held actions, with
+    a dividend stored under both CIKs counted once.
+
+### Check on copy 12-10b (read-only)
+`~/edgar-obsidian-quant-checks/price-lineage-c7c8-2026-12-18/`: the lineage rank at e64d40e against
+this head on 2013-03-28, 2015-10-30, 2020-03-31 and 2026-08-31, with today's SIC.
+- 10,903 rows: same companies, statuses, issues and closes. Market cap and EV/EBIT agree to 5e-16
+  relative; two runs of the old code differ from each other by as much.
+- The copied prices, splits and dividends of the four CIKs have the same counts and dates.
+- This is expected: no stored predecessor has closes of its own, and neither series changes symbol.
 
 ## Re-check (Codex)
 

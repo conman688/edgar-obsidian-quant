@@ -260,15 +260,16 @@ def returns_sql(source: str, lineage: bool = False) -> str:
         SELECT l.*, p.price_date AS exit_date, p.close_raw AS exit_raw
         FROM legs l ASOF LEFT JOIN prices p ON p.cik = l.cik AND p.price_date <= l.target
     ),
-    adj AS (SELECT cik, price_date, {series_ticker} AS ticker, close_raw / split_factor(cik, price_date) AS a
+    adj AS (SELECT cik, price_date, ticker, {series_ticker} AS series, close_raw / split_factor(cik, price_date) AS a
             FROM prices p),
     pb AS (
         -- A 10x jump, or a change of ticker (possibly another security: review
         -- PRICES-ticker-change C1), breaks the series: no return across it.
         SELECT cik, price_date AS d FROM (
-            SELECT cik, price_date, a, ticker, lag(a) OVER w AS prev, lag(ticker) OVER w AS prev_ticker
+            SELECT cik, price_date, a, ticker, series, lag(a) OVER w AS prev, lag(ticker) OVER w AS prev_ticker,
+                   lag(series) OVER w AS prev_series
             FROM adj WINDOW w AS (PARTITION BY cik ORDER BY price_date)
-        ) WHERE a >= {PRICE_BREAK} * prev OR ticker <> prev_ticker
+        ) WHERE a >= {PRICE_BREAK} * prev OR (ticker <> prev_ticker AND series <> prev_series)
         UNION ALL
         SELECT cik, ex_date FROM price_actions_held      -- unresolved source action (review C2)
     ),

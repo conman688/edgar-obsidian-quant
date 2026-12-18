@@ -28,7 +28,7 @@ import pyarrow.parquet as pq
 
 from typing import Literal
 
-from src.db.lineage import active_edges_sql, lineage_facts_sql, membership_sql, stored_prices_sql
+from src.db.lineage import active_edges_sql, lineage_facts_sql, lineage_ticker_sql, membership_sql, stored_prices_sql
 from src.db.pit import FACTS, Policy
 from src.db.queries import (EVENT_ITEMS, HIGH_SHORT_INTEREST, LATE_FILING_DAYS, STALE_DAYS, UNTRUSTED_SHARE_ISSUES,
                              index_known_sql,
@@ -88,7 +88,7 @@ def metrics_sql(insider_window_days: int = 90, policy: Policy = "as_last_known",
     else:
         sic_join, keep, no_sic = "", "NOT c.is_financial AND NOT c.is_shell", "c.sic IS NULL"
     return f"""
-    WITH v AS ({valuation_sql(policy, facts, shadow_px)}),
+    WITH v AS ({valuation_sql(policy, facts, shadow_px, lineage_ticker_sql("prices") if lineage else None)}),
     st AS ({share_trend_sql(policy, facts)}),
     b AS ({stored_prices_sql(cluster_buys_sql(insider_window_days)) if lineage else cluster_buys_sql(insider_window_days)})
     SELECT $as_of::DATE AS as_of, ps.ticker, c.name,

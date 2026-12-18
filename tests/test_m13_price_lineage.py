@@ -136,7 +136,7 @@ def test_the_context_leaves_no_trace(con):
 
 
 def test_lineage_sql_outside_the_context_is_refused(con):
-    with pytest.raises(Exception, match="lineage_(copy|stored)"):
+    with pytest.raises(Exception, match="lineage_(copy|stored|series)"):
         con.sql(metrics_sql(90, "as_first_reported", lineage=True), params={"as_of": AS_OF}).fetchall()
 
 
@@ -341,3 +341,116 @@ def test_c6_the_cover_check_keeps_the_dated_symbols(con):
         got = con.execute(f"SELECT ticker FROM prices WHERE cik = {PRED} AND price_date IN "
                           "(DATE '2024-05-31', DATE '2024-06-28') ORDER BY price_date").fetchall()
     assert got == [("OLD",), ("SUCC",)]
+
+
+# --- Codex review round 3 (re-check round 2) -------------------------------------------------
+
+def ranked(con, cont, cik=PRED):
+    from src.screen import Filters, rank_sql
+    with price_lineage(con, cont):
+        rel = con.sql(rank_sql(Filters(), f"({metrics_sql(90, 'as_first_reported', lineage=True)})"), params={"as_of": AS_OF})
+        return {r["cik"]: r for r in (dict(zip(rel.columns, t)) for t in rel.fetchall())}[cik]
+
+
+def own_close(con, day, close, ticker="SUCC", cik=PRED):
+    con.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, ?, ?, ?, 't')",
+                [cik, ticker, day, close])
+
+
+def test_c7_a_proved_symbol_change_does_not_quarantine_the_rank(con):
+    """The return check (C6) reads a proved OLD -> SUCC as one series; the valuation's ticker_change
+    still counted raw tickers, so an eligible pick was quarantined."""
+    from tests.test_m4_screen import add_buy
+    edge(con)
+    add_buy(con, PRED, "buy-1", price=12.0)
+    control = ranked(con, CONT)
+    assert (control["status"], control["issues"]) == ("shortlist", [])
+    stamp(con, "OLD", before="2024-06-01")
+    cont = {(PRED, SUCC): (date(2024, 1, 1), "acc-10k", "quote", (("OLD", date(2024, 5, 31)), ("SUCC", None)))}
+    got = ranked(con, cont)
+    assert (got["status"], got["issues"], got["ticker"]) == ("shortlist", [], "SUCC")
+
+
+def test_c7_an_unproved_symbol_change_is_still_quarantined(con):
+    from tests.test_m4_screen import add_buy
+    edge(con)
+    add_buy(con, PRED, "buy-1", price=12.0)
+    own_close(con, date(2023, 12, 29), 12.0, "ODD")      # inside the year, before the copy starts
+    got = ranked(con, CONT)
+    assert got["status"] == "quarantine" and got["issues"] == ["ticker_change"]
+
+
+@pytest.mark.parametrize("cik", [PRED, SUCC])
+def test_c7_one_stored_symbol_across_the_copy_start_is_not_a_change(con, cik):
+    """SUCC before continuity_from is not proved by the quote, but the symbol never changed."""
+    edge(con)
+    if cik == PRED:
+        own_close(con, date(2024, 1, 2), 30.0)
+    late = {(PRED, SUCC): (date(2024, 6, 1), "acc-10k", "quote", SYMS)}
+    d = AS_OF if cik == PRED else date(2024, 11, 1)
+    assert "ticker_change" not in rows(con, d, continuity=late)[cik]["issues"]
+    con.execute(f"CREATE OR REPLACE TEMP TABLE src AS SELECT {cik} AS cik, DATE '2024-05-31' AS as_of, "
+                "DATE '2024-01-02' AS price_date, 30.0 AS close_raw")
+    own_close(con, date(2024, 6, 28), 28.0, cik=SUCC)
+    own_close(con, date(2024, 7, 1), 28.0, cik=SUCC)
+    with price_lineage(con, late):
+        got = con.execute(f"SELECT ret_1m, price_break_1m FROM ({returns_sql('src', lineage=True)})").fetchone()
+    assert got == (pytest.approx(28.0 / 30.0 - 1), False)
+
+
+def scoped(con, sql):
+    with price_lineage(con, CONT):
+        return con.execute(sql).fetchall()
+
+
+def only_the_october_close(con):
+    edge(con)
+    con.execute(f"DELETE FROM prices WHERE cik = {SUCC} AND price_date < DATE '2024-10-31'")
+
+
+def test_c8_a_later_successor_close_does_not_erase_the_predecessors_own(con):
+    only_the_october_close(con)
+    own_close(con, AS_OF, 12.0)
+    assert rows(con)[PRED]["close_raw"] == 12.0
+    assert scoped(con, f"SELECT price_date, close_raw FROM prices WHERE cik = {PRED} ORDER BY 1") == [
+        (AS_OF, 12.0), (date(2024, 10, 31), 15.0)]
+
+
+def test_c8_a_shared_date_has_one_close_and_a_gap_in_the_copy_is_filled(con):
+    edge(con)
+    own_close(con, date(2024, 8, 30), 11.0)              # the copy has $12 that day: it wins
+    own_close(con, date(2024, 10, 15), 14.0)             # the copy has none that day
+    own_close(con, date(2024, 10, 16), 99.0, "PRED")     # not a proved symbol, inside the copied series
+    assert scoped(con, f"SELECT price_date, close_raw FROM prices WHERE cik = {PRED} "
+                       "AND price_date >= DATE '2024-08-30' AND price_date NOT IN "
+                       f"(SELECT price_date FROM lineage_stored_prices WHERE cik = {SUCC} AND price_date > DATE '2024-08-30') "
+                       "ORDER BY 1") == [(date(2024, 8, 30), 12.0), (date(2024, 10, 15), 14.0)]
+
+
+def test_c8_an_unproved_own_series_stays_available_but_separate(con):
+    """Before the copy's first close the predecessor's own series is all there is, so it is kept
+    whatever its symbol; a return from it into the copied series is still a break."""
+    from src.backtest import returns_sql
+    only_the_october_close(con)
+    own_close(con, AS_OF, 12.0, "PRED")
+    own_close(con, date(2024, 11, 1), 15.0, cik=SUCC)
+    assert rows(con)[PRED]["close_raw"] == 12.0
+    con.execute(f"CREATE OR REPLACE TEMP TABLE src AS SELECT {PRED} AS cik, DATE '2024-09-30' AS as_of, "
+                "DATE '2024-09-03' AS price_date, 12.0 AS close_raw")
+    with price_lineage(con, CONT):
+        assert con.execute(f"SELECT ret_1m, price_break_1m FROM ({returns_sql('src', lineage=True)})").fetchone() == (None, True)
+
+
+def test_c8_an_own_action_follows_the_close_it_belongs_to(con):
+    only_the_october_close(con)
+    own_close(con, AS_OF, 12.0)
+    con.executemany("INSERT INTO dividends VALUES (?, ?, ?, 'yahoo')", [
+        (PRED, date(2024, 9, 10), 0.5),                                          # the own close's span: kept
+        (PRED, date(2024, 9, 20), 0.6), (SUCC, date(2024, 9, 20), 0.6),          # under both CIKs: once
+        (PRED, date(2024, 11, 5), 0.7)])                                         # the copy's span, not in the copy
+    con.execute("INSERT INTO splits VALUES (?, DATE '2024-09-10', 2.0, 'yahoo')", [PRED])
+    con.execute("INSERT INTO price_actions_held VALUES (?, 'split', DATE '2024-09-10', 2.0, 'SUCC', 'yahoo', now())", [PRED])
+    assert scoped(con, f"SELECT ex_date, amount_raw FROM dividends WHERE cik = {PRED} ORDER BY 1") == [
+        (date(2024, 9, 10), 0.5), (date(2024, 9, 20), 0.6)]
+    assert scoped(con, f"SELECT ex_date FROM splits WHERE cik = {PRED}") == [(date(2024, 9, 10),)]
+    assert scoped(con, f"SELECT ex_date FROM price_actions_held WHERE cik = {PRED}") == [(date(2024, 9, 10),)]
