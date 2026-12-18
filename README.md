@@ -311,7 +311,9 @@ a health report (stdout, and `Reports/Health.md` in the vault). The report lists
 row counts against the previous run, and warnings for: a step that failed, a table that shrank,
 failed Form 4 or price ledger entries, a stale latest price (more than 4 days old after a run
 that refreshed prices; more than 8 on a daily without a vault, which does not), SEC throttling, and a
-backup that did not happen.
+backup that did not happen. After a price refresh it also shows how many of the refreshed companies
+have a close for the expected session, and warns when more than 1% do not: the provider can answer
+for every company and still leave that session out (2026-12-17: 2,412 of 4,177).
 
 The weekday daily republishes the dashboard on that day's closes. It runs `ingest form4
 --strict`, then `ingest prices --strict`. Each fails its step if any filing or company failed;

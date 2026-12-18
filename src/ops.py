@@ -37,6 +37,9 @@ ROOM = 1.05                 # free space needed on the backup disk, as a multipl
 STALE_RUN_DAYS = {"weekly": 4, "daily": 8}
 REFRESHED_STALE_DAYS = 4
 PRICE_STEPS = (["ingest", "prices"], ["ingest", "all"])
+# A refresh that leaves more than this share of the companies it covers with no close for the expected
+# session gets a warning. Normal nights miss 2-16 of 4,177 (halted, acquired); 2026-12-17 missed 2,412.
+PRICE_GAP = 0.01
 DRIFT = 0.01                # a table that shrinks by more than this in one run gets a warning
 LEDGERS = ("loaded_filings", "form4_filings", "filing_sections")   # never shrink: any drop is a warning
 BACKUP_NAME = re.compile(r"^edgar-\d{4}-\d{2}-\d{2}\.duckdb$")
@@ -187,6 +190,28 @@ def _refreshed_prices(steps: list[dict]) -> bool:
     return any(s["status"] == "ok" and s["name"].split()[:2] in PRICE_STEPS for s in steps)
 
 
+def price_coverage(con, today: date, steps: list[dict]) -> dict | None:
+    """After a run that refreshed prices: the companies with a stored close that the refresh covers
+    (prices.universe), and how many have a close for the expected session (calendar.last_session).
+    A provider can answer for every company and leave that session out for most of them; the step is
+    then ok and the newest close in the table looks current (2026-12-15 and 12-17)."""
+    from src.db.calendar import last_session
+    from src.ingestion.prices import universe
+    if not _refreshed_prices(steps):
+        return None
+    session = last_session(today)
+    n, fresh = con.execute(
+        "SELECT count(*), count(*) FILTER (WHERE fresh) FROM (SELECT bool_or(price_date = $d) AS fresh FROM prices "
+        "WHERE cik IN (SELECT unnest($ciks)) GROUP BY cik)",
+        {"d": session, "ciks": [c for c, _, _ in universe(con)]}).fetchall()[0]
+    return {"session": session, "companies": n, "fresh": fresh, "missing": n - fresh} if n else None
+
+
+def _coverage_text(c: dict) -> str:
+    return (f"{c['fresh']:,} of {c['companies']:,} companies have a close for the {c['session']} session, "
+            f"{c['missing']:,} missing")
+
+
 def facts_daily_warnings(con, today: date, started: datetime | None) -> list[str]:
     """M12 item 11: what the daily facts step left undone, and replacements a bulk was refused."""
     from src.ingestion.facts_daily import NOT_YET
@@ -255,6 +280,9 @@ def _warnings(con, today: date, counts: dict, before: dict, steps: list[dict], t
         w.append("no prices in the database")
     elif (today - latest).days > (REFRESHED_STALE_DAYS if _refreshed_prices(steps) else STALE_RUN_DAYS[job]):
         w.append(f"latest price is {latest} ({(today - latest).days} days old)")
+    cover = price_coverage(con, today, steps)
+    if cover and cover["missing"] > cover["companies"] * PRICE_GAP:
+        w.append(f"price coverage: {_coverage_text(cover)} (stale_price holds them back)")
     if throttled:
         w.append(f"SEC throttled {throttled} requests (backed off and retried)")
     if dropped:
@@ -292,7 +320,7 @@ def run_steps(con: duckdb.DuckDBPyConnection, job: str, steps: list[tuple[str, C
     warnings = _warnings(con, today, counts, before, results, n_throttled, dropped(), backup, job, started)
     r = {"job": job, "started": started, "finished": datetime.now(), "status": "failed" if failed else "ok",
          "steps": results, "counts": counts, "before": before, "throttled": n_throttled, "backup": backup,
-         "warnings": warnings}
+         "warnings": warnings, "price_coverage": price_coverage(con, today, results)}
     con.execute("INSERT INTO run_log VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [started, r["finished"], job, r["status"], json.dumps(results), json.dumps(counts), n_throttled,
                  json.dumps(backup) if backup else None, json.dumps(warnings)])
@@ -307,6 +335,8 @@ def render_health(r: dict) -> str:
     lines += ["", "## Steps", "", "| Step | Status | Seconds | Message |", "|---|---|---|---|"]
     lines += [f"| {s['name']} | {s['status']} | {s['seconds']} | {(s['message'] or '').replace('|', '/')} |"
               for s in r["steps"]]
+    if r.get("price_coverage"):
+        lines += ["", "## Price coverage", "", _coverage_text(r["price_coverage"]) + "."]
     if r["backup"]:
         b = r["backup"]
         lines += ["", "## Backup", "", f"{b['status']}: {b['message']}"
