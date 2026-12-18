@@ -33,6 +33,7 @@ import numpy as np
 from src import nt8k_check
 from src.backtest import VARIANTS
 from src.db.queries import EVENT_ITEMS, STAKE_RECENT_DAYS, index_known_sql
+from src.ingestion.macro import forward_macro
 from src.screen import informational_sql, rank_sql
 
 BLOCK, DRAWS, SEED, ALPHA = 12, 10_000, 20261130, 0.05
@@ -489,6 +490,7 @@ def forward(con: duckdb.DuckDBPyConnection, as_of: date, helped: list[str], *, c
     rec = forward_record(picks, lab, helped, top_n(con, "m13f_value", as_of), as_of=as_of, commit=commit,
                          db_sha256=db_sha256)
     rec["provenance"] = provenance(con)
+    rec["macro"] = forward_macro(con, as_of)                # descriptive only: picks and order never read it
     return rec
 
 
