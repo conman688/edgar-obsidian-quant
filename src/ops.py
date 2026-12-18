@@ -38,7 +38,8 @@ STALE_RUN_DAYS = {"weekly": 4, "daily": 8}
 REFRESHED_STALE_DAYS = 4
 PRICE_STEPS = (["ingest", "prices"], ["ingest", "all"])
 # A refresh that leaves more than this share of the companies it covers with no close for the expected
-# session gets a warning. Normal nights miss 2-16 of 4,177 (halted, acquired); 2026-12-17 missed 2,412.
+# session gets a warning. A normal night adds a close for all but about 20 of 4,180 (halted, acquired);
+# 2026-12-17 left out 2,412 of 4,177.
 PRICE_GAP = 0.01
 DRIFT = 0.01                # a table that shrinks by more than this in one run gets a warning
 LEDGERS = ("loaded_filings", "form4_filings", "filing_sections")   # never shrink: any drop is a warning
@@ -190,21 +191,27 @@ def _refreshed_prices(steps: list[dict]) -> bool:
     return any(s["status"] == "ok" and s["name"].split()[:2] in PRICE_STEPS for s in steps)
 
 
-def price_coverage(con, today: date, steps: list[dict]) -> dict | None:
-    """After a run that refreshed prices: the companies with a stored close that the refresh covers
-    (prices.universe), and how many have a close for the expected session (calendar.last_session).
-    A provider can answer for every company and leave that session out for most of them; the step is
-    then ok and the newest close in the table looks current (2026-12-15 and 12-17)."""
+def price_coverage(con, today: date) -> dict | None:
+    """The companies a price refresh covers (prices.universe: company and primary ticker) that have a
+    stored close, and how many have a close under that ticker for the expected session
+    (calendar.last_session). A provider can answer for every company and leave that session out for
+    most of them; the step is then ok and the newest close in the table looks current (2026-12-17).
+    run_steps calls it right after the price step: a later step (facts-daily) can add companies the
+    refresh never asked for."""
     from src.db.calendar import last_session
     from src.ingestion.prices import universe
-    if not _refreshed_prices(steps):
-        return None
-    session = last_session(today)
+    session, targets = last_session(today), universe(con)
     n, fresh = con.execute(
-        "SELECT count(*), count(*) FILTER (WHERE fresh) FROM (SELECT bool_or(price_date = $d) AS fresh FROM prices "
-        "WHERE cik IN (SELECT unnest($ciks)) GROUP BY cik)",
-        {"d": session, "ciks": [c for c, _, _ in universe(con)]}).fetchall()[0]
-    return {"session": session, "companies": n, "fresh": fresh, "missing": n - fresh} if n else None
+        "SELECT count(*), count(*) FILTER (WHERE fresh) FROM ("
+        "SELECT bool_or(p.price_date = $d AND p.ticker = u.ticker) AS fresh "
+        "FROM (SELECT unnest($ciks) AS cik, unnest($tickers) AS ticker) u JOIN prices p ON p.cik = u.cik "
+        "GROUP BY u.cik)",
+        {"d": session, "ciks": [c for c, _, _ in targets], "tickers": [t for _, t, _ in targets]}).fetchall()[0]
+    return {"session": str(session), "companies": n, "fresh": fresh, "missing": n - fresh} if n else None
+
+
+def _coverage(steps: list[dict]) -> dict | None:
+    return next((s["price_coverage"] for s in steps if s.get("price_coverage")), None)
 
 
 def _coverage_text(c: dict) -> str:
@@ -280,9 +287,9 @@ def _warnings(con, today: date, counts: dict, before: dict, steps: list[dict], t
         w.append("no prices in the database")
     elif (today - latest).days > (REFRESHED_STALE_DAYS if _refreshed_prices(steps) else STALE_RUN_DAYS[job]):
         w.append(f"latest price is {latest} ({(today - latest).days} days old)")
-    cover = price_coverage(con, today, steps)
+    cover = _coverage(steps)
     if cover and cover["missing"] > cover["companies"] * PRICE_GAP:
-        w.append(f"price coverage: {_coverage_text(cover)} (stale_price holds them back)")
+        w.append(f"price coverage: {_coverage_text(cover)}")
     if throttled:
         w.append(f"SEC throttled {throttled} requests (backed off and retried)")
     if dropped:
@@ -313,6 +320,8 @@ def run_steps(con: duckdb.DuckDBPyConnection, job: str, steps: list[tuple[str, C
             message = (str(e.code) if isinstance(e, SystemExit) else f"{type(e).__name__}: {e}")[:500]
         results.append({"name": name, "status": status, "seconds": round(time.monotonic() - t0, 1),
                         "message": message})
+        if _refreshed_prices(results[-1:]):
+            results[-1]["price_coverage"] = price_coverage(con, today)
     counts = table_counts(con)
     prev = con.execute("SELECT counts FROM run_log ORDER BY started DESC LIMIT 1").fetchall()
     before = json.loads(prev[0][0]) if prev else {}
@@ -320,7 +329,7 @@ def run_steps(con: duckdb.DuckDBPyConnection, job: str, steps: list[tuple[str, C
     warnings = _warnings(con, today, counts, before, results, n_throttled, dropped(), backup, job, started)
     r = {"job": job, "started": started, "finished": datetime.now(), "status": "failed" if failed else "ok",
          "steps": results, "counts": counts, "before": before, "throttled": n_throttled, "backup": backup,
-         "warnings": warnings, "price_coverage": price_coverage(con, today, results)}
+         "warnings": warnings}
     con.execute("INSERT INTO run_log VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [started, r["finished"], job, r["status"], json.dumps(results), json.dumps(counts), n_throttled,
                  json.dumps(backup) if backup else None, json.dumps(warnings)])
@@ -335,8 +344,8 @@ def render_health(r: dict) -> str:
     lines += ["", "## Steps", "", "| Step | Status | Seconds | Message |", "|---|---|---|---|"]
     lines += [f"| {s['name']} | {s['status']} | {s['seconds']} | {(s['message'] or '').replace('|', '/')} |"
               for s in r["steps"]]
-    if r.get("price_coverage"):
-        lines += ["", "## Price coverage", "", _coverage_text(r["price_coverage"]) + "."]
+    if cover := _coverage(r["steps"]):
+        lines += ["", "## Price coverage", "", _coverage_text(cover) + ", right after the price step."]
     if r["backup"]:
         b = r["backup"]
         lines += ["", "## Backup", "", f"{b['status']}: {b['message']}"
