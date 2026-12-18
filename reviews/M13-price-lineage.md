@@ -238,6 +238,10 @@ passed. Lineage, M5 backtest, replay, M4 screen and survivorship tests: 138 pass
   the return break. Without that, one symbol stored on both sides of `copy_from` read as a change. I
   found this while fixing C7; C6 had the same flaw in the return check.
 - The cover-page match still reads the dated symbol.
+- Without lineage, the panel SQL is the same text as before. CI caught an edited SQL comment at
+  1708b78 (the pinned test in `tests/test_m12_insider_sells.py`); the text is restored and the pin is
+  unchanged. `returns_sql` without lineage now has a `series` column equal to the ticker: its text
+  changed, its result did not.
 - Tests:
   - `test_c7_a_proved_symbol_change_does_not_quarantine_the_rank`: your case. The single-symbol
     control and the proved OLD to SUCC change are both `shortlist` with no issues. It failed first
