@@ -108,3 +108,33 @@ def test_coverage_survives_a_later_step_that_fails():
         raise ConnectionError("SEC unreachable")
     r = ops.run_steps(seeded(3, 1), "daily", [(PRICES, lambda: None), ("ingest facts-daily", down)], THU)
     assert r["status"] == "failed" and len(gap(r)) == 1
+
+
+def test_c1_a_failed_coverage_query_is_a_warning_not_the_end_of_the_run(monkeypatch):
+    """Review C1: the count is a diagnostic. When it cannot be taken, the later steps still run, the
+    run is logged, and Health names the error instead of a count."""
+    import duckdb
+
+    def broken(con, today):
+        raise duckdb.OutOfMemoryException("could not allocate\nblock")
+    monkeypatch.setattr(ops, "price_coverage", broken)
+    con, synced = seeded(3, 3), []
+    r = ops.run_steps(con, "daily", [(PRICES, lambda: None), ("sync-vault", lambda: synced.append(1))], THU)
+    assert synced == [1] and r["status"] == "ok" and [s["status"] for s in r["steps"]] == ["ok", "ok"]
+    assert gap(r) == ["price coverage: not measured, OutOfMemoryException: could not allocate block"]
+    md = ops.render_health(r)
+    assert "## Price coverage" in md and "not measured, OutOfMemoryException" in md and "companies have a close" not in md
+    (status, steps, warnings), = con.execute("SELECT status, steps, warnings FROM run_log").fetchall()
+    assert status == "ok" and json.loads(warnings) == r["warnings"]
+    assert json.loads(steps)[0]["price_coverage"] == {"error": "OutOfMemoryException: could not allocate block"}
+
+
+def test_c1_a_real_query_error_leaves_the_connection_usable():
+    """The same through DuckDB itself: the query fails, the connection and the next step do not."""
+    con, seen = seeded(3, 3), []
+    con.execute("ALTER TABLE tickers RENAME COLUMN exchange TO exchange_gone")
+    r = ops.run_steps(con, "daily", [(PRICES, lambda: None),
+                                     ("sync-vault", lambda: seen.append(con.execute("SELECT 1").fetchone()))], THU)
+    assert seen == [(1,)] and r["status"] == "ok"
+    assert len(gap(r)) == 1 and "not measured, BinderException" in gap(r)[0]
+    assert con.execute("SELECT count(*) FROM run_log").fetchone() == (1,)

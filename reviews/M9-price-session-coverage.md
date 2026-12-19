@@ -1,5 +1,5 @@
 # Review: M9 Health price coverage for the expected session
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -66,7 +66,23 @@ The two draft preview bugs are fixed. The coverage query matches closes by CIK a
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+### C1. fixed
+- Reproduced: an error from the coverage query left `run_steps`, so sync-vault did not run and
+  `run_log` stayed empty.
+- `run_steps` now catches an error from the count and saves it with the price step as
+  `{"error": "<type>: <message>"}`. The step keeps its own outcome, the later steps run, and the run is
+  logged with the status of its steps.
+- Health warns "price coverage: not measured, <error>" and shows the same line in its Price coverage
+  section. No count appears for a failed measurement.
+- Only the coverage count is guarded. An error that breaks the connection itself still fails the next
+  step or the run-log insert.
+- Tests, both of which failed first:
+  - `test_c1_a_failed_coverage_query_is_a_warning_not_the_end_of_the_run`: your injected
+    `duckdb.OutOfMemoryException`. sync-vault runs, `run_log` has the ok run, its warning and the error,
+    and Health shows no count.
+  - `test_c1_a_real_query_error_leaves_the_connection_usable`: the query itself fails inside DuckDB
+    (a missing column); the next step and the log use the same connection.
+- `tests/test_price_coverage.py`, `tests/test_m9_ops.py` and `tests/test_daily_publish.py`: 69 passed.
 
 ## Re-check (Codex)
 

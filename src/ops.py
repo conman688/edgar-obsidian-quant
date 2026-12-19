@@ -215,6 +215,8 @@ def _coverage(steps: list[dict]) -> dict | None:
 
 
 def _coverage_text(c: dict) -> str:
+    if "error" in c:
+        return f"not measured, {c['error']}"
     return (f"{c['fresh']:,} of {c['companies']:,} companies have a close for the {c['session']} session, "
             f"{c['missing']:,} missing")
 
@@ -288,7 +290,7 @@ def _warnings(con, today: date, counts: dict, before: dict, steps: list[dict], t
     elif (today - latest).days > (REFRESHED_STALE_DAYS if _refreshed_prices(steps) else STALE_RUN_DAYS[job]):
         w.append(f"latest price is {latest} ({(today - latest).days} days old)")
     cover = _coverage(steps)
-    if cover and cover["missing"] > cover["companies"] * PRICE_GAP:
+    if cover and ("error" in cover or cover["missing"] > cover["companies"] * PRICE_GAP):
         w.append(f"price coverage: {_coverage_text(cover)}")
     if throttled:
         w.append(f"SEC throttled {throttled} requests (backed off and retried)")
@@ -321,7 +323,11 @@ def run_steps(con: duckdb.DuckDBPyConnection, job: str, steps: list[tuple[str, C
         results.append({"name": name, "status": status, "seconds": round(time.monotonic() - t0, 1),
                         "message": message})
         if _refreshed_prices(results[-1:]):
-            results[-1]["price_coverage"] = price_coverage(con, today)
+            # A diagnostic: if it cannot be taken, Health says so and the run goes on (review C1).
+            try:
+                results[-1]["price_coverage"] = price_coverage(con, today)
+            except Exception as e:
+                results[-1]["price_coverage"] = {"error": " ".join(f"{type(e).__name__}: {e}".split())[:500]}
     counts = table_counts(con)
     prev = con.execute("SELECT counts FROM run_log ORDER BY started DESC LIMIT 1").fetchall()
     before = json.loads(prev[0][0]) if prev else {}
@@ -345,7 +351,7 @@ def render_health(r: dict) -> str:
     lines += [f"| {s['name']} | {s['status']} | {s['seconds']} | {(s['message'] or '').replace('|', '/')} |"
               for s in r["steps"]]
     if cover := _coverage(r["steps"]):
-        lines += ["", "## Price coverage", "", _coverage_text(cover) + ", right after the price step."]
+        lines += ["", "## Price coverage", "", _coverage_text(cover) + ("" if "error" in cover else ", right after the price step.")]
     if r["backup"]:
         b = r["backup"]
         lines += ["", "## Backup", "", f"{b['status']}: {b['message']}"
