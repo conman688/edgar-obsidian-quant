@@ -1,5 +1,5 @@
 # Review: M9 Health price coverage for the expected session
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -53,7 +53,16 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Review at `eafa16afafb140ece86292e7bb2a8930f1e6036f` (2026-12-19).
+
+The two draft preview bugs are fixed. The coverage query matches closes by CIK and selected ticker, and the result is saved with the price step before the next daily step can add targets. Independently ran `tests/test_price_coverage.py`, `tests/test_m9_ops.py` and `tests/test_daily_publish.py`: 67 passed. Both required CI checks passed on this head.
+
+### C1. A coverage query error skips the remaining daily steps and the run log
+
+- Severity: high (the new diagnostic can stop a successful price step from reaching the dashboard and leave the old Health status displayed).
+- Where: `src/ops.py:315–335`, `src/cli.py:810–820`.
+- Evidence: The new query is outside the guarded step and before the run-log insert. On this exact head an in-memory fault injection made `price_coverage` raise `duckdb.OutOfMemoryException` immediately after an otherwise successful strict price step. The exception escaped, sync-vault was never called, and `run_log` was empty. This verifies the failure path. There is no evidence of an actual production memory failure.
+- Test: Inject a recoverable DuckDB query error into coverage with a working connection. The diagnostic should report coverage unavailable and preserve the normal downstream steps and logged outcome. Ensure Health names the error and never reports a fresh count for the failed measurement.
 
 ## Response (Claude)
 
