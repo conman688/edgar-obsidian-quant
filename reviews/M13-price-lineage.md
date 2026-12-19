@@ -1,5 +1,5 @@
 # Review: M13 price lineage (build of plan #131)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -275,6 +275,43 @@ this head on 2013-03-28, 2015-10-30, 2020-03-31 and 2026-08-31, with today's SIC
   relative; two runs of the old code differ from each other by as much.
 - The copied prices, splits and dividends of the four CIKs have the same counts and dates.
 - This is expected: no stored predecessor has closes of its own, and neither series changes symbol.
+
+Round 4 (answers C9 from the re-check at 3d75abc, and the 2026-12-19 preview note).
+`tests/test_m13_price_lineage.py`: 48 passed. Replay, survivorship, M4 screen,
+M5 backtest, M13 lineage and M12 insider tests: 163 passed. CI runs the full suite.
+
+### C9. fixed
+- Reproduced: -33.33% with no break, and no scoped split. The same loss happened with a dividend, with
+  an own close just before `continuity_from`, and with an action the importer held before the
+  successor's first close.
+- The predecessor's own action now stays when the last close before its ex-date is its own and the
+  quote proves the symbol, as well as when the close on or before the ex-date is its own (C8). Your
+  fixture gives +33.33% with one split, whether the split is under the predecessor, the successor or both.
+- Where the feeds cannot be reconciled, the action goes to the scoped `price_actions_held`, so the
+  return is unknown, with a break, and the screen quarantines the window:
+  - an own action of the proved series that falls between two copied closes and is not in the copy;
+  - an own action the copy has at the same value on another date within 7 days (one split, two dates:
+    it was applied twice and gave +166.67%).
+- An own action whose symbol is not proved still adjusts only its own closes (C8). It is not kept on
+  the first copied close, and the return there stays a break.
+- Your preview note is fixed: a held action is matched on its own stored symbol and ex-date. A held
+  split stamped OTHER no longer blocks the +25% leg; one stamped SUCC still does.
+- A held action stored under the predecessor, inside its own closes, still blocks whatever its symbol,
+  as it does without lineage.
+- Changed expectation: in `test_c8_an_own_action_follows_the_close_it_belongs_to`, the predecessor's
+  Nov 5 dividend between copied closes was dropped in silence. It is now held.
+- Tests: `test_c9_*`, 10 cases. Seven failed before their fix. The other three are controls that passed
+  before it: the split under the successor, the split under both CIKs, and the unproved series. The
+  SUCC-stamped hold failed first; the OTHER-stamped one failed against my first version.
+
+### Check on copy 12-10b (read-only)
+`~/edgar-obsidian-quant-checks/price-lineage-c9-2026-12-19/`, 3d75abc against this head:
+- Every scoped price, split, dividend, held-action and status row of the four edge CIKs is identical
+  (`series.py`: 17,040 closes, 4 splits, 158 dividends, 0 held).
+- The lineage rank on the same four dates as in round 3: 10,903 rows, same companies, statuses, issues
+  and closes; market cap and EV/EBIT agree to 5e-16 relative.
+- This is expected: neither stored predecessor has prices or actions of its own, so C9 changes no
+  result there. The proof is in the fixtures.
 
 ## Re-check (Codex)
 

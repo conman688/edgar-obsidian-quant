@@ -447,10 +447,97 @@ def test_c8_an_own_action_follows_the_close_it_belongs_to(con):
     con.executemany("INSERT INTO dividends VALUES (?, ?, ?, 'yahoo')", [
         (PRED, date(2024, 9, 10), 0.5),                                          # the own close's span: kept
         (PRED, date(2024, 9, 20), 0.6), (SUCC, date(2024, 9, 20), 0.6),          # under both CIKs: once
-        (PRED, date(2024, 11, 5), 0.7)])                                         # the copy's span, not in the copy
+        (PRED, date(2024, 11, 5), 0.7)])                                         # the copy's span, not in the copy: held (C9)
     con.execute("INSERT INTO splits VALUES (?, DATE '2024-09-10', 2.0, 'yahoo')", [PRED])
     con.execute("INSERT INTO price_actions_held VALUES (?, 'split', DATE '2024-09-10', 2.0, 'SUCC', 'yahoo', now())", [PRED])
     assert scoped(con, f"SELECT ex_date, amount_raw FROM dividends WHERE cik = {PRED} ORDER BY 1") == [
         (date(2024, 9, 10), 0.5), (date(2024, 9, 20), 0.6)]
     assert scoped(con, f"SELECT ex_date FROM splits WHERE cik = {PRED}") == [(date(2024, 9, 10),)]
-    assert scoped(con, f"SELECT ex_date FROM price_actions_held WHERE cik = {PRED}") == [(date(2024, 9, 10),)]
+    assert scoped(con, f"SELECT ex_date, kind FROM price_actions_held WHERE cik = {PRED} ORDER BY 1") == [
+        (date(2024, 9, 10), "split"), (date(2024, 11, 5), "dividend")]
+
+
+# --- Codex review round 4 (re-check round 3) -------------------------------------------------
+
+OCT31 = date(2024, 10, 31)
+
+
+def boundary(con, ticker="SUCC", own_day=AS_OF):
+    """Review C9: the proved series' $12 close is stored under the predecessor, then two $8 closes
+    under the successor. A 2-for-1 split on the first copied close makes that +33.33%."""
+    edge(con)
+    con.execute("DELETE FROM prices WHERE cik IN (?, ?)", [PRED, SUCC])
+    own_close(con, own_day, 12.0, ticker)
+    own_close(con, OCT31, 8.0, cik=SUCC)
+    own_close(con, date(2024, 11, 1), 8.0, cik=SUCC)
+
+
+def split(con, cik, day=OCT31, ratio=2.0):
+    con.execute("INSERT INTO splits VALUES (?, ?, ?, 'yahoo')", [cik, day, ratio])
+
+
+def one_month(con, entry=AS_OF, as_of=date(2024, 9, 30), close=12.0, cont=CONT):
+    """(ret_1m, price_break_1m) of the predecessor's leg, and its scoped split dates."""
+    con.execute(f"CREATE OR REPLACE TEMP TABLE src AS SELECT {PRED} AS cik, DATE '{as_of}' AS as_of, "
+                f"DATE '{entry}' AS price_date, {close} AS close_raw")
+    with price_lineage(con, cont):
+        got = con.execute(f"SELECT ret_1m, price_break_1m FROM ({returns_sql('src', lineage=True)})").fetchone()
+        days = [d for (d,) in con.execute(f"SELECT ex_date FROM splits WHERE cik = {PRED} ORDER BY 1").fetchall()]
+    return *got, days
+
+
+@pytest.mark.parametrize("ciks", [[PRED], [SUCC], [PRED, SUCC]])
+def test_c9_a_split_on_the_first_copied_close_counts_once_under_either_cik(con, ciks):
+    boundary(con)
+    for c in ciks:
+        split(con, c)
+    assert one_month(con) == (pytest.approx(8.0 / 6.0 - 1), False, [OCT31])
+
+
+def test_c9_a_dividend_on_the_first_copied_close_counts(con):
+    boundary(con)
+    con.execute("INSERT INTO dividends VALUES (?, ?, 0.6, 'yahoo')", [PRED, OCT31])
+    assert one_month(con)[:2] == (pytest.approx(8.6 / 12.0 - 1), False)
+
+
+def test_c9_the_own_close_may_be_before_continuity_from(con):
+    """The close before the split is outside the copy window; its symbol is the same, so the return
+    check sees one series and the split must count."""
+    boundary(con)
+    split(con, PRED)
+    late = {(PRED, SUCC): (date(2024, 10, 1), "acc-10k", "quote", SYMS)}
+    assert one_month(con, cont=late) == (pytest.approx(8.0 / 6.0 - 1), False, [OCT31])
+
+
+def test_c9_an_unproved_series_does_not_contribute_its_action(con):
+    boundary(con, "PRED")
+    split(con, PRED)
+    assert one_month(con) == (None, True, [])
+    assert scoped(con, f"SELECT count(*) FROM price_actions_held WHERE cik = {PRED}") == [(0,)]
+
+
+def test_c9_a_split_only_the_predecessor_has_between_copied_closes_leaves_the_return_unknown(con):
+    """Both closes are the successor's and its feed has no split: the two feeds disagree about one
+    proved series, so the action is held, never dropped in silence."""
+    boundary(con)
+    own_close(con, AS_OF, 12.0, cik=SUCC)
+    split(con, PRED)
+    assert one_month(con) == (None, True, [])
+    assert scoped(con, f"SELECT kind, ex_date, value FROM price_actions_held WHERE cik = {PRED}") == [("split", OCT31, 2.0)]
+
+
+def test_c9_one_split_dated_differently_by_the_two_feeds_is_not_applied_twice(con):
+    boundary(con)
+    split(con, SUCC)
+    split(con, PRED, date(2024, 10, 30))
+    assert one_month(con) == (None, True, [OCT31])
+
+
+@pytest.mark.parametrize("ticker, want", [("SUCC", (None, True)), ("OTHER", (pytest.approx(0.25), False))])
+def test_c9_a_held_action_before_the_successors_first_close_blocks_only_its_own_class(con, ticker, want):
+    """The importer holds an action dated before a company's first close. With the predecessor's close
+    before it, that action is inside the proved series, unless its own symbol is not the proved one."""
+    boundary(con)
+    con.execute("UPDATE prices SET close_raw = 15.0 WHERE cik = ?", [SUCC])
+    con.execute("INSERT INTO price_actions_held VALUES (?, 'split', DATE '2024-10-15', 2.0, ?, 'yahoo', now())", [SUCC, ticker])
+    assert one_month(con)[:2] == want

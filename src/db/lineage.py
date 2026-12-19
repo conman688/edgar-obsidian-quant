@@ -169,8 +169,9 @@ def lineage_facts_sql(policy: str = "as_first_reported") -> str:
 
 # Tables keyed by CIK that describe one price series. Inside price_lineage a temp view of the same
 # name shadows each (DuckDB resolves the temp catalog first, in macros too: split_factor).
-SERIES_TABLES = {"prices": "price_date", "splits": "ex_date", "dividends": "ex_date",
-                 "price_actions_held": "ex_date"}
+SERIES_TABLES = ("prices", "splits", "dividends", "price_actions_held")
+# One action that two feeds date differently: the same value within this many days (review C9).
+SAME_ACTION_DAYS = 7
 
 
 def base_table(con: duckdb.DuckDBPyConnection, table: str) -> str:
@@ -197,11 +198,15 @@ def price_lineage(con: duckdb.DuckDBPyConnection,
     An edge qualifies with a 1:1 ratio, complete succession and cover evidence, and a continuity
     quote whose current symbol is one of the edge's class symbols and the successor series' ticker.
     Only closes stamped with a symbol the quote proves on their date are copied (review C2); an
-    action is copied when the successor's close on or before its ex-date is. Each CIK has one status row
-    and at most one close or action per key: where both have one the copy wins (review C1). The
+    action is copied when its symbol is proved on its ex-date: a held action's own, else that of the
+    successor's close on or before it (with none, the first one after). Each CIK has one status row and
+    at most one close or action per key: where both have one the copy wins (review C1). The
     predecessor's own close is kept where the copy has none to replace it (review C8): any symbol
     before the copy's first close, after it only a symbol the quote proves. So a close is never dropped
-    because of a later one. Its own action is kept when the close on or before its ex-date is its own.
+    because of a later one. Its own action is kept when the close on or before its ex-date is its own,
+    or the last close before it is and the quote proves the symbol (review C9: the copy starts on the
+    ex-date). Any other own action of the proved series, and one the copy has within SAME_ACTION_DAYS at
+    the same value, is held: the feeds disagree, so a return across it is unknown, never silently wrong.
     Temp objects only: the stored tables are untouched, and all are dropped on exit.
     The insider price check reads the stored closes (`stored_prices_sql`, review C3)."""
     cont = seed_continuity() if continuity is None else continuity
@@ -243,33 +248,68 @@ def price_lineage(con: duckdb.DuckDBPyConnection,
             WHERE {bound}""")
         created.append("TABLE lineage_prices")
         con.execute("DELETE FROM lineage_copy WHERE predecessor_cik NOT IN (SELECT cik FROM lineage_prices)")
-        # Review C8: the predecessor's own closes from copy_from on that no copied close replaces.
+        # Review C8: the predecessor's own closes that no copied close replaces.
         con.execute(f"""INSERT INTO lineage_prices
             SELECT p.*, TRUE FROM {base["prices"]} p
-            JOIN lineage_copy c ON p.cik = c.predecessor_cik AND p.price_date >= c.copy_from
+            JOIN lineage_copy c ON p.cik = c.predecessor_cik
             JOIN (SELECT cik, min(price_date) AS first_copied FROM lineage_prices GROUP BY cik) f ON f.cik = p.cik
             WHERE (p.price_date < f.first_copied OR {bound})
               AND NOT EXISTS (SELECT 1 FROM lineage_prices x WHERE x.cik = p.cik AND x.price_date = p.price_date)""")
-        for t, day in SERIES_TABLES.items():
-            if t == "prices":
-                copied = "SELECT * EXCLUDE (own) FROM lineage_prices"
-            else:   # an action of the proved series: the successor's close on or before it is bound
-                copied = f"""SELECT x.* REPLACE (c.predecessor_cik AS cik) FROM {base[t]} x
-                JOIN lineage_copy c ON x.cik = c.successor_cik AND x.{day} >= c.copy_from
-                WHERE (SELECT {bound.replace("p.", "q.")} FROM (SELECT ticker, price_date FROM {base["prices"]}
-                       WHERE cik = x.cik AND price_date <= x.{day} ORDER BY price_date DESC LIMIT 1) q)"""
-                same = f"k.cik = x.cik AND k.{day} = x.{day}" + (" AND k.kind = x.kind" if t == "price_actions_held" else "")
-                copied = f"""SELECT * FROM ({copied})
-                UNION ALL
-                SELECT x.* FROM {base[t]} x JOIN lineage_copy c ON x.cik = c.predecessor_cik AND x.{day} >= c.copy_from
-                WHERE coalesce((SELECT arg_max(own, price_date) FROM lineage_prices
-                                WHERE cik = x.cik AND price_date <= x.{day}), TRUE)
-                  AND NOT EXISTS (SELECT 1 FROM ({copied}) k WHERE {same})"""
+        con.execute(f"""CREATE OR REPLACE TEMP VIEW prices AS
+            SELECT * FROM {base["prices"]} WHERE cik NOT IN (SELECT predecessor_cik FROM lineage_copy)
+            UNION ALL SELECT * EXCLUDE (own) FROM lineage_prices""")
+        created.append("VIEW prices")
+
+        def close_proved(when: str) -> str:
+            return f"""(SELECT {bound} FROM (SELECT ticker, price_date FROM {base["prices"]}
+                        WHERE cik = a.cik AND price_date {when} LIMIT 1) p)"""
+        # Whether the quote proves action a's symbol: its own where the importer stored one (a held
+        # action), else that of its CIK's last close on or before the ex-date (NULL: no such close).
+        proved = f"""CASE WHEN a.ticker IS NOT NULL
+                          THEN (SELECT {bound} FROM (SELECT a.ticker AS ticker, a.ex_date AS price_date) p)
+                          ELSE {close_proved("<= a.ex_date ORDER BY price_date DESC")} END"""
+        # The predecessor's actions from copy_from on, one row per kind and ex-date (review C8, C9).
+        con.execute(f"""CREATE OR REPLACE TEMP TABLE lineage_actions AS
+            WITH a AS (
+                SELECT cik, 'split' AS kind, ex_date, ratio AS value, NULL::VARCHAR AS ticker, source,
+                       NULL::TIMESTAMP AS held_at, FALSE AS held FROM {base["splits"]}
+                UNION ALL SELECT cik, 'dividend', ex_date, amount_raw, NULL, source, NULL, FALSE FROM {base["dividends"]}
+                UNION ALL SELECT cik, kind, ex_date, value, ticker, source, held_at, TRUE FROM {base["price_actions_held"]}
+            ), copied AS (
+                SELECT a.* REPLACE (c.predecessor_cik AS cik) FROM a
+                JOIN lineage_copy c ON a.cik = c.successor_cik AND a.ex_date >= c.copy_from
+                WHERE coalesce({proved}, {close_proved("> a.ex_date ORDER BY price_date")})
+            ), own AS (
+                SELECT a.*, coalesce({proved}, FALSE) AS proved,
+                       (SELECT arg_max(x.own, x.price_date) FROM lineage_prices x
+                        WHERE x.cik = a.cik AND x.price_date <= a.ex_date) AS own_at,
+                       (SELECT arg_max(x.own, x.price_date) FROM lineage_prices x
+                        WHERE x.cik = a.cik AND x.price_date < a.ex_date) AS own_before,
+                       EXISTS (SELECT 1 FROM copied k WHERE k.cik = a.cik AND k.kind = a.kind AND k.value = a.value
+                               AND abs(date_diff('day', k.ex_date, a.ex_date)) <= {SAME_ACTION_DAYS}) AS redated
+                FROM a JOIN lineage_copy c ON a.cik = c.predecessor_cik AND a.ex_date >= c.copy_from
+                WHERE NOT EXISTS (SELECT 1 FROM copied k WHERE k.cik = a.cik AND k.kind = a.kind
+                                  AND k.ex_date = a.ex_date AND k.held = a.held)
+            ), kept AS (
+                SELECT *, coalesce(own_at, TRUE) OR (coalesce(own_before, FALSE) AND proved) AS keep FROM own
+            )
+            SELECT * FROM copied
+            UNION ALL
+            SELECT * EXCLUDE (proved, own_at, own_before, redated, keep)
+                     REPLACE (coalesce(ticker, (SELECT arg_max(q.ticker, q.price_date) FROM {base["prices"]} q
+                                                WHERE q.cik = kept.cik AND q.price_date <= kept.ex_date), '') AS ticker,
+                              coalesce(held_at, now()::TIMESTAMP) AS held_at,
+                              held OR redated OR NOT keep AS held)
+            FROM kept WHERE keep OR proved""")
+        created.append("TABLE lineage_actions")
+        for t, cols in (("splits", "cik, ex_date, value, source"), ("dividends", "cik, ex_date, value, source"),
+                        ("price_actions_held", "cik, kind, ex_date, value, ticker, source, held_at")):
+            which = "held" if t == "price_actions_held" else f"NOT held AND kind = '{t[:-1]}'"
             con.execute(f"""CREATE OR REPLACE TEMP VIEW {t} AS
                 SELECT b.* FROM {base[t]} b LEFT JOIN lineage_copy c ON b.cik = c.predecessor_cik
-                WHERE c.predecessor_cik IS NULL OR b.{day} < c.copy_from
+                WHERE c.predecessor_cik IS NULL OR b.ex_date < c.copy_from
                 UNION ALL
-                {copied}""")
+                SELECT {cols} FROM lineage_actions WHERE {which}""")
             created.append(f"VIEW {t}")
         con.execute(f"""CREATE OR REPLACE TEMP VIEW price_status AS
             SELECT * FROM {base["price_status"]} WHERE cik NOT IN (SELECT predecessor_cik FROM lineage_copy)
