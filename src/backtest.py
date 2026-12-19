@@ -218,14 +218,26 @@ def snapshots(con: duckdb.DuckDBPyConnection, dates: list[date], policy: Policy,
 
 # ---- forward returns --------------------------------------------------------------
 
-def returns_sql(source: str) -> str:
+ENTRIES = ("close", "next_close")
+
+
+def returns_sql(source: str, entry: str = "close") -> str:
     """source rows (cik, as_of, price_date, close_raw, ...) plus ret_<h>m and exit_gap_<h>m.
 
     Total return on today's share basis: price / split_factor, plus split-adjusted dividends
     with ex-date after entry and on or before exit. NULL when the exit date is after the last
     price in the database (the future). A stock that stops trading exits at its last close.
     A window that contains a price break (see PRICE_BREAK) has no return: price_break_<h>m.
+
+    entry "close" (the method of record) buys at the row's close (the latest on or before as_of).
+    "next_close" (M13 item 10 fix 7, a sensitivity only) buys at the first close after it, since
+    EDGAR dates a filing accepted up to 22:00 ET as that day: no return when that close is after
+    the window's month-end. The price-break window starts after the row's close either way, so
+    both rules leave the same windows unknown and the comparison isolates entry timing.
     """
+    if entry not in ENTRIES:
+        raise ValueError(f"entry must be one of {ENTRIES}, not {entry!r}")
+    nxt = entry == "next_close"
     known = "m = {h} AND target <= last.d"
     cols = ",\n".join(
         f"max(CASE WHEN {known.format(h=h)} AND NOT broke THEN ret END) AS ret_{h}m, "
@@ -235,11 +247,11 @@ def returns_sql(source: str) -> str:
     WITH s AS (SELECT * FROM {source}),
     last AS (SELECT max(price_date) AS d FROM prices),
     legs AS (
-        SELECT s.cik, s.as_of, s.price_date AS entry_date, s.close_raw AS entry_raw, h.m,
+        SELECT s.cik, s.as_of, {"n.price_date" if nxt else "s.price_date"} AS entry_date, {"n.close_raw" if nxt else "s.close_raw"} AS entry_raw, h.m,
                -- Month end h months on: for month-end rebalances the 1m exit is the next
                -- rebalance date (April 30 + 1 month is May 31, not May 30; review C2).
-               last_day((s.as_of + to_months(h.m))::DATE) AS target
-        FROM s CROSS JOIN (SELECT unnest({list(HORIZONS)}) AS m) h
+               last_day((s.as_of + to_months(h.m))::DATE) AS target{", s.price_date AS base_date" if nxt else ""}
+        FROM s{" ASOF LEFT JOIN prices n ON n.cik = s.cik AND n.price_date > s.price_date" if nxt else ""} CROSS JOIN (SELECT unnest({list(HORIZONS)}) AS m) h
         WHERE s.close_raw IS NOT NULL
     ),
     ex AS (
@@ -264,10 +276,10 @@ def returns_sql(source: str) -> str:
     ),
     r AS (
         SELECT ex.cik, ex.as_of, ex.m, ex.target,
-               (ex.exit_raw / split_factor(ex.cik, ex.exit_date) + coalesce(c2.cum, 0) - coalesce(c1.cum, 0))
-                   / (ex.entry_raw / split_factor(ex.cik, ex.entry_date)) - 1 AS ret,
+               {"CASE WHEN ex.entry_date <= ex.target THEN " if nxt else ""}(ex.exit_raw / split_factor(ex.cik, ex.exit_date) + coalesce(c2.cum, 0) - coalesce(c1.cum, 0))
+                   / (ex.entry_raw / split_factor(ex.cik, ex.entry_date)) - 1{" END" if nxt else ""} AS ret,
                ex.exit_date < ex.target - INTERVAL {EXIT_GAP_DAYS} DAY AS gap,
-               EXISTS (SELECT 1 FROM pb WHERE pb.cik = ex.cik AND pb.d > ex.entry_date
+               EXISTS (SELECT 1 FROM pb WHERE pb.cik = ex.cik AND pb.d > ex.{"base_date" if nxt else "entry_date"}
                                             AND pb.d <= ex.exit_date) AS broke
         FROM ex
         ASOF LEFT JOIN cd c1 ON c1.cik = ex.cik AND c1.ex_date <= ex.entry_date
@@ -278,10 +290,11 @@ def returns_sql(source: str) -> str:
     """
 
 
-def panel_sql(source: str) -> str:
+def panel_sql(source: str, entry: str = "close") -> str:
     """Investable rows of source (close of at least MIN_PRICE on the date) with forward returns.
-    Picks and the benchmark universe both come from it."""
-    return returns_sql(f"(SELECT * FROM {source} WHERE close_raw >= {MIN_PRICE})")
+    Picks and the benchmark universe both come from it. `entry`: see returns_sql; the rows, and
+    so the picks, do not depend on it."""
+    return returns_sql(f"(SELECT * FROM {source} WHERE close_raw >= {MIN_PRICE})", entry)
 
 
 # ---- statistics -------------------------------------------------------------------
