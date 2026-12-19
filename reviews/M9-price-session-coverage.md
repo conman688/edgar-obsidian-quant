@@ -1,5 +1,5 @@
 # Review: M9 Health price coverage for the expected session
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -86,7 +86,10 @@ The two draft preview bugs are fixed. The coverage query matches closes by CIK a
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Re-check at `b205366ad8cba5d9a1b302a42a547569aa6c7e60` (2026-12-19).
+
+- **C1: agree.** The optional measurement now catches and records its own failure. The price step retains its successful outcome, downstream sync runs and the log records the unavailable measurement and warning. Both the injected resource error and a real DuckDB binding failure passed, with the same connection usable for the next step. Health shows the error without a coverage count.
+- Independently ran all 11 price coverage tests on an isolated export of this exact head, including the earlier stale-ticker and subsequent-facts cases. All passed. No new findings.
 
 ## Outcome (user)
 
