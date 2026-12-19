@@ -1,5 +1,6 @@
 """M2 prices: raw-price rebuild from Yahoo's split-adjusted data, incremental refresh, coverage."""
 import json
+import time
 import warnings
 from datetime import date
 
@@ -137,9 +138,10 @@ def _seeded_refresh():
     return con
 
 
-def _through_yfinance(con, fail: dict[str, int], soft: dict[str, str] | None = None):
+def _through_yfinance(con, fail: dict[str, int], soft: dict[str, str] | None = None, slow_s: float = 0.0):
     """Run prices.load with the real _download_with_retry. `fail[t]` = how many calls of ticker t
-    raise sqlite's 'unable to open database file'; `soft[t]` = a yfinance soft error (no data)."""
+    raise sqlite's 'unable to open database file'; `soft[t]` = a yfinance soft error (no data);
+    `slow_s` = how long each fetch takes, as on a busy CI runner."""
     calls: list[str] = []
     soft = soft or {}
 
@@ -153,6 +155,9 @@ def _through_yfinance(con, fail: dict[str, int], soft: dict[str, str] | None = N
 
         def history(self, **kwargs):
             calls.append(self.ticker)
+            end = time.monotonic() + slow_s
+            while time.monotonic() < end:   # busy wait: time.sleep may be patched here
+                pass
             if fail.get(self.ticker, 0) > 0:
                 fail[self.ticker] -= 1
                 raise sqlite3.OperationalError("unable to open database file")
@@ -161,10 +166,23 @@ def _through_yfinance(con, fail: dict[str, int], soft: dict[str, str] | None = N
                 return FRESH.iloc[0:0]
             return FRESH
 
+    class Clock:
+        """prices' own `time`: sleep is recorded, not slept; everything else is the real module.
+        Patching prices.time.sleep would patch the shared time module, which yfinance also polls."""
+        def __init__(self):
+            self.sleeps: list[float] = []
+
+        def sleep(self, s):
+            self.sleeps.append(s)
+
+        def __getattr__(self, name):
+            return getattr(time, name)
+
+    clock = Clock()
     with patch("yfinance.multi.Ticker", FakeTicker), patch("yfinance.multi.new_session", return_value=object()), \
-            patch("yfinance.multi.YfData"), patch("src.ingestion.prices.time.sleep") as backoff:
+            patch("yfinance.multi.YfData"), patch.object(prices, "time", clock):
         stats = prices.load(con, tickers=["GOOGL", "NVDA"], pause_s=0)
-    return stats, calls, backoff.call_count
+    return stats, calls, len(clock.sleeps)
 
 
 def _status(con, ticker):
@@ -183,6 +201,16 @@ def test_swallowed_ticker_error_is_retried_then_reported_as_error():
     assert con.execute("SELECT count(*) FROM prices WHERE cik = 2").fetchall()[0][0] == before
     assert _status(con, "GOOGL")[0] == "ok"
     assert "1 companies failed their price refresh" in ops._warnings(con, date(2026, 11, 7), {}, {}, [], 0, 0, None)
+
+
+def test_backoff_count_ignores_yfinance_own_wait_loop():
+    """yf.download(threads=True) polls its worker threads with time.sleep(0.01). Patching
+    prices.time.sleep patches the shared time module, so on a slow runner those polls were counted
+    as backoffs (CI run 49460438686 on d8d6cd4: `assert 268 == 3`)."""
+    con = _seeded_refresh()
+    stats, calls, backoffs = _through_yfinance(con, fail={"NVDA": 99}, slow_s=0.1)
+    assert (stats.priced, stats.errors) == (1, 1)
+    assert backoffs == prices.TICKER_RETRIES
 
 
 def test_swallowed_ticker_error_that_clears_on_retry_is_priced():
