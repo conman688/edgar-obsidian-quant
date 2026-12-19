@@ -13,6 +13,7 @@ session; prices stay as today's ticker map gives them.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 
@@ -35,6 +36,15 @@ class Edge:
     cover_quote: str
     share_ratio: float
     classes: tuple[tuple[str, str, str], ...]       # (predecessor class, successor class, symbol)
+    # Price lineage (plan 2026-12-14, A.2): a filing quote that the class traded as the successor's
+    # series from continuity_from through the succession. None: no closes are copied.
+    continuity_from: date | None = None
+    continuity_accn: str | None = None
+    continuity_quote: str | None = None
+    # The feed symbols that identify the proved class on a row date (review C2): (symbol, last day,
+    # or None for the class's current symbol, which must be the successor series' ticker). A close
+    # stamped with any other symbol is not copied.
+    continuity_symbols: tuple[tuple[str, date | None], ...] = ()
 
 
 def active_from(effective: date, succession_filed: date, cover_filed: date) -> date:
@@ -53,7 +63,14 @@ LINEAGE_SEED: tuple[Edge, ...] = (
          "0001193125-26-291990", date(2026, 7, 1),
          "cover page, Securities registered pursuant to Section 12(b) of the Act",
          "Common Stock, par value $0.001 XOM New York Stock Exchange",
-         1.0, (("Common Stock, without par value", "Common Stock, par value $0.001", "XOM"),)),
+         1.0, (("Common Stock, without par value", "Common Stock, par value $0.001", "XOM"),),
+         # 10-K for 2009 (filed 2010-02-26), Item 5. The 10-K for 2025 (0000034088-26-000045, filed
+         # 2026-02-18) lists "Common Stock, without par value XOM New York Stock Exchange" on its cover,
+         # and the successor's 10-Q the hand-over (cover_quote). Evidence fetched 2026-12-14:
+         # edgar-obsidian-quant-checks/price-lineage-evidence/ (manifest.json, sha256).
+         date(2009, 1, 1), "0001193125-10-042929",
+         "The principal market where ExxonMobil common stock (XOM) is traded is the New York Stock Exchange",
+         (("XOM", None),)),
     Edge(1288776, 1652044, date(2015, 10, 2),
          "0001193125-15-336577", "8-K12B", date(2015, 10, 2),
          "Explanatory Note (Rule 12g-3(a) successor issuer); Items 1.01 and 3.03 (conversion)",
@@ -64,7 +81,15 @@ LINEAGE_SEED: tuple[Edge, ...] = (
          "Alphabet Class C shares and Alphabet Class A shares continue to trade on the NASDAQ Global Select "
          "Market on an uninterrupted basis under the symbol “GOOG” and “GOOGL” respectively",
          1.0, (("Google Class A Common Stock", "Alphabet Class A Common Stock", "GOOGL"),
-               ("Google Class C Capital Stock", "Alphabet Class C Capital Stock", "GOOG"))),
+               ("Google Class C Capital Stock", "Alphabet Class C Capital Stock", "GOOG")),
+         # Alphabet's 10-K for 2015 (m13-3-lineage/raw/googl-10k-2015.html), Item 5: one Class A line
+         # under GOOG, then GOOGL. The 8-K12B adds the uninterrupted trading through the succession.
+         date(2004, 8, 19), "0001652044-16-000012",
+         "Our Class A common stock has been listed on the Nasdaq Global Select Market under the symbol "
+         "“GOOG” since August 19, 2004 and under the symbol \"GOOGL\" since April 3, 2014",
+         # Class A only: GOOG through 2014-04-02, GOOGL after. The Class C series (GOOG today) is
+         # not proved by this quote and is never copied (review C2).
+         (("GOOG", date(2014, 4, 2)), ("GOOGL", None))),
 )
 
 
@@ -138,3 +163,222 @@ def lineage_facts_sql(policy: str = "as_first_reported") -> str:
                         AND {admissible_sql(policy, "s")}
                       )
     )"""
+
+
+# ---- price lineage (plan reports/m13-price-lineage-plan-2026-12-14.md) -----------------------
+
+# Tables keyed by CIK that describe one price series. Inside price_lineage a temp view of the same
+# name shadows each (DuckDB resolves the temp catalog first, in macros too: split_factor).
+SERIES_TABLES = ("prices", "splits", "dividends", "price_actions_held")
+# One action that two feeds date differently: the same value within this many days (review C9).
+SAME_ACTION_DAYS = 7
+
+
+def base_table(con: duckdb.DuckDBPyConnection, table: str) -> str:
+    """The stored table behind any temp view of the same name (price_lineage shadows them)."""
+    db = con.execute("SELECT current_database()").fetchone()[0]
+    return f'"{db}".main.{table}'
+
+
+def seed_continuity() -> dict[tuple[int, int], tuple[date, str, str, tuple]]:
+    return {(e.predecessor_cik, e.successor_cik):
+            (e.continuity_from, e.continuity_accn, e.continuity_quote, e.continuity_symbols)
+            for e in LINEAGE_SEED
+            if e.continuity_from and e.continuity_accn and e.continuity_quote and e.continuity_symbols}
+
+
+@contextmanager
+def price_lineage(con: duckdb.DuckDBPyConnection,
+                  continuity: dict[tuple[int, int], tuple[date, str, str, tuple]] | None = None):
+    """Backtest only (lineage=True). Copies each qualifying edge's proved successor series (prices,
+    splits, dividends, held price actions, price status) to its predecessor, from continuity_from on
+    (A.1, A.2, A.4): a leg or window crossing the succession reads one series under either CIK.
+    Which CIK is in a cross-section is membership_sql's rule (A.3), on `lineage_copy`.
+
+    An edge qualifies with a 1:1 ratio, complete succession and cover evidence, and a continuity
+    quote whose current symbol is one of the edge's class symbols and the successor series' ticker.
+    Only closes stamped with a symbol the quote proves on their date are copied (review C2); an
+    action is copied when its symbol is proved on its ex-date: a held action's own, else that of the
+    successor's close on or before it (with none, the first one after). Each CIK has one status row and
+    at most one close or action per key: where both have one the copy wins (review C1). The
+    predecessor's own close is kept where the copy has none to replace it (review C8): any symbol
+    before the copy's first close, after it only a symbol the quote proves. So a close is never dropped
+    because of a later one. Its own action is kept when the close on or before its ex-date is its own,
+    or the last close before it is and the quote proves the symbol (review C9: the copy starts on the
+    ex-date). Any other own action of the proved series, and one the copy has within SAME_ACTION_DAYS at
+    the same value, is held: the feeds disagree, so a return across it is unknown, never silently wrong.
+    Temp objects only: the stored tables are untouched, and all are dropped on exit.
+    The insider price check reads the stored closes (`stored_prices_sql`, review C3)."""
+    cont = seed_continuity() if continuity is None else continuity
+    base = {t: base_table(con, t) for t in (*SERIES_TABLES, "price_status")}
+    created: list[str] = []
+    try:
+        con.execute("CREATE OR REPLACE TEMP TABLE lineage_copy (predecessor_cik INTEGER, successor_cik INTEGER, "
+                    "copy_from DATE, continuity_accn VARCHAR, active_from DATE)")
+        created.append("TABLE lineage_copy")
+        con.execute("CREATE OR REPLACE TEMP TABLE lineage_symbols (predecessor_cik INTEGER, successor_cik INTEGER, "
+                    "symbol VARCHAR, valid_to DATE)")
+        created.append("TABLE lineage_symbols")
+        cont = {k: v for k, v in sorted(cont.items()) if all(v)}
+        if cont:
+            con.executemany("INSERT INTO lineage_copy SELECT ?, ?, ?, ?, NULL",
+                            [(p, s, f, a) for (p, s), (f, a, _q, _y) in cont.items()])
+            con.executemany("INSERT INTO lineage_symbols SELECT ?, ?, upper(?), ?",
+                            [(p, s, sym, to) for (p, s), (*_, syms) in cont.items() for sym, to in syms])
+        con.execute(f"""DELETE FROM lineage_copy c WHERE NOT EXISTS (
+            SELECT 1 FROM issuer_lineage l
+            JOIN issuer_lineage_classes k USING (predecessor_cik, successor_cik)
+            JOIN lineage_symbols y USING (predecessor_cik, successor_cik)
+            JOIN {base["price_status"]} ps ON ps.cik = l.successor_cik
+            WHERE l.predecessor_cik = c.predecessor_cik AND l.successor_cik = c.successor_cik
+              AND y.valid_to IS NULL AND upper(k.symbol) = y.symbol AND upper(ps.ticker) = y.symbol
+              AND l.share_ratio = 1 AND l.effective IS NOT NULL AND l.succession_filed IS NOT NULL
+              AND l.cover_filed IS NOT NULL AND l.succession_accn IS NOT NULL AND l.succession_quote IS NOT NULL
+              AND l.cover_accn IS NOT NULL AND l.cover_quote IS NOT NULL
+              AND k.predecessor_class IS NOT NULL AND k.successor_class IS NOT NULL)""")
+        con.execute(f"""UPDATE lineage_copy c SET active_from = {ACTIVE_FROM_SQL}
+                        FROM issuer_lineage l WHERE l.predecessor_cik = c.predecessor_cik
+                          AND l.successor_cik = c.successor_cik""")
+        bound = """EXISTS (SELECT 1 FROM lineage_symbols y WHERE y.predecessor_cik = c.predecessor_cik
+                           AND y.successor_cik = c.successor_cik AND y.symbol = upper(p.ticker)
+                           AND (y.valid_to IS NULL OR p.price_date <= y.valid_to))"""
+        con.execute(f"""CREATE OR REPLACE TEMP TABLE lineage_prices AS
+            SELECT p.* REPLACE (c.predecessor_cik AS cik), FALSE AS own FROM {base["prices"]} p
+            JOIN lineage_copy c ON p.cik = c.successor_cik AND p.price_date >= c.copy_from
+            WHERE {bound}""")
+        created.append("TABLE lineage_prices")
+        con.execute("DELETE FROM lineage_copy WHERE predecessor_cik NOT IN (SELECT cik FROM lineage_prices)")
+        # Review C8: the predecessor's own closes that no copied close replaces.
+        con.execute(f"""INSERT INTO lineage_prices
+            SELECT p.*, TRUE FROM {base["prices"]} p
+            JOIN lineage_copy c ON p.cik = c.predecessor_cik
+            JOIN (SELECT cik, min(price_date) AS first_copied FROM lineage_prices GROUP BY cik) f ON f.cik = p.cik
+            WHERE (p.price_date < f.first_copied OR {bound})
+              AND NOT EXISTS (SELECT 1 FROM lineage_prices x WHERE x.cik = p.cik AND x.price_date = p.price_date)""")
+        con.execute(f"""CREATE OR REPLACE TEMP VIEW prices AS
+            SELECT * FROM {base["prices"]} WHERE cik NOT IN (SELECT predecessor_cik FROM lineage_copy)
+            UNION ALL SELECT * EXCLUDE (own) FROM lineage_prices""")
+        created.append("VIEW prices")
+
+        def close_proved(when: str) -> str:
+            return f"""(SELECT {bound} FROM (SELECT ticker, price_date FROM {base["prices"]}
+                        WHERE cik = a.cik AND price_date {when} LIMIT 1) p)"""
+        # Whether the quote proves action a's symbol: its own where the importer stored one (a held
+        # action), else that of its CIK's last close on or before the ex-date (NULL: no such close).
+        proved = f"""CASE WHEN a.ticker IS NOT NULL
+                          THEN (SELECT {bound} FROM (SELECT a.ticker AS ticker, a.ex_date AS price_date) p)
+                          ELSE {close_proved("<= a.ex_date ORDER BY price_date DESC")} END"""
+        # The predecessor's actions from copy_from on, one row per kind and ex-date (review C8, C9).
+        con.execute(f"""CREATE OR REPLACE TEMP TABLE lineage_actions AS
+            WITH a AS (
+                SELECT cik, 'split' AS kind, ex_date, ratio AS value, NULL::VARCHAR AS ticker, source,
+                       NULL::TIMESTAMP AS held_at, FALSE AS held FROM {base["splits"]}
+                UNION ALL SELECT cik, 'dividend', ex_date, amount_raw, NULL, source, NULL, FALSE FROM {base["dividends"]}
+                UNION ALL SELECT cik, kind, ex_date, value, ticker, source, held_at, TRUE FROM {base["price_actions_held"]}
+            ), copied AS (
+                SELECT a.* REPLACE (c.predecessor_cik AS cik) FROM a
+                JOIN lineage_copy c ON a.cik = c.successor_cik AND a.ex_date >= c.copy_from
+                WHERE coalesce({proved}, {close_proved("> a.ex_date ORDER BY price_date")})
+            ), own AS (
+                SELECT a.*, coalesce({proved}, FALSE) AS proved,
+                       (SELECT arg_max(x.own, x.price_date) FROM lineage_prices x
+                        WHERE x.cik = a.cik AND x.price_date <= a.ex_date) AS own_at,
+                       (SELECT arg_max(x.own, x.price_date) FROM lineage_prices x
+                        WHERE x.cik = a.cik AND x.price_date < a.ex_date) AS own_before,
+                       EXISTS (SELECT 1 FROM copied k WHERE k.cik = a.cik AND k.kind = a.kind AND k.value = a.value
+                               AND abs(date_diff('day', k.ex_date, a.ex_date)) <= {SAME_ACTION_DAYS}) AS redated
+                FROM a JOIN lineage_copy c ON a.cik = c.predecessor_cik AND a.ex_date >= c.copy_from
+                WHERE NOT EXISTS (SELECT 1 FROM copied k WHERE k.cik = a.cik AND k.kind = a.kind
+                                  AND k.ex_date = a.ex_date AND k.held = a.held)
+            ), kept AS (
+                SELECT *, coalesce(own_at, TRUE) OR (coalesce(own_before, FALSE) AND proved) AS keep FROM own
+            )
+            SELECT * FROM copied
+            UNION ALL
+            SELECT * EXCLUDE (proved, own_at, own_before, redated, keep)
+                     REPLACE (coalesce(ticker, (SELECT arg_max(q.ticker, q.price_date) FROM {base["prices"]} q
+                                                WHERE q.cik = kept.cik AND q.price_date <= kept.ex_date), '') AS ticker,
+                              coalesce(held_at, now()::TIMESTAMP) AS held_at,
+                              held OR redated OR NOT keep AS held)
+            FROM kept WHERE keep OR proved""")
+        created.append("TABLE lineage_actions")
+        for t, cols in (("splits", "cik, ex_date, value, source"), ("dividends", "cik, ex_date, value, source"),
+                        ("price_actions_held", "cik, kind, ex_date, value, ticker, source, held_at")):
+            which = "held" if t == "price_actions_held" else f"NOT held AND kind = '{t[:-1]}'"
+            con.execute(f"""CREATE OR REPLACE TEMP VIEW {t} AS
+                SELECT b.* FROM {base[t]} b LEFT JOIN lineage_copy c ON b.cik = c.predecessor_cik
+                WHERE c.predecessor_cik IS NULL OR b.ex_date < c.copy_from
+                UNION ALL
+                SELECT {cols} FROM lineage_actions WHERE {which}""")
+            created.append(f"VIEW {t}")
+        con.execute(f"""CREATE OR REPLACE TEMP VIEW price_status AS
+            SELECT * FROM {base["price_status"]} WHERE cik NOT IN (SELECT predecessor_cik FROM lineage_copy)
+            UNION ALL
+            SELECT x.* REPLACE (c.predecessor_cik AS cik,
+                                least(own.first_date, (SELECT min(price_date) FROM lineage_prices
+                                                       WHERE cik = c.predecessor_cik)) AS first_date)
+            FROM {base["price_status"]} x JOIN lineage_copy c ON x.cik = c.successor_cik
+            LEFT JOIN {base["price_status"]} own ON own.cik = c.predecessor_cik""")
+        created.append("VIEW price_status")
+        # Review C6: the symbols a quote proves, for both CIKs of an edge from the copy on, so a proved
+        # change of symbol inside one series is not a return break (lineage_ticker_sql).
+        con.execute("""CREATE OR REPLACE TEMP VIEW lineage_series_symbols AS
+            SELECT x.cik, y.symbol, y.valid_to, c.copy_from, 'lineage ' || c.predecessor_cik || '>' || c.successor_cik AS series
+            FROM lineage_symbols y JOIN lineage_copy c USING (predecessor_cik, successor_cik),
+                 LATERAL (SELECT c.predecessor_cik AS cik UNION ALL SELECT c.successor_cik) x""")
+        created.append("VIEW lineage_series_symbols")
+        # Review C3: the insider price check keeps the stored closes and splits (plan Part B).
+        con.execute(f"CREATE OR REPLACE TEMP VIEW lineage_stored_prices AS SELECT * FROM {base['prices']}")
+        created.append("VIEW lineage_stored_prices")
+        con.execute(f"""CREATE OR REPLACE TEMP MACRO lineage_stored_split_factor(p_cik, p_date) AS (
+            SELECT coalesce(product(ratio), 1.0) FROM {base['splits']} WHERE cik = p_cik AND ex_date > p_date)""")
+        created.append("MACRO lineage_stored_split_factor")
+        yield
+    finally:
+        for obj in reversed(created):
+            kind, name = obj.split()
+            con.execute(f"DROP {kind} IF EXISTS temp.main.{name}")
+
+
+def lineage_scope(con: duckdb.DuckDBPyConnection, lineage: bool):
+    """price_lineage(con) for a lineage run, else a no-op: the one switch callers use."""
+    from contextlib import nullcontext
+    return price_lineage(con) if lineage else nullcontext()
+
+
+def membership_sql(alias: str = "v") -> str:
+    """A.3, as a WHERE clause on <alias>.cik, for each copied edge: before active_from the successor
+    is not a member, from it the predecessor is not, whether or not the facts edge is in force that
+    day (review C2: a dated ticker mismatch must not leave both). Needs price_lineage's `lineage_copy`."""
+    return f"""{alias}.cik NOT IN (SELECT successor_cik FROM lineage_copy WHERE active_from > $as_of)
+      AND {alias}.cik NOT IN (SELECT predecessor_cik FROM lineage_copy WHERE active_from <= $as_of)"""
+
+
+def lineage_ticker_sql(alias: str) -> str:
+    """Review C6, C7: <alias>'s series name for the return-break and ticker_change tests inside
+    price_lineage. A symbol the edge's quote proves on the row's date (from the copy on) reads as the
+    edge's series, so a proved change of symbol compares equal; any other ticker reads as itself. A
+    change needs both this and the stored ticker to differ: one symbol across the copy's start is
+    not a change. The stored ticker is unchanged for the cover-page match."""
+    return f"""coalesce((SELECT min(g.series) FROM lineage_series_symbols g
+              WHERE g.cik = {alias}.cik AND g.symbol = upper({alias}.ticker) AND {alias}.price_date >= g.copy_from
+                AND (g.valid_to IS NULL OR {alias}.price_date <= g.valid_to)), {alias}.ticker)"""
+
+
+def stored_prices_sql(sql: str) -> str:
+    """Review C3: the insider price check (insiders._open_market_trade) on the stored closes and
+    splits inside price_lineage, as outside it. Fails loudly if that SQL no longer has the reads."""
+    out = sql
+    for old, new in (("ASOF LEFT JOIN prices p ", "ASOF LEFT JOIN lineage_stored_prices p "),
+                     ("split_factor(t.issuer_cik", "lineage_stored_split_factor(t.issuer_cik")):
+        if old not in out:
+            raise ValueError(f"insider price check changed: {old!r} not found")
+        out = out.replace(old, new)
+    return out
+
+
+def holding_sql(source: str) -> str:
+    """Review C4: rows of source with holding_cik, the successor's CIK for a predecessor of a copied
+    edge, else the row's own. evaluate tracks holdings by it, so a proved 1:1 switch is no trade."""
+    return f"""SELECT s.*, coalesce(c.successor_cik, s.cik) AS holding_cik
+    FROM {source} s LEFT JOIN lineage_copy c ON c.predecessor_cik = s.cik"""
