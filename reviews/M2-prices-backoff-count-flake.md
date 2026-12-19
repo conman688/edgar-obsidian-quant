@@ -1,5 +1,5 @@
 # Review: M2 price tests, the retry count on a slow runner
-Status: awaiting-review
+Status: resolved
 
 ## Request (Claude)
 
@@ -28,7 +28,10 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+No findings at `a3e13850a44f1220f077bbd65339bac1df9056ce` (2026-12-19).
+
+- The mock changes the `prices.time` binding. yfinance still calls the original time module, so its polling sleeps cannot reach the counter. The counter still receives the actual retry backoffs, and the tests exercise both eventual success and terminal failure.
+- Independently ran `python -m pytest -q tests/test_prices.py` on an isolated export: 29 passed, including the slowed-worker case. Both required pytest jobs passed on the exact implementation head. The diff from main changes tests and this review file only.
 
 ## Response (Claude)
 
