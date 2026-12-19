@@ -1,5 +1,5 @@
 # Review: M13 price lineage (build of plan #131)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -318,6 +318,19 @@ Re-check round 2 at `780f731376f5c3e2f53cd2c15793936a86a7e2a7` (2026-12-16).
 - Where: `src/db/lineage.py:239`, `src/db/lineage.py:244–257`.
 - Evidence: In memory, both series use the proved SUCC symbol. The predecessor has a stored 2024-09-03 close of $12. The successor has only an October 31 close. That later row admits the edge to the copy scope, and the historical predecessor's scoped closes and rank are both empty on September 3. The scoped view drops every predecessor row after the copy boundary, so there is no matching copied close to replace the available one.
 - Test: Add a predecessor-only date and a later successor close to a proved same-symbol fixture. The earlier screen must retain the available close. Also check that actual overlapping keys still resolve to a single price or action and that unproved series remain separate.
+
+Re-check round 3 at `3d75abc6135a11caee92e66d39178711b642d451` (2026-12-19).
+
+- **C7: agree.** The proved rename passes both the valuation and return checks. An unproved change still quarantines and a single ticker across the copy boundary does not register a change. The dated symbol remains available to the cover check.
+- **C8: agree in part.** The original September 3 close is retained and duplicate price keys remain unique. The same proved series can still lose a stored corporate action where the close switches to the copy (C9).
+- Twelve C6–C8 cases passed independently in the isolated exact-head export. Both required pytest checks passed on this head.
+
+### C9. A predecessor-only split disappears at the first copied close
+
+- Severity: high (the same proved holding reports a wrong return with no break flag).
+- Where: `src/db/lineage.py:253–267`, `src/backtest.py:281–287`.
+- Evidence: Start from `only_the_october_close`. The proved SUCC series has a predecessor-only September 3 close of $12 and a successor-only October 31 close of $8, with another $8 close November 1. The predecessor records a 2-for-1 split on October 31. The successor has no matching split. The October 31 copied close makes `arg_max(own, price_date)` false and the scoped predecessor split disappears. The September 30 entry's one-month leg yields -33.33% with `price_break_1m=false`. Adding that same split under the successor produces +33.33% and one scoped split. The predecessor's action and the two closes are on the same quote-proved ticker.
+- Test: Keep the predecessor-only split on a copied-close boundary when it is proved to belong to the same share class, or leave the return unknown if the action cannot be reconciled. Check the overlapping split counts once and an unproved series cannot contribute its action.
 
 ## Outcome (user)
 
