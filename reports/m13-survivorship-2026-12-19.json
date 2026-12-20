@@ -1,0 +1,417 @@
+{
+ "meta": {
+  "run_date": "2026-12-19",
+  "db": "edgar-snapshot-2026-12-10b-sv.duckdb",
+  "db_sha256": "0fa5c28449608e835cf2edab75c758929c27fe3a83e9ea9eaabbacaf421fd4e9",
+  "commit": "2205010a4572a46cdb36466c75e85975f4cecfbe",
+  "argv": [
+   "m13-survivorship",
+   "--db",
+   "/Users/conor123/edgar-obsidian-quant-checks/m13-survivorship-run-2026-12-10b/edgar-snapshot-2026-12-10b-sv.duckdb",
+   "--live",
+   "/Users/conor123/edgar-obsidian-quant/data/edgar.duckdb",
+   "--out",
+   "/Users/conor123/edgar-obsidian-quant-checks/m13-survivorship-run-2026-12-10b/out-c11",
+   "--cache",
+   "/Users/conor123/edgar-obsidian-quant-checks/m13-survivorship-run-2026-12-10b/m13-cache"
+  ],
+  "seconds": 858
+ },
+ "result": {
+  "dates": [
+   "2012-01-31",
+   "2026-10-31"
+  ],
+  "mature_through": "2025-10-31",
+  "cost_bps": 50,
+  "recent_from": "2020-12-31",
+  "scenarios": {
+   "low": {
+    "bankruptcy": -1.0,
+    "delisting": -0.75,
+    "deregistration": -0.5,
+    "merger": 0.0,
+    "none": -0.2,
+    "unknown": -1.0
+   },
+   "central": {
+    "bankruptcy": -0.95,
+    "delisting": -0.5,
+    "deregistration": -0.25,
+    "merger": 0.15,
+    "none": 0.0,
+    "unknown": -0.5
+   },
+   "high": {
+    "bankruptcy": -0.8,
+    "delisting": -0.25,
+    "deregistration": 0.0,
+    "merger": 0.3,
+    "none": 0.2,
+    "unknown": 0.0
+   }
+  },
+  "windows": {
+   "full": {
+    "uncorrected": {
+     "states": {
+      "measured": 84,
+      "empty": 82,
+      "unmeasured": 0,
+      "immature": 12
+     },
+     "E": 0.16772105879313481,
+     "H": 0.5197368421052632,
+     "E_ci95": [
+      -0.0008392804749883536,
+      0.4405825693452677
+     ],
+     "H_ci95": [
+      0.4177215189873418,
+      0.6644776957637997
+     ],
+     "valid": 10000,
+     "dropped": 0
+    },
+    "low": {
+     "states": {
+      "measured": 104,
+      "empty": 62,
+      "unmeasured": 0,
+      "immature": 12
+     },
+     "E": 0.098371007134596,
+     "H": 0.4117647058823529,
+     "E_ci95": [
+      -0.03390101124168114,
+      0.318015933661873
+     ],
+     "H_ci95": [
+      0.3234184048260357,
+      0.5392684863815518
+     ],
+     "valid": 10000,
+     "dropped": 0
+    },
+    "central": {
+     "states": {
+      "measured": 104,
+      "empty": 62,
+      "unmeasured": 0,
+      "immature": 12
+     },
+     "E": 0.12400991752483805,
+     "H": 0.3936651583710407,
+     "E_ci95": [
+      -0.0022526624851973666,
+      0.33527247208842803
+     ],
+     "H_ci95": [
+      0.30801645569620256,
+      0.5129556206352782
+     ],
+     "valid": 10000,
+     "dropped": 0
+    },
+    "high": {
+     "states": {
+      "measured": 104,
+      "empty": 62,
+      "unmeasured": 0,
+      "immature": 12
+     },
+     "E": 0.14928885709697953,
+     "H": 0.6606334841628959,
+     "E_ci95": [
+      0.021453235411963176,
+      0.35423657449703655
+     ],
+     "H_ci95": [
+      0.5384615384615384,
+      0.7903249951709483
+     ],
+     "valid": 10000,
+     "dropped": 0
+    }
+   },
+   "recent": {
+    "uncorrected": {
+     "states": {
+      "measured": 40,
+      "empty": 19,
+      "unmeasured": 0,
+      "immature": 12
+     },
+     "E": 0.0843670818524687,
+     "H": 0.48,
+     "E_ci95": [
+      -0.03857784059669316,
+      0.19016197299185833
+     ],
+     "H_ci95": [
+      0.3249946581196581,
+      0.6435672015477409
+     ],
+     "valid": 10000,
+     "dropped": 0
+    },
+    "low": {
+     "states": {
+      "measured": 43,
+      "empty": 16,
+      "unmeasured": 0,
+      "immature": 12
+     },
+     "E": 0.07141291226330862,
+     "H": 0.5,
+     "E_ci95": [
+      -0.04109552736543057,
+      0.14834783306095026
+     ],
+     "H_ci95": [
+      0.3409090909090909,
+      0.6198347107438017
+     ],
+     "valid": 10000,
+     "dropped": 0
+    },
+    "central": {
+     "states": {
+      "measured": 43,
+      "empty": 16,
+      "unmeasured": 0,
+      "immature": 12
+     },
+     "E": 0.08167355681705385,
+     "H": 0.4777777777777778,
+     "E_ci95": [
+      -0.022976589062397114,
+      0.16402191395560223
+     ],
+     "H_ci95": [
+      0.34375,
+      0.5757636363636364
+     ],
+     "valid": 10000,
+     "dropped": 0
+    },
+    "high": {
+     "states": {
+      "measured": 43,
+      "empty": 16,
+      "unmeasured": 0,
+      "immature": 12
+     },
+     "E": 0.09156147242658436,
+     "H": 0.5555555555555556,
+     "E_ci95": [
+      -0.015185725497521974,
+      0.18900629930664228
+     ],
+     "H_ci95": [
+      0.37142857142857144,
+      0.7403846153846154
+     ],
+     "valid": 10000,
+     "dropped": 0
+    }
+   }
+  },
+  "reading": "survives",
+  "counts": {
+   "population_avg": 496.44943820224717,
+   "population_min": 3,
+   "population_max": 789,
+   "shadow_picks": 69,
+   "shadow_picks_without_class_proof": 69,
+   "months_with_shadow_picks": 49,
+   "insider_price_check_skipped": 69,
+   "pick_exit_types_12m": {
+    "merger": 4,
+    "none": 65
+   },
+   "population_exit_types_12m": {
+    "bankruptcy": 1557,
+    "delisting": 3714,
+    "deregistration": 1203,
+    "merger": 11471,
+    "none": 70292,
+    "unknown": 131
+   },
+   "shadow_status": {
+    "fail": 87439,
+    "quarantine": 860,
+    "shortlist": 69
+   },
+   "shadow_windows_with_8k_missing_items": 0
+  },
+  "gap_by_year": {
+   "2012": {
+    "population": 1668,
+    "unpriced": 666,
+    "gap": 0.3989010989010989,
+    "unknown_listing": 537
+   },
+   "2013": {
+    "population": 1787,
+    "unpriced": 695,
+    "gap": 0.38920759292943424,
+    "unknown_listing": 551
+   },
+   "2014": {
+    "population": 1841,
+    "unpriced": 695,
+    "gap": 0.37757965242577846,
+    "unknown_listing": 515
+   },
+   "2015": {
+    "population": 1996,
+    "unpriced": 741,
+    "gap": 0.3712842351369406,
+    "unknown_listing": 500
+   },
+   "2016": {
+    "population": 2030,
+    "unpriced": 712,
+    "gap": 0.3508908777403728,
+    "unknown_listing": 456
+   },
+   "2017": {
+    "population": 1938,
+    "unpriced": 592,
+    "gap": 0.3052676843689529,
+    "unknown_listing": 413
+   },
+   "2018": {
+    "population": 1968,
+    "unpriced": 554,
+    "gap": 0.28147897166574903,
+    "unknown_listing": 384
+   },
+   "2019": {
+    "population": 2053,
+    "unpriced": 524,
+    "gap": 0.2550324675324675,
+    "unknown_listing": 358
+   },
+   "2020": {
+    "population": 2082,
+    "unpriced": 466,
+    "gap": 0.22375215146299485,
+    "unknown_listing": 305
+   },
+   "2021": {
+    "population": 2157,
+    "unpriced": 431,
+    "gap": 0.19958283440843602,
+    "unknown_listing": 273
+   },
+   "2022": {
+    "population": 2570,
+    "unpriced": 502,
+    "gap": 0.19551188507312645,
+    "unknown_listing": 338
+   },
+   "2023": {
+    "population": 2499,
+    "unpriced": 386,
+    "gap": 0.15431810603534513,
+    "unknown_listing": 288
+   },
+   "2024": {
+    "population": 2374,
+    "unpriced": 245,
+    "gap": 0.10308518479519849,
+    "unknown_listing": 199
+   },
+   "2025": {
+    "population": 2309,
+    "unpriced": 127,
+    "gap": 0.05488795063332251,
+    "unknown_listing": 122
+   },
+   "2026": {
+    "population": 2282,
+    "unpriced": 35,
+    "gap": 0.015470242790779206,
+    "unknown_listing": 66
+   }
+  },
+  "provenance": {
+   "migrations": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31
+   ],
+   "form4_quarters": {
+    "n": 73,
+    "by_source": {
+     "dataset": 72,
+     "index": 1
+    },
+    "first": "2008q4",
+    "last": "2026q4"
+   },
+   "form4_filings_by_status": {
+    "done": 3429446
+   },
+   "security_reads": [
+    [
+     4,
+     "error",
+     9
+    ],
+    [
+     4,
+     "incomplete",
+     75
+    ],
+    [
+     4,
+     "not_found",
+     12
+    ],
+    [
+     4,
+     "ok",
+     3167
+    ]
+   ],
+   "max_price_date": "2026-12-09"
+  },
+  "exit_quarters": [
+   65,
+   "2010q4",
+   "2026q4",
+   43637
+  ]
+ }
+}
