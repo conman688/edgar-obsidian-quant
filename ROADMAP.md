@@ -1656,6 +1656,10 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
       - the publish-once record unchanged.
     - Check on a read-only copy: compare the chosen values against the eligible vintages, and give
       freshness and coverage per series.
+    - Built (`feat/m13-forward-macro`): `macro.forward_macro` adds `macro` to each record. Read-only
+      on copy 12-10b, 187 month-ends 2011-05 to 2026-11: 0 differences from an independent pick
+      from the raw vintages; T10Y2Y 155 ok, 32 missing (vintages start 2014-01-27), age at most 5
+      days; NFCI 186 ok, 1 stale (2022-12-31: no release between 2022-12-14 and 2023-01-05).
     - Later, each with the user's yes for live ingestion: the US 10y (DGS10), Brent, and a 60-session
       stock/bond total-return correlation, from verified series only. Splitting the forward record
       by regime waits for a plan fixed first; with few months, any split is descriptive.

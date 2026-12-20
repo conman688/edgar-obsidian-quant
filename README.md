@@ -311,7 +311,10 @@ a health report (stdout, and `Reports/Health.md` in the vault). The report lists
 row counts against the previous run, and warnings for: a step that failed, a table that shrank,
 failed Form 4 or price ledger entries, a stale latest price (more than 4 days old after a run
 that refreshed prices; more than 8 on a daily without a vault, which does not), SEC throttling, and a
-backup that did not happen.
+backup that did not happen. Right after a price refresh it also counts how many of the
+refreshed companies have a close under their current ticker for the expected session, and warns when
+more than 1% do not: the provider can answer for every company and still leave that session out
+(2026-12-17: 2,412 of 4,177). The count is saved with the step in `run_log`.
 
 The weekday daily republishes the dashboard on that day's closes. It runs `ingest form4
 --strict`, then `ingest prices --strict`. Each fails its step if any filing or company failed;
@@ -499,7 +502,10 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
   doubt about another entity (a subsidiary, a tenant) is not the issuer's. 10-K/A and 20-F/40-F
   are not read.
 - FRED macro series (M12) are known at their ALFRED vintage date (`realtime_start`), so a revised
-  value is read as it was published on or before `as_of`. The FRED key (`FRED_API_KEY`) goes only
+  value is read as it was published on or before `as_of`. The M13 forward record (`macro` in
+  `reports/forward/<date>.json`, descriptive only) is stricter: vintages are date-only, so it
+  uses only vintages and observations dated before the month-end, and flags each series `ok`,
+  `stale` (T10Y2Y over 7 days old, NFCI over 16) or `missing`. The FRED key (`FRED_API_KEY`) goes only
   to api.stlouisfed.org, with redirects refused. Cboe closes (M12) are known at the later of the
   trade date and the first fetch, because Cboe backdated the modern VIX to 1990.
 - Factor files (M12) are recomputed in full by their publishers, so they are kept as dated
