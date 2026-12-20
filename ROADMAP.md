@@ -1674,6 +1674,11 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
     - Not included: a revenue-trend or sector gate. That would need a preregistered hypothesis, a
       held-out period, multiple-comparison handling, both priced and shadow cohorts, and the user's
       yes.
+    - Built for the priced picks (`feat/m13-sector-counts`): `src/sectors.py` adds `sectors` to the `m13`
+      result and report. SIC divisions, dated as_filed; two filings of the newest day that disagree are
+      unknown. Read-only on copy 12-10b: 161 picks in 90 of 178 months, 0 unknown, 0 months different
+      from an independent calculation; Manufacturing 71, Mining 31
+      (`reports/m13-sectors-2026-12-20.md`). The shadow picks wait for #126.
 
 Each needs the user's yes separately, at any point in the order:
 - deploying merged work (standing yes since 2026-12-03 for reviewed merges);
