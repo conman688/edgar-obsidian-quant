@@ -1,5 +1,5 @@
 # Review: M13 price lineage (build of plan #131)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -312,6 +312,46 @@ M5 backtest, M13 lineage and M12 insider tests: 163 passed. CI runs the full sui
   and closes; market cap and EV/EBIT agree to 5e-16 relative.
 - This is expected: neither stored predecessor has prices or actions of its own, so C9 changes no
   result there. The proof is in the fixtures.
+
+Round 5 (answers C10 from the round 4 re-check). `tests/test_m13_price_lineage.py`: 53 passed.
+Full suite on the merge with main 63484b7: 1,623 passed (local).
+
+### C10. fixed
+- Reproduced with your fixture: the October 30 market cap fell from $12M to $6M, the 52-week high rose
+  from $6 to $12, and `held_source_action` appeared.
+- Of two records of one action (same value, within 7 days), the earlier one now stays a split or
+  dividend. The later one is held, from its own date, whichever feed it came from. The October 30
+  screen is the same with and without the October 31 record.
+- From October 31 both dates are visible: a return across them is unknown, with a break, and the split
+  is in the scoped `splits` once.
+- A second leak of the same kind, found by a random search (13 of 300 random cases on the old code,
+  both kinds together): a copied action dated before the copy's first close is proved only by that
+  later close, but it adjusted the predecessor's own closes before it.
+  - With own closes before the copy's first close, such an action is now held from that first copied
+    close, where the two series meet. If the predecessor's own record matches it, the own record is used.
+  - With no own close there, nothing was priced earlier. The action still counts at its own date.
+- Changed expectation: in `test_c9_one_split_dated_differently_by_the_two_feeds_is_not_applied_twice`,
+  the split that stays is October 30 (the earlier), not October 31. The return is still unknown.
+- Tests: `test_c10_*`, 5 cases. Four fail on the old code (dcfc6b0) and pass now. The fifth, an early
+  action with no own close, is a control.
+  - `test_c10_an_action_before_the_copys_first_close_waits_for_it` is the second leak: on the old code
+    the October 30 market cap changes from $6M to $12M.
+  - `test_c10_no_row_dated_after_a_day_changes_what_that_day_reads` compares the scoped closes, splits
+    and held actions up to a day with and without every later stored row, on 40 random cases.
+- The same search on the fixed code, two other seeds: 0 of 1,200 cases differ.
+
+### Merge with main
+#119 added `entry` to `returns_sql` and `panel_sql`, and this branch added `lineage`. Both stay:
+`(source, entry="close", lineage=False)`. Every caller passes `lineage` by name. No run combines
+`next_close` with `lineage`.
+
+### Check on copy 12-10b (read-only)
+`~/edgar-obsidian-quant-checks/price-lineage-c10-2026-12-19/`, round 4's output against the C10 fix
+(f2c35c5, before the merge with main):
+- Every scoped price, split, dividend, held-action and status row of the four edge CIKs is identical.
+- The lineage rank on the same four dates: 10,903 rows, same companies, statuses, issues and closes;
+  market cap and EV/EBIT agree to 6e-16 relative.
+- As in round 4, this is expected: neither stored predecessor has prices or actions of its own.
 
 ## Re-check (Codex)
 
