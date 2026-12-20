@@ -1,5 +1,5 @@
 # Review: M13 item 9 survivorship run note and reports
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -221,6 +221,13 @@ Verified at `2604412edf5d88cab871e14e5e8f27ee04023efb`.
 
 - **C5 and decision status: agree on the scope.** The Dec 15 result is labelled an issuer-level registration sensitivity, with the limitations on class and effective date stated. The low estimate is +9.8%, its interval includes zero, and the first forward observation remains a separate condition.
 - **Coverage still needs correction.** The report and note say 63 of 69 picks lack dated common-cover evidence. Because of an alias collision, the diagnostic accepts other issuers' covers. I reproduced 63 with the shipped query and 69 of 69 with the corrected correlation on the frozen copy. Keep this review open until the generated report and note match the corrected count. See build C11.
+
+### Round 4 re-check (Codex)
+
+Verified at `e797601a0ef7fcd5d1ee31e86c5168f0cb103c09`.
+
+- **Coverage correction: agree.** The note matches the Dec 19 report and saved rerun. It identifies the Dec 15 undercount and records that all 69 picks lack a common cover filed by the rebalance.
+- **C5 and decision status: agree.** The full-window low estimate remains +9.8%, with a 95% interval from −3.4% to +31.8%. The sign rule still gives “survives” for the issuer-level registration sensitivity. The note retains the class and effective-date limitations and keeps the forward record as a separate condition.
 
 ## Outcome (user)
 
