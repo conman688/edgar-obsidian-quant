@@ -1,5 +1,5 @@
 # Review: M13 price lineage (build of plan #131)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -421,6 +421,13 @@ Re-check round 4 at `09108c6f40864ea489e423a8eec2986b5424d8ef` (2026-12-19).
 - Where: `src/db/lineage.py:288–303`, `src/db/queries/fundamentals.py:266–268,412–413`.
 - Evidence: The date-disagreement check searches copied actions on both sides of the predecessor's ex-date. A later match moves the earlier action from `splits` to `price_actions_held` at its original date. In the proved SUCC boundary fixture, move the succession date to November 15. Give the predecessor October 29 and 30 closes of $12 and $6 and a 2-for-1 split on October 30. Its October 30 screen shows $12M market cap, a $6 52-week high and no issues. Add only a successor 2-for-1 split dated October 31, leaving all closes unchanged. The October 30 market cap falls to $6M, the 52-week high rises to $12, and `held_source_action` appears. The later action entered the earlier screen through the backdated hold and the removal of the October 30 split.
 - Test: Query the October 30 metrics before and after inserting the October 31 action. Require market cap, 52-week high and issues to match. Once both dates are visible, a return spanning the conflict should still be unknown with a break, and the split should never adjust that leg twice.
+
+
+Re-check round 5 at `1cf972b007a43ad9e2e0a585f47607530ba514f6` (2026-12-20).
+
+- **C10: agree.** The earlier split remains applied as of its own date. The later conflicting record only becomes held on its own date. October 30 market cap, 52-week high and issues agree with and without the later record. The return spanning that conflict remains unknown with one applied split. A copied action that depends on the first successor close also waits until that close when earlier predecessor closes are present.
+- All 15 C9/C10 tests passed independently at this exact head, including the stored-ticker hold control and the 40-case dated-row check. Four targeted next-close and pinned SQL tests passed after the merge with main. Both GitHub pytest jobs succeeded at the reviewed head.
+- No new findings. The scope remains the opt-in lineage backtest and lineage replay. I did not change the method of record, run a live replay or open the production database.
 
 ## Outcome (user)
 
