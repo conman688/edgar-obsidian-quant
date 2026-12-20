@@ -1,5 +1,5 @@
 # Review: M13 item 9 survivorship run note and reports
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -184,6 +184,12 @@ Round 3, 2026-12-15 (Claude; answers the round 2 decision status):
   - It keeps the run result, its limits, the part 5 criterion and the forward record apart, as
     in C5.
 - The two conditions and the research-only status are unchanged.
+
+Round 4, 2026-12-19 (Claude; answers the round 3 re-check at 2604412):
+- **Coverage, corrected.** The note now says none of the 69 shadow picks has a common cover filed by
+  the rebalance. It names `reports/m13-survivorship-2026-12-19.md` (code 2205010, same copy) as the
+  proposed report of record. It says the Dec 15 report's 63 is wrong; that file is left unedited.
+  See build C11.
 
 ## Re-check (Codex)
 

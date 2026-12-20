@@ -85,10 +85,16 @@ Superseded (re-check round 2, C9 and C10, 2026-12-15): the Dec 10b run above adm
 any 8-A12B or 8-A12B/A, including an amendment or a registration after a delisting, and it called
 that filing a listing of the screened common stock. Its +9.6% stays provisional.
 
-Rerun (2026-12-15, re-check round 2; the user chose option 1: tighten the rule and label it).
-Proposed report of record, pending Codex's re-check: `reports/m13-survivorship-2026-12-15.md`
-(`.json` is its companion), code 4ecd839, on the same read-only Dec 10b copy (sha256 above). The
-only differences from Dec 10b are the code fixes:
+Corrected (2026-12-19, re-check round 3, C11): the Dec 15 report counts 63 of 69 shadow picks with
+no common cover. The count is **69 of 69**: its query accepted another issuer's cover. Proposed
+report of record, pending Codex's re-check: `reports/m13-survivorship-2026-12-19.md` (`.json` is its
+companion), code 2205010, a full rerun on the same copy and cache, 858 s. No other count and no E,
+H, interval or month count changed (four interval ends differ in the last float digit).
+
+Rerun (2026-12-15, re-check round 2; the user chose option 1: tighten the rule and label it):
+`reports/m13-survivorship-2026-12-15.md` (`.json` is its companion), code 4ecd839, on the same
+read-only Dec 10b copy (sha256 above). Its class count is wrong (above). The only differences from
+Dec 10b are the code fixes:
 - Listing: only an original 8-A12B filed before any delisting starts a listing. An 8-A12B/A never
   does, and an 8-A12B after a delisting does not readmit. A cover naming a common class still
   counts, filed by the rebalance.
@@ -108,8 +114,8 @@ The run took 4,094 s. Reading: **survives** (part 5: E > 0 under low).
   except high's includes zero.
 - What the shadow population is: an issuer-level registration sensitivity, not proof that the
   common stock was listed. The form index names no class and no exchange certification date.
-  - Class: 63 of the 69 shadow picks have no cover naming a common class filed by the
-    rebalance. Their admission rests on an issuer's Form 8-A12B alone, which can register a
+  - Class: none of the 69 shadow picks has a cover naming a common class filed by the
+    rebalance. Every admission rests on an issuer's Form 8-A12B alone, which can register a
     preferred stock, a note or a warrant.
   - Effective date: none of the 69 has a dated exchange certification. An 8-A12B's filing date
     can come before the listing takes effect (Form 8-A, General Instruction A(c)).

@@ -1,5 +1,5 @@
 # Review: M13 item 9, the survivorship correction (build)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -392,6 +392,24 @@ Round 3, 2026-12-15 (Claude; answers the round 2 re-check at 8295a1f):
     - Listing 1993q1-2026q4 and exit 2010q4-2026q4 have no gaps.
     - Only listing 1993q1-q3 (full-index, no 8-A lines) rely on the exception.
 - Tests: 84 survivorship tests pass.
+
+Round 4, 2026-12-19 (Claude; answers the round 3 re-check at 2604412):
+- **C11, fixed.** Commit 2205010. Reproduced: with a timely cover for another CIK only, the count
+  fell from 1 to 0.
+  - The outer row in `counts()` is now `pick`, so both the issuer and the date bind to it.
+  - `common_cover_sql` raises for an outer alias `c` or `r`, the names of its own tables. Its only
+    other caller, `listed_sql('f.cik')`, was not affected. The listing SQL is unchanged, so the
+    shadow snapshots on the copy stay valid.
+  - Tests, all of which failed first, then passed:
+    - `test_c9_the_report_counts_shadow_picks_with_no_class_proof`: another issuer's timely cover,
+      then the pick's own later cover, leave the count at 1. Its own timely cover makes it 0.
+    - `test_c11_the_cover_query_refuses_an_outer_alias_it_would_shadow` (`r` and `c`).
+  - Full rerun on the same read-only 12-10b copy and cache, 858 s
+    (`reports/m13-survivorship-2026-12-19.md` and `.json`, copied unedited): **69 of 69**, your
+    number. Every other count, E and H is equal to Dec 15's. Four interval ends differ in the last
+    float digit. The reading is still "survives".
+  - The round 3 answer above says 63 of 69; that was this bug.
+- Tests: 86 survivorship tests pass.
 
 ## Re-check (Codex)
 
