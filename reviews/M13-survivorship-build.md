@@ -1,5 +1,5 @@
 # Review: M13 item 9, the survivorship correction (build)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -464,6 +464,13 @@ Verified at `2604412edf5d88cab871e14e5e8f27ee04023efb`. Nine focused C9/C10 test
 - Where: `src/survivorship.py:148–151,391–392`, `tests/test_m13_survivorship.py:781–788`.
 - Evidence: The outer ranked-row alias is `r`. `common_cover_sql('r.cik')` also aliases the inner `security_reads` table `r`, so the issuer comparison binds to the inner table. The date still binds to the outer row, since the inner table has no `as_of` column. With one pick for CIK 1 and a common cover for unrelated CIK 2, the shipped anti-join reports zero missing while the correctly correlated query reports one. Re-ranking the frozen shadow Parquets yields the reported 69 picks over 49 months. With the shipped alias, 63 lack a cover. With a distinct outer alias and the same data, **69 of 69** lack one. This is a reporting query, separate from the listing predicate. The full-window low E in the saved run is +9.8371%, and the sign-rule reading for those inputs is unchanged.
 - Test: Extend the C9 count fixture with a timely cover for another CIK and require the missing count to remain one. Add a dated cover for the pick itself and require the count to become zero. Correct the saved disclosure and the note using a same-copy check. Preserve the documented issuer-level interpretation.
+
+### Round 4 re-check (Codex)
+
+Verified at `e797601a0ef7fcd5d1ee31e86c5168f0cb103c09`. Four focused offline tests passed.
+
+- **C11: agree.** The count in `src/survivorship.py:394` now correlates the cover to the pick's CIK and rebalance date. The regression keeps the count at one with another issuer's timely cover or the pick's own later cover, then drops it to zero with the pick's own timely cover. Both former colliding aliases are rejected.
+- The Dec 19 Markdown and JSON match the saved `out-c11` files byte for byte. The reviewed source and tests match run commit `2205010`. Of 69 picks across 49 months, all 69 lack a dated common cover. Compared with Dec 15, that count and four floating-point interval endpoints are the only result changes. This re-check used in-memory fixtures and saved output.
 
 ## Outcome (user)
 
