@@ -249,17 +249,43 @@ def cboe_regime_sql() -> str:
     """
 
 
-def macro_regime_sql() -> str:
-    """Per series: the newest observation with a value as known on $as_of, with its vintage."""
-    return """
+def macro_regime_sql(known_before: bool = False) -> str:
+    """Per series: the newest observation with a value as known on $as_of, with its vintage.
+    known_before: only vintages and observations dated before $as_of (the forward record's cutoff)."""
+    known = "realtime_start < $as_of AND obs_date < $as_of" if known_before else "realtime_start <= $as_of"
+    return f"""
     WITH v AS (
         SELECT series_id, obs_date, value, realtime_start FROM macro_vintages
-        WHERE realtime_start <= $as_of
+        WHERE {known}
         QUALIFY row_number() OVER (PARTITION BY series_id, obs_date ORDER BY realtime_start DESC) = 1
     )
     SELECT series_id, obs_date, value, realtime_start FROM v WHERE value IS NOT NULL
     QUALIFY row_number() OVER (PARTITION BY series_id ORDER BY obs_date DESC) = 1
     """
+
+
+# Oldest observation still "ok" in the forward record, in days before the decision. NFCI's week
+# ends Friday and is published the next Wednesday (a holiday can push it to Thursday), so the newest
+# known week is up to 13 days old under the strict cutoff, 14 with a holiday. T10Y2Y is daily and
+# published the next business day: 5 days over a long weekend.
+FORWARD_STALE_DAYS = {"T10Y2Y": 7, "NFCI": 16}
+
+
+def forward_macro(con: duckdb.DuckDBPyConnection, as_of: date) -> dict:
+    """The macro context known before a forward decision on as_of (M13 forward record, ROADMAP
+    order item 15), descriptive only. ALFRED vintages are date-only, so the cutoff is conservative:
+    a vintage dated as_of counts as published after the decision, and an observation dated as_of
+    or later is never used. Each series: its source, observation date, value, vintage, age in days
+    and status: ok, stale (older than FORWARD_STALE_DAYS) or missing."""
+    got = {r[0]: r[1:] for r in con.execute(macro_regime_sql(known_before=True), {"as_of": as_of}).fetchall()}
+    out = {}
+    for sid in SERIES:
+        obs, value, vintage = got.get(sid, (None, None, None))
+        age = None if obs is None else (as_of - obs).days
+        status = "missing" if obs is None else "stale" if age > FORWARD_STALE_DAYS[sid] else "ok"
+        out[sid] = {"source": f"FRED/ALFRED {sid}", "status": status, "obs_date": obs, "value": value,
+                    "vintage": vintage, "age_days": age}
+    return {"cutoff": f"vintages dated before {as_of}; observations dated before {as_of}", "series": out}
 
 
 def macro_regime(con: duckdb.DuckDBPyConnection, as_of: date) -> dict:

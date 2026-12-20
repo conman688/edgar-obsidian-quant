@@ -115,8 +115,12 @@ _SHADOW_PX = "SELECT cik, close_raw, price_date, ticker, float_usd FROM {px}"
 _FLOAT_MCAP = "WHEN px.float_usd IS NOT NULL THEN px.float_usd\n                    "
 
 
-def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS, px: str | None = None) -> str:
+def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS, px: str | None = None,
+                  series_ticker: str | None = None) -> str:
     """SQL behind valuation(); binds only $as_of, so other screens can embed it.
+
+    series_ticker (lineage runs only, review C7): the series name of a price row, so symbols an edge's
+    filing quote proves count as one in ticker_change. None leaves the SQL text unchanged.
 
     px (backtest only, M13 item 9): rows (cik, close_raw, price_date, ticker, float_usd) that replace
     the latest closes; a row with float_usd takes it as its market cap (src/survivorship.py). None
@@ -257,7 +261,7 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS, px: str 
         -- Rows priced under more than one ticker in the year may be two securities (a primary
         -- switch from debt or warrants to common, or a rename). Never one series until reviewed.
         SELECT cik FROM prices WHERE price_date BETWEEN $as_of - INTERVAL 365 DAY AND $as_of
-        GROUP BY cik HAVING count(DISTINCT ticker) > 1
+        GROUP BY cik HAVING count(DISTINCT ticker) > 1{f" AND count(DISTINCT {series_ticker}) > 1" if series_ticker else ""}
     ),
     held AS (
         -- Source actions that could not be tied to a security (review C2): unresolved inputs.
