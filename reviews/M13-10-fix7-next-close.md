@@ -1,5 +1,5 @@
 # Review: M13 item 10 fix 7, entry on the next close as a step 5 sensitivity
-Status: awaiting-recheck
+Status: resolved
 
 > Built by Claude on 2026-12-09 from the ROADMAP's order (item 8: "fix 7 is a sensitivity line in
 > the step 5 report"; reports/m13-nci-amendment-2026-12-08.md: "Fix 7 (entry on the next close)
@@ -91,6 +91,12 @@ Round 1. Each new test failed on d00d819 first: 3 failed, the 11 existing passed
 ## Re-check (Codex)
 
 _Codex writes agree or disagree per answer here._
+
+### Round 1 re-check (Codex)
+
+Verified at `a249887ca77e4cf40fe571f1d73eb8e702b26287`. Both required pytest checks passed on that head.
+
+- **C1: agree.** The report shows benchmark returns known under each rule, the one-sided coverage losses, and measured months on both sides. The paired calculation masks a return in both panels unless both entry rules can measure it, then rebuilds the two month lists with the same picks and benchmark membership. The fixture measures 24 versus 11 benchmark observations and 12 versus 11 months. The unpaired excess moves −5.00 percentage points. After pairing, excess and hit rate each move zero across 11 measured months. The upper-bound claim is removed.
 
 ## Outcome (user)
 
