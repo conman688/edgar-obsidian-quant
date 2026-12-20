@@ -144,7 +144,10 @@ LISTING_FIRST = "1993q1"                        # EDGAR's first quarterly form.i
 
 
 def common_cover_sql(cik: str) -> str:
-    """A cover naming a common class, read from a filing made by $as_of."""
+    """A cover naming a common class, read from a filing made by $as_of. `cik` is the caller's column:
+    an outer alias c or r would bind to the tables here, and any issuer's cover would match (review C11)."""
+    if cik.split(".")[0] in ("c", "r"):
+        raise ValueError(f"outer alias of {cik!r} is shadowed here: use another than c or r")
     return f"""SELECT r.filed FROM security_covers c JOIN security_reads r USING (cik, accn)
                 WHERE c.cik = {cik} AND c.kind = 'common' AND r.status = 'ok' AND r.filed <= $as_of"""
 
@@ -388,8 +391,8 @@ def counts(con: duckdb.DuckDBPyConnection) -> dict:
                      AND NOT EXISTS (SELECT 1 FROM filings_8k k WHERE k.cik = n.cik AND k.accn = n.accn
                                        AND k.items IS NOT NULL)))""").fetchone()[0]
     # Re-check C9: shadow picks listed on the index alone (no cover naming a common class by the rebalance).
-    no_class = con.execute(f"""SELECT count(*) FROM sv_ranked r WHERE r.shadow AND r.status = 'shortlist'
-        AND NOT EXISTS ({common_cover_sql('r.cik').replace('$as_of', 'r.as_of')})""").fetchone()[0]
+    no_class = con.execute(f"""SELECT count(*) FROM sv_ranked pick WHERE pick.shadow AND pick.status = 'shortlist'
+        AND NOT EXISTS ({common_cover_sql('pick.cik').replace('$as_of', 'pick.as_of')})""").fetchone()[0]
     return {"population_avg": pop[0], "population_min": pop[1], "population_max": pop[2],
             "shadow_picks": picks, "shadow_picks_without_class_proof": no_class,
             "months_with_shadow_picks": months_n, "insider_price_check_skipped": skipped,

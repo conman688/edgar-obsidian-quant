@@ -778,11 +778,24 @@ def test_c9_a_common_cover_after_a_delisting_still_lists(con):
     assert population(con) == [SHADOW]
 
 
+@pytest.mark.parametrize("cik", ["r.cik", "c.cik"])
+def test_c11_the_cover_query_refuses_an_outer_alias_it_would_shadow(cik):
+    """Its own tables are c and r: an outer row under either name would bind to them, not to the caller."""
+    from src import survivorship as sv
+    with pytest.raises(ValueError, match="alias"):
+        sv.common_cover_sql(cik)
+
+
 def test_c9_the_report_counts_shadow_picks_with_no_class_proof(con, tmp_path):
     """Codex: all 71 shadow picks on 12-10b rest on the index alone (no common cover by the rebalance).
     The count is reported, and the result is named an issuer-level registration sensitivity."""
     sv = built(con, tmp_path, True)
     assert sv.counts(con)["shadow_picks_without_class_proof"] == 1
+    # Review C11: another issuer's timely cover proves nothing about the pick, nor does its own later one.
+    for cik, accn, filed in ((SHADOW + 1, "cov-other", "2024-02-20"), (SHADOW, "cov-late", "2099-01-04")):
+        con.execute("INSERT INTO security_covers VALUES (?, ?, 'SHDW', 'Common Stock', 'common')", [cik, accn])
+        con.execute("INSERT INTO security_reads VALUES (?, ?, ?::DATE, 'ok', NULL, now(), 1)", [cik, accn, filed])
+        assert sv.counts(con)["shadow_picks_without_class_proof"] == 1, accn
     con.execute("INSERT INTO security_covers VALUES (?, 'cov-1', 'SHDW', 'Common Stock', 'common')", [SHADOW])
     con.execute("INSERT INTO security_reads VALUES (?, 'cov-1', DATE '2024-02-20', 'ok', NULL, now(), 1)", [SHADOW])
     assert sv.counts(con)["shadow_picks_without_class_proof"] == 0
