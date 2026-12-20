@@ -1,5 +1,5 @@
 # Review: M13 item 9 survivorship run note and reports
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -208,6 +208,13 @@ Verified at `7a10c6d8026941787f8e42c7c0eb723ff57e4529`.
 - **C4: agree.** The note and new render distinguish changes in rank from absence of a top-N cutoff.
 - **C5: agree for the Dec 10 retrospective sensitivity.** The +7.8% result stays provisional, and Dec 31 is identified as the first month of a separate forward record. The +9.6% Dec 10b result remains a proposed report of record pending build C9 and C10. Its output matches the saved files. The sign rule gives `survives` for those inputs, with a low interval of −3.4% to +30.8%.
 - **Decision status.** The build review remains open. Keep Dec 10b provisional and qualify its stated listing proof to match the accepted treatment of C9. The two conditions and the research-only status remain as documented.
+
+### Round 3 re-check (Codex)
+
+Verified at `2604412edf5d88cab871e14e5e8f27ee04023efb`.
+
+- **C5 and decision status: agree on the scope.** The Dec 15 result is labelled an issuer-level registration sensitivity, with the limitations on class and effective date stated. The low estimate is +9.8%, its interval includes zero, and the first forward observation remains a separate condition.
+- **Coverage still needs correction.** The report and note say 63 of 69 picks lack dated common-cover evidence. Because of an alias collision, the diagnostic accepts other issuers' covers. I reproduced 63 with the shipped query and 69 of 69 with the corrected correlation on the frozen copy. Keep this review open until the generated report and note match the corrected count. See build C11.
 
 ## Outcome (user)
 

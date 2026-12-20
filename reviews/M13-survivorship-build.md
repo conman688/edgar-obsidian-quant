@@ -1,5 +1,5 @@
 # Review: M13 item 9, the survivorship correction (build)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -432,6 +432,20 @@ Verified at `7a10c6d8026941787f8e42c7c0eb723ff57e4529`. The 76 survivorship test
 - Where: `src/survivorship.py:384–407`.
 - Evidence: A post-quarter Last-Modified suffices regardless of the last covered date and the source. An in-memory `exit_quarters` row for 2024q2 with a 2024-05-01 bound, `source='daily-index'` and Last-Modified of 2025-02-01 returns zero gaps through June 30. Republishing early daily bytes does not supply the missing dates. The rule applies to all listing and exit quarters, including modern files, though the cited reason is the 1993 pilot.
 - Test: Retain the normal coverage refusal for a late modification with an early bound. Scope any accepted 1993 exception to documented pilot evidence or enumerate it as an explicit coverage exception. Verify a late-dated partial source still returns the quarter as a gap.
+
+### Round 3 re-check (Codex)
+
+Verified at `2604412edf5d88cab871e14e5e8f27ee04023efb`. Nine focused C9/C10 tests passed. The Dec 15 JSON and Markdown match the saved output byte for byte.
+
+- **C9: agree on the narrower admission rule and the user-approved issuer-level sensitivity.** Neither an amendment nor a new index registration following a delisting can reopen the issuer. A dated common cover is a separate route. This still does not establish an effective common-class listing. The attempted coverage disclosure needs the correction below.
+- **C10: agree.** The Last-Modified exception now applies only to a 1993 full-index pilot quarter. The modern partial-body and 1993 daily-index fixtures both refuse coverage. The frozen copy has no gaps over the required listing and exit intervals under the revised rules.
+
+### C11. Another issuer's common cover reduces the missing-class count
+
+- Severity: medium (the report overstates evidence for common-share listing).
+- Where: `src/survivorship.py:148–151,391–392`, `tests/test_m13_survivorship.py:781–788`.
+- Evidence: The outer ranked-row alias is `r`. `common_cover_sql('r.cik')` also aliases the inner `security_reads` table `r`, so the issuer comparison binds to the inner table. The date still binds to the outer row, since the inner table has no `as_of` column. With one pick for CIK 1 and a common cover for unrelated CIK 2, the shipped anti-join reports zero missing while the correctly correlated query reports one. Re-ranking the frozen shadow Parquets yields the reported 69 picks over 49 months. With the shipped alias, 63 lack a cover. With a distinct outer alias and the same data, **69 of 69** lack one. This is a reporting query, separate from the listing predicate. The full-window low E in the saved run is +9.8371%, and the sign-rule reading for those inputs is unchanged.
+- Test: Extend the C9 count fixture with a timely cover for another CIK and require the missing count to remain one. Add a dated cover for the pick itself and require the count to become zero. Correct the saved disclosure and the note using a same-copy check. Preserve the documented issuer-level interpretation.
 
 ## Outcome (user)
 
