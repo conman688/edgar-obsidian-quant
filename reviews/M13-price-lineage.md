@@ -1,5 +1,5 @@
 # Review: M13 price lineage (build of plan #131)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -368,6 +368,19 @@ Re-check round 3 at `3d75abc6135a11caee92e66d39178711b642d451` (2026-12-19).
 - Where: `src/db/lineage.py:253–267`, `src/backtest.py:281–287`.
 - Evidence: Start from `only_the_october_close`. The proved SUCC series has a predecessor-only September 3 close of $12 and a successor-only October 31 close of $8, with another $8 close November 1. The predecessor records a 2-for-1 split on October 31. The successor has no matching split. The October 31 copied close makes `arg_max(own, price_date)` false and the scoped predecessor split disappears. The September 30 entry's one-month leg yields -33.33% with `price_break_1m=false`. Adding that same split under the successor produces +33.33% and one scoped split. The predecessor's action and the two closes are on the same quote-proved ticker.
 - Test: Keep the predecessor-only split on a copied-close boundary when it is proved to belong to the same share class, or leave the return unknown if the action cannot be reconciled. Check the overlapping split counts once and an unproved series cannot contribute its action.
+
+Re-check round 4 at `09108c6f40864ea489e423a8eec2986b5424d8ef` (2026-12-19).
+
+- **C8: agree.** The predecessor's unmatched close remains available. The copy still supplies the close on an overlapping date.
+- **C9: agree.** The proved 2-for-1 split counts once at the first copied close and produces +33.33%. The dividend and held-action controls also pass. The new date-disagreement check introduces look-ahead in the screen (C10).
+- All 10 C9 cases passed locally. Both required pytest checks passed on the reviewed commit. The C10 reproduction used an in-memory database.
+
+### C10. A later split record changes the earlier screen
+
+- Severity: high (look-ahead changes valuation and quarantine).
+- Where: `src/db/lineage.py:288–303`, `src/db/queries/fundamentals.py:266–268,412–413`.
+- Evidence: The date-disagreement check searches copied actions on both sides of the predecessor's ex-date. A later match moves the earlier action from `splits` to `price_actions_held` at its original date. In the proved SUCC boundary fixture, move the succession date to November 15. Give the predecessor October 29 and 30 closes of $12 and $6 and a 2-for-1 split on October 30. Its October 30 screen shows $12M market cap, a $6 52-week high and no issues. Add only a successor 2-for-1 split dated October 31, leaving all closes unchanged. The October 30 market cap falls to $6M, the 52-week high rises to $12, and `held_source_action` appears. The later action entered the earlier screen through the backdated hold and the removal of the October 30 split.
+- Test: Query the October 30 metrics before and after inserting the October 31 action. Require market cap, 52-week high and issues to match. Once both dates are visible, a return spanning the conflict should still be unknown with a break, and the split should never adjust that leg twice.
 
 ## Outcome (user)
 
