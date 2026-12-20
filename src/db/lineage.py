@@ -205,8 +205,11 @@ def price_lineage(con: duckdb.DuckDBPyConnection,
     before the copy's first close, after it only a symbol the quote proves. So a close is never dropped
     because of a later one. Its own action is kept when the close on or before its ex-date is its own,
     or the last close before it is and the quote proves the symbol (review C9: the copy starts on the
-    ex-date). Any other own action of the proved series, and one the copy has within SAME_ACTION_DAYS at
-    the same value, is held: the feeds disagree, so a return across it is unknown, never silently wrong.
+    ex-date). Any other own action of the proved series is held: the feeds disagree, so a return across it
+    is unknown, never silently wrong. Two records of one action at the same value within SAME_ACTION_DAYS
+    count once: the earlier stays, the later is held. A copied action dated before the copy's first close
+    is proved only by that close: with own closes before it, it is held from that close unless the own
+    record matches. So no row dated after a day changes what that day reads (review C10).
     Temp objects only: the stored tables are untouched, and all are dropped on exit.
     The insider price check reads the stored closes (`stored_prices_sql`, review C3)."""
     cont = seed_continuity() if continuity is None else continuity
@@ -268,17 +271,28 @@ def price_lineage(con: duckdb.DuckDBPyConnection,
         proved = f"""CASE WHEN a.ticker IS NOT NULL
                           THEN (SELECT {bound} FROM (SELECT a.ticker AS ticker, a.ex_date AS price_date) p)
                           ELSE {close_proved("<= a.ex_date ORDER BY price_date DESC")} END"""
-        # The predecessor's actions from copy_from on, one row per kind and ex-date (review C8, C9).
+        # The predecessor's actions from copy_from on, one row per kind and ex-date (review C8, C9). A row
+        # dated after a day never changes what that day reads (review C10), so of two records that
+        # disagree the later is the one held, from its own date.
         con.execute(f"""CREATE OR REPLACE TEMP TABLE lineage_actions AS
             WITH a AS (
                 SELECT cik, 'split' AS kind, ex_date, ratio AS value, NULL::VARCHAR AS ticker, source,
                        NULL::TIMESTAMP AS held_at, FALSE AS held FROM {base["splits"]}
                 UNION ALL SELECT cik, 'dividend', ex_date, amount_raw, NULL, source, NULL, FALSE FROM {base["dividends"]}
                 UNION ALL SELECT cik, kind, ex_date, value, ticker, source, held_at, TRUE FROM {base["price_actions_held"]}
-            ), copied AS (
-                SELECT a.* REPLACE (c.predecessor_cik AS cik) FROM a
-                JOIN lineage_copy c ON a.cik = c.successor_cik AND a.ex_date >= c.copy_from
+            ), first_copied AS (
+                SELECT cik, min(price_date) AS d FROM lineage_prices WHERE NOT own GROUP BY cik
+            ), proved AS (
+                -- early: before the copy's first close, with own closes screened by then. Only that later
+                -- close brings the action into the series.
+                SELECT a.* REPLACE (c.predecessor_cik AS cik), f.d AS first_copied,
+                       a.ex_date < f.d AND EXISTS (SELECT 1 FROM lineage_prices x WHERE x.cik = f.cik
+                                                   AND x.own AND x.price_date < f.d) AS early
+                FROM a JOIN lineage_copy c ON a.cik = c.successor_cik AND a.ex_date >= c.copy_from
+                JOIN first_copied f ON f.cik = c.predecessor_cik
                 WHERE coalesce({proved}, {close_proved("> a.ex_date ORDER BY price_date")})
+            ), copied AS (
+                SELECT * EXCLUDE (first_copied, early) FROM proved WHERE NOT early
             ), own AS (
                 SELECT a.*, coalesce({proved}, FALSE) AS proved,
                        (SELECT arg_max(x.own, x.price_date) FROM lineage_prices x
@@ -286,21 +300,32 @@ def price_lineage(con: duckdb.DuckDBPyConnection,
                        (SELECT arg_max(x.own, x.price_date) FROM lineage_prices x
                         WHERE x.cik = a.cik AND x.price_date < a.ex_date) AS own_before,
                        EXISTS (SELECT 1 FROM copied k WHERE k.cik = a.cik AND k.kind = a.kind AND k.value = a.value
-                               AND abs(date_diff('day', k.ex_date, a.ex_date)) <= {SAME_ACTION_DAYS}) AS redated
+                               AND date_diff('day', k.ex_date, a.ex_date) BETWEEN 1 AND {SAME_ACTION_DAYS}) AS redated
                 FROM a JOIN lineage_copy c ON a.cik = c.predecessor_cik AND a.ex_date >= c.copy_from
                 WHERE NOT EXISTS (SELECT 1 FROM copied k WHERE k.cik = a.cik AND k.kind = a.kind
                                   AND k.ex_date = a.ex_date AND k.held = a.held)
             ), kept AS (
-                SELECT *, coalesce(own_at, TRUE) OR (coalesce(own_before, FALSE) AND proved) AS keep FROM own
+                SELECT * EXCLUDE (own_at, own_before, redated, held), held OR redated OR NOT keep AS held
+                FROM (SELECT *, coalesce(own_at, TRUE) OR (coalesce(own_before, FALSE) AND proved) AS keep FROM own)
+                WHERE keep OR proved
+            ), merged AS (
+                SELECT k.* REPLACE (k.held OR EXISTS (
+                           SELECT 1 FROM kept o WHERE NOT o.held AND o.cik = k.cik AND o.kind = k.kind AND o.value = k.value
+                             AND date_diff('day', o.ex_date, k.ex_date) BETWEEN 1 AND {SAME_ACTION_DAYS}) AS held)
+                FROM copied k
+                UNION ALL
+                SELECT * EXCLUDE (proved, keep) FROM kept
+                UNION ALL
+                -- An early action the predecessor's own record does not match is held from the first
+                -- copied close, where the two series meet.
+                SELECT * EXCLUDE (first_copied, early) REPLACE (first_copied AS ex_date, TRUE AS held) FROM proved p
+                WHERE early AND NOT EXISTS (SELECT 1 FROM kept o WHERE o.cik = p.cik AND o.kind = p.kind
+                                              AND o.ex_date = p.ex_date AND o.value = p.value AND o.held = p.held)
             )
-            SELECT * FROM copied
-            UNION ALL
-            SELECT * EXCLUDE (proved, own_at, own_before, redated, keep)
-                     REPLACE (coalesce(ticker, (SELECT arg_max(q.ticker, q.price_date) FROM {base["prices"]} q
-                                                WHERE q.cik = kept.cik AND q.price_date <= kept.ex_date), '') AS ticker,
-                              coalesce(held_at, now()::TIMESTAMP) AS held_at,
-                              held OR redated OR NOT keep AS held)
-            FROM kept WHERE keep OR proved""")
+            SELECT * REPLACE (CASE WHEN held THEN coalesce(ticker, (SELECT arg_max(q.ticker, q.price_date) FROM lineage_prices q
+                                                           WHERE q.cik = merged.cik AND q.price_date <= merged.ex_date), '') END AS ticker,
+                              CASE WHEN held THEN coalesce(held_at, now()::TIMESTAMP) END AS held_at)
+            FROM merged""")
         created.append("TABLE lineage_actions")
         for t, cols in (("splits", "cik, ex_date, value, source"), ("dividends", "cik, ex_date, value, source"),
                         ("price_actions_held", "cik, kind, ex_date, value, ticker, source, held_at")):

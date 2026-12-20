@@ -530,7 +530,7 @@ def test_c9_one_split_dated_differently_by_the_two_feeds_is_not_applied_twice(co
     boundary(con)
     split(con, SUCC)
     split(con, PRED, date(2024, 10, 30))
-    assert one_month(con) == (None, True, [OCT31])
+    assert one_month(con) == (None, True, [date(2024, 10, 30)])      # the earlier record (C10)
 
 
 @pytest.mark.parametrize("ticker, want", [("SUCC", (None, True)), ("OTHER", (pytest.approx(0.25), False))])
@@ -541,3 +541,105 @@ def test_c9_a_held_action_before_the_successors_first_close_blocks_only_its_own_
     con.execute("UPDATE prices SET close_raw = 15.0 WHERE cik = ?", [SUCC])
     con.execute("INSERT INTO price_actions_held VALUES (?, 'split', DATE '2024-10-15', 2.0, ?, 'yahoo', now())", [SUCC, ticker])
     assert one_month(con)[:2] == want
+
+
+# --- Codex review round 5 (re-check round 4) -------------------------------------------------
+
+OCT29, OCT30 = date(2024, 10, 29), date(2024, 10, 30)
+
+
+def own_split_fixture(con):
+    """Review C10: the predecessor's own $12 and $6 closes around its 2-for-1 split on Oct 30; the
+    succession is Nov 15 and the successor's closes start Oct 31."""
+    edge(con, effective="2024-11-15")
+    con.execute("DELETE FROM prices WHERE cik IN (?, ?)", [PRED, SUCC])
+    own_close(con, OCT29, 12.0)
+    own_close(con, OCT30, 6.0)
+    own_close(con, OCT31, 6.0, cik=SUCC)
+    own_close(con, date(2024, 11, 1), 6.0, cik=SUCC)
+    con.execute("INSERT INTO price_status VALUES (?, 'SUCC', 'ok', ?, ?, NULL, now())", [PRED, OCT29, OCT30])
+
+
+def screen_on(con, d):
+    r = rows(con, d)[PRED]
+    return {k: r[k] for k in ("close_raw", "mcap", "hi_52w", "issues")}
+
+
+def test_c10_a_later_copied_split_does_not_change_the_earlier_screen(con):
+    own_split_fixture(con)
+    split(con, PRED, OCT30)
+    before = screen_on(con, OCT30)
+    assert before["hi_52w"] == 6.0 and "held_source_action" not in before["issues"]
+    split(con, SUCC, OCT31)
+    assert screen_on(con, OCT30) == before
+
+
+def test_c10_once_both_dates_are_visible_the_split_is_held_and_never_applied_twice(con):
+    """The earlier record stays the split; the later one is held from its own date."""
+    own_split_fixture(con)
+    split(con, PRED, OCT30)
+    split(con, SUCC, OCT31)
+    assert one_month(con, entry=OCT29, as_of=date(2024, 9, 30)) == (None, True, [OCT30])
+    assert one_month(con, entry=OCT30, as_of=date(2024, 9, 30), close=6.0)[:2] == (None, True)
+    assert scoped(con, f"SELECT kind, ex_date, value FROM price_actions_held WHERE cik = {PRED}") == [("split", OCT31, 2.0)]
+    assert "held_source_action" in screen_on(con, OCT31)["issues"]
+
+
+def test_c10_an_action_before_the_copys_first_close_waits_for_it(con):
+    """The successor's split on Oct 29 is proved only by its Oct 31 close. The predecessor's own closes
+    were screened in between: the split may not reach them. From Oct 31 it is held."""
+    own_split_fixture(con)
+    split(con, SUCC, OCT29)
+    later = "cik = ? AND price_date >= DATE '2024-10-31'"
+    kept = con.execute(f"SELECT * FROM prices WHERE {later}", [SUCC]).fetchall()
+    con.execute(f"DELETE FROM prices WHERE {later}", [SUCC])
+    before = screen_on(con, OCT30)
+    con.executemany("INSERT INTO prices VALUES (?, ?, ?, ?, ?, ?)", kept)
+    assert screen_on(con, OCT30) == before
+    assert scoped(con, f"SELECT kind, ex_date, value FROM price_actions_held WHERE cik = {PRED}") == [("split", OCT31, 2.0)]
+    assert one_month(con, entry=OCT30, as_of=date(2024, 9, 30), close=6.0)[:2] == (None, True)
+
+
+def test_c10_an_action_before_the_copys_first_close_counts_when_there_is_no_own_close(con):
+    """No earlier screen to protect: the share count still needs the split."""
+    own_split_fixture(con)
+    con.execute("DELETE FROM prices WHERE cik = ?", [PRED])
+    split(con, SUCC, OCT29)
+    assert scoped(con, f"SELECT ex_date FROM splits WHERE cik = {PRED}") == [(OCT29,)]
+    assert scoped(con, f"SELECT count(*) FROM price_actions_held WHERE cik = {PRED}") == [(0,)]
+
+
+def test_c10_no_row_dated_after_a_day_changes_what_that_day_reads(con):
+    """Random own and copied closes, splits and holds in two weeks: the predecessor's scoped rows up to
+    a day are the same with and without every stored row dated after it."""
+    import random
+    edge(con, effective="2024-11-15")
+    days = [d for d in (date(2024, 10, n) for n in range(21, 32)) if d.weekday() < 5]
+    rng = random.Random(10)
+
+    def load(prices, actions):
+        for t in ("prices", "splits", "price_actions_held"):
+            con.execute(f"DELETE FROM {t} WHERE cik IN (?, ?)", [PRED, SUCC])
+        for (cik, day), close in prices.items():
+            own_close(con, day, close, cik=cik)
+        for (cik, day), (ratio, held) in actions.items():
+            if held:
+                con.execute("INSERT INTO price_actions_held VALUES (?, 'split', ?, ?, 'SUCC', 'yahoo', now())", [cik, day, ratio])
+            else:
+                split(con, cik, day, ratio)
+
+    def visible(d):
+        with price_lineage(con, CONT):
+            return [con.execute(f"SELECT {cols} FROM {t} WHERE cik = {PRED} AND {day} <= ? ORDER BY ALL", [d]).fetchall()
+                    for t, cols, day in (("prices", "price_date, ticker, close_raw", "price_date"), ("splits", "ex_date, ratio", "ex_date"),
+                                         ("price_actions_held", "ex_date, value", "ex_date"))]
+
+    for _ in range(40):
+        prices = {(c, d): float(rng.choice([6, 8, 12])) for c in (PRED, SUCC) for d in days if rng.random() < 0.4}
+        prices[PRED, date(2024, 10, 18)] = 12.0
+        actions = {(c, rng.choice(days)): (rng.choice([2.0, 2.0, 3.0]), rng.random() < 0.2) for c in (PRED, SUCC) for _ in range(2)}
+        d = rng.choice(days[2:-1])
+        load(prices, actions)
+        full = visible(d)
+        load(*({k: v for k, v in x.items() if k[1] <= d} for x in (prices, actions)))
+        assert full == visible(d), (d, prices, actions)
