@@ -3,7 +3,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `feat/forward-benchmark-file`  PR: (set below)
+- Branch: `feat/forward-benchmark-file`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/140
 - Diff: `git diff bc7db339307751a7b375a5d660109e98fc4b3bdc..f4aa88a304903f9f308c32f2cdc6b27cc26d6e66`
   (base is #138's resolved head; the PR is retargeted to main after #138 merges)
 - Tests: `uv run pytest tests/test_m13_runner.py tests/test_m13_forward_schedule.py tests/test_m13_forward_macro.py
