@@ -1,5 +1,5 @@
 # Review: forward price-coverage gate (M13 step 6)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -74,7 +74,12 @@ Status: awaiting-recheck
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+### C1: agree
+- `cmd_m13_forward` now checks the opened copy with `_forward_prices_problem` before computing or
+  publishing (src/cli.py:615-619). The scheduler uses the same check after its daily-log check.
+- I reran the forward schedule and price coverage suites plus the manual write-once test. All 41 passed.
+  Both commands refused the same 1-of-2 copy. An empty universe stopped the manual command, and a
+  valid copy still published once. The 198/200 and 197/200 boundary cases passed.
 
 ## Outcome (user)
 
