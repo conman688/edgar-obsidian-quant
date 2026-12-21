@@ -1,5 +1,5 @@
 # Review: M13 sector counts (ROADMAP item 16)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -72,7 +72,14 @@ and zero months differing from the Python calculation. The rendered section matc
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+### C1: agree
+- `sic_resolved_sql` resolves each accession before `sectors._sics` checks all submissions on the
+  latest resolved day. Superseded readings drop out. A disputed submission on that day keeps
+  the issuer Unknown regardless of accession order. The screen's per-issuer ranking is unchanged.
+- I reran the sector and both SIC suites. All 72 tests passed, including the February Services to
+  March Mining correction and both accession orders for the two disputed issuers.
+- I compared the saved pre-fix and post-fix sector results. The JSON data agree across 178 months,
+  161 picks in 90 months and zero Unknown. The rendered section matches the checked-in report.
 
 ## Outcome (user)
 
