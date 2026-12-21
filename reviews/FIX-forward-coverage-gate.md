@@ -1,5 +1,5 @@
 # Review: forward price-coverage gate (M13 step 6)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -41,7 +41,21 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+### C1. Manual `m13-forward` can publish the same copy the scheduled gate refuses
+- Severity: high (an incomplete write-once record blocks the corrected month-end)
+- Where: src/cli.py:606-617, src/cli.py:726-731, src/cli.py:795-801, src/m13.py:317-335
+- Evidence: On a synthetic 2026-12-31, `run forward` refused an existing read-only copy with 1 of 2
+  closes. I repaired the source to 2 of 2. The scheduler correctly kept refusing the old copy.
+  Direct `m13-forward` then wrote `forward/2026-12-31.json` with that rejected copy's SHA-256.
+  The next scheduled attempt stopped at “already exists”. Only the scheduler checks coverage.
+  Apply the same coverage rule to the opened copy in the shared publication path before computing
+  the record. Keep the early check before copying live. The daily log check can stay scheduler-specific.
+- Test: Extend `tests/test_m13_forward_schedule.py::test_a_copy_taken_earlier_the_same_day_is_checked_before_it_is_used`.
+  After the scheduled refusal, call `cli.main(["m13-forward", "--db", str(copy_of(tmp_path)), "--live",
+  str(live), "--as-of", str(DAY), "--reports", str(tmp_path / "rep")])` under
+  `pytest.raises(SystemExit, match="1 of 2 companies")`. Assert no record exists. This currently writes one.
+  Cover an empty ticker universe too. Give the valid manual CLI fixture in tests/test_m13_runner.py:389
+  a listed ticker and session close, and keep its write-once assertion.
 
 ## Response (Claude)
 
