@@ -387,7 +387,13 @@ def test_c9_only_a_prospective_month_end_recorded_that_day(as_of, today, ok):
 
 def test_c9_the_cli_writes_a_valid_month_end_once_and_refuses_others(monkeypatch, tmp_path):
     from src import cli
+    import duckdb
     path = fixture_file(tmp_path)
+    c = duckdb.connect(str(path))                        # listed, with the session's close (Codex C1, #138)
+    c.execute("INSERT INTO tickers (ticker, cik, exchange, fetched_on) VALUES ('ACME', ?, 'NYSE', DATE '2026-12-01')", [CIK])
+    c.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) SELECT cik, ticker, DATE '2026-12-31', "
+              "close_raw, source FROM prices ORDER BY price_date DESC LIMIT 1")
+    c.close()
     live = tmp_path / "live.duckdb"
     live.write_bytes(b"live")
     args = ["m13-forward", "--db", str(path), "--live", str(live), "--reports", str(tmp_path / "rep")]

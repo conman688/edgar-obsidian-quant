@@ -1222,6 +1222,9 @@ Progress (2026-12-01): item 1 has run.
   - No signal passed its coverage gate, so none was tested.
   - From 2026-12-31, default and the top-5 are followed forward, recorded by hand
     (`m13-forward`) unless the user wants it scheduled.
+  - What counts as a forward record that agrees (2026-12-20, before the first record): tiers Agrees,
+    Consistent not proven, Does not agree, Inconclusive; only Agrees can end the research-only status
+    (`reports/m13-forward-criteria-2026-12-20.md`).
 - Items 2 and 3 were built 2026-12-02 to 12-03 (below).
 
 Progress (2026-12-04):
@@ -1465,6 +1468,13 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
      3. Publix: its stock price is published in its own filings; read it from there.
      4. Check the hand-mapped tickers against filings.
    - Check: E and H with and without the correction on one copy, with the gap still reported.
+   - Deferred (user's OK, 2026-12-10; Codex build review C2): point-in-time quote ownership across
+     lineage. Today's ticker map files a security's whole quote history under its current CIK: XOM's
+     closes from 2010 sit under successor 2115436 (reorganised July 2026). Before the edge is in
+     force that CIK has no facts, so Exxon can never be a priced pick, in the survivorship run or in
+     M13. Fix: give a quote dated before an edge is in force to the predecessor, test-first, in its
+     own plan and PR (it moves the priced backtest). The survivorship part is fixed: such a
+     predecessor is no longer also a shadow row (review response, round 1).
    - Review 2026-12-05 (Opus subagents; reviewer measurements, not re-run by Claude): every
      `tickers` row is SEC's current list, so no priced series ends before 2026-10. Among filers
      with public float of $75M or more, 52% have no price in 2012-2016 and 39% in 2020; about 46%

@@ -331,6 +331,12 @@ def ingest_exit_index(con, args) -> None:
     _ingest_index(con, args, nt8k_index.EXITS, "exit-index", "Form 25 and 15")
 
 
+def ingest_listing_index(con, args) -> None:
+    """Survivorship re-check C8: Form 8-A12B (exchange registration) from each quarter's form.gz, read
+    as exit-index reads. A run needs 1993q1 on (`--since 1993q1`). Manual; the live run needs the user's yes."""
+    _ingest_index(con, args, nt8k_index.LISTINGS, "listing-index", "Form 8-A12B")
+
+
 def _ingest_index(con, args, spec, name: str, what: str) -> None:
     """One form.idx read per quarter not read through; a header-only quarter is rebuilt from the
     daily index. Failures are reported after the other quarters are read."""
@@ -370,7 +376,7 @@ def ingest_fsn(con, args) -> None:
 INGEST_JOBS = {"tickers": [ingest_tickers], "companies": [ingest_companies], "facts": [ingest_facts],
                "facts-daily": [ingest_facts_daily],
                "prices": [ingest_prices], "form4": [ingest_form4], "short-interest": [ingest_short_interest],
-               "macro": [ingest_macro], "13f": [ingest_13f], "13dg": [ingest_13dg], "144": [ingest_144], "nt8k-index": [ingest_nt8k_index], "exit-index": [ingest_exit_index], "securities": [ingest_securities], "fsn": [ingest_fsn],
+               "macro": [ingest_macro], "13f": [ingest_13f], "13dg": [ingest_13dg], "144": [ingest_144], "nt8k-index": [ingest_nt8k_index], "exit-index": [ingest_exit_index], "listing-index": [ingest_listing_index], "securities": [ingest_securities], "fsn": [ingest_fsn],
                "all": [ingest_tickers, ingest_companies, ingest_facts, ingest_prices, ingest_form4,
                        ingest_short_interest, ingest_macro]}
 
@@ -606,6 +612,9 @@ def cmd_m13_forward(args) -> None:
         sys.exit(f"not recorded: {problem}")
     db, digest = _m13_copy(args)
     con = m13.open_read_only(str(db))
+    problem = _forward_prices_problem(con, args.as_of)
+    if problem:
+        sys.exit(f"not recorded: {problem}")
     rec = m13.forward(con, args.as_of, [s for s in (args.helped or "").split(",") if s],
                       commit=_commit(), db_sha256=digest)
     print(f"wrote {m13.write_forward(rec, Path(args.reports))}")
@@ -703,7 +712,10 @@ def _forward_not_ready(con, today: date) -> str | None:
     """Why the database cannot record `today`'s month-end, or None. The month-end's market session
     (calendar.last_session: a weekend or holiday month-end reads the session before, Codex C1) needs
     its daily run, the last one since then, finished ok, and closes dated that session (C3): an ok
-    daily is no proof of the closes, and a later-dated close is no proof of that session's."""
+    daily is no proof of the closes, and a later-dated close is no proof of that session's. Nor is one
+    close proof of the rest: more than ops.PRICE_GAP of the companies the price refresh covers without
+    that session's close, or coverage that cannot be measured, is not ready (2026-12-17: 2,412 of 4,177
+    missing; each would be stale_price and out of the screen in a record written once)."""
     from src.db.calendar import last_session
     session = last_session(today)
     st = con.execute("SELECT status FROM run_log WHERE job = 'daily' AND CAST(started AS DATE) BETWEEN ? AND ? "
@@ -711,9 +723,23 @@ def _forward_not_ready(con, today: date) -> str | None:
     if not st or st[0][0] != "ok":
         return (f"the daily run for the {session} session {'is ' + st[0][0] if st else 'has not run'}; "
                 "the record needs that session's closes")
+    return _forward_prices_problem(con, today)
+
+
+def _forward_prices_problem(con, today: date) -> str | None:
+    """Why the database lacks `today`'s session closes, or None: the price half of _forward_not_ready,
+    also run by `m13-forward` on the copy it is given, so a copy the schedule refuses is never
+    published by hand (Codex C1, #138). The daily log check stays with the schedule."""
+    from src.db.calendar import last_session
+    session = last_session(today)
     if not con.execute("SELECT count(*) FROM prices WHERE price_date = ?", [session]).fetchone()[0]:
         newest = con.execute("SELECT max(price_date) FROM prices").fetchone()[0]
         return f"no close dated the {session} session (newest close {newest})"
+    cover = ops.price_coverage(con, today)
+    if cover is None:
+        return f"price coverage for the {session} session cannot be checked: no company the price refresh covers"
+    if cover["missing"] > cover["companies"] * ops.PRICE_GAP:
+        return f"price coverage: {ops._coverage_text(cover)} (more than {ops.PRICE_GAP:.0%})"
     return None
 
 
@@ -730,7 +756,11 @@ def _forward_copy(today: date) -> Path:
     caps = {"memory_limit": config.DB_MEMORY_LIMIT, "threads": config.DB_THREADS}
     try:
         with ops.run_lock(config.DATA_DIR / ".run.lock", wait=FORWARD_LOCK_WAIT):
-            if copy.exists():
+            if copy.exists():                                     # taken earlier today: check it again
+                with duckdb.connect(str(copy), read_only=True, config=caps) as con:
+                    problem = _forward_not_ready(con, today)
+                if problem:
+                    sys.exit(f"not recorded: the copy taken earlier today is not ready: {problem}")
                 return copy
             part.unlink(missing_ok=True)                          # a copy cut short earlier
             wal = Path(str(config.DB_PATH) + ".wal")
@@ -863,15 +893,15 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     ing = sub.add_parser("ingest", help="download and load SEC data")
-    ing.add_argument("what", choices=["tickers", "companies", "facts", "facts-daily", "prices", "form4", "short-interest", "macro", "13f", "13dg", "144", "nt8k-index", "exit-index", "fsn", "securities", "all"])
+    ing.add_argument("what", choices=["tickers", "companies", "facts", "facts-daily", "prices", "form4", "short-interest", "macro", "13f", "13dg", "144", "nt8k-index", "exit-index", "listing-index", "fsn", "securities", "all"])
     ing.add_argument("--zip", help="use an already-downloaded zip instead of fetching")
     ing.add_argument("--cik", type=int, action="append", help="load only these CIKs (repeatable)")
     ing.add_argument("--keep-raw", action="store_true", help="keep downloaded zips after loading")
     ing.add_argument("--ticker", action="append", help="prices: only these tickers (repeatable)")
     ing.add_argument("--include-otc", action="store_true", help="prices: also OTC-traded companies")
     ing.add_argument("--since", help="form4: first quarter to load, e.g. 2024q4 (default: 2 years back); "
-                                     "13dg: first quarter to index (default 2001q1); 144: (default 2023q2); nt8k-index, exit-index: (default 2011q1)")
-    ing.add_argument("--until", help="13dg, 144, nt8k-index, exit-index: last quarter to index (default: the current one)")
+                                     "13dg: first quarter to index (default 2001q1); 144: (default 2023q2); nt8k-index, exit-index, listing-index: (default 2011q1; listing-index needs 1993q1)")
+    ing.add_argument("--until", help="13dg, 144, nt8k-index, exit-index, listing-index: last quarter to index (default: the current one)")
     ing.add_argument("--limit", type=int, help="13dg, 144: fetch at most this many filings; fsn: load at most this many zips")
     ing.add_argument("--xml-limit", type=int, help="form4: fetch at most this many filings as XML")
     ing.add_argument("--strict", action="store_true",

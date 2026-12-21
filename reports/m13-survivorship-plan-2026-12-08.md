@@ -118,6 +118,9 @@ Only "survives", together with a forward record that agrees, ends the research-o
 the 2-3 names. "Fragile" or "gone" keeps it, and both are reported as found. No table value is
 changed after a run.
 
+Notice (2026-12-20): "a forward record that agrees" is defined in
+`reports/m13-forward-criteria-2026-12-20.md` (only its tier "Agrees"), fixed before the first forward record.
+
 ## Order of work
 
 1. This plan: committed before anything is built.
