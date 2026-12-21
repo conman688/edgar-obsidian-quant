@@ -3,8 +3,8 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `docs/stale-text`  PR: (set below)
-- Diff: `git diff de3103a7388343eec3e15de88c78544f99ae2407..<head>`
+- Branch: `docs/stale-text`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/141
+- Diff: `git diff de3103a7388343eec3e15de88c78544f99ae2407..fe9b6335fb2c6251c23d75e5a2dd059b04c3b128`
 - Tests: `uv run pytest tests/test_m13_runner.py tests/test_m5_backtest.py` plus the 10 suites that name ROADMAP/README -> 616 passed
 - Source: swarm 2026-12-20 SYNTHESIS.md section 3 and the Claude-Codex consensus in LINE.md (2026-12-20,
   "Docs" bullet). No number here is new: each is quoted from `reports/m13-2026-12-09.md`,
