@@ -1,9 +1,10 @@
 """Sector mix of the M13 picks per month (ROADMAP item 16): a dated diagnostic, never an input.
 
 A pick's sector is the SIC division of the SIC its filings carried as of the rebalance, dated by
-filing (sic_as_of_sql, as_filed), never today's companies.sic. Nothing proved by then is Unknown:
-no reading, an ambiguous submission (sic_as_of_sql), or two submissions of the newest filing day
-that disagree, where only the accession order would choose.
+filing (sic_resolved_sql, as_filed), never today's companies.sic. Each submission is resolved as of
+the rebalance first; then the company's newest filing day decides. Nothing proved by then is
+Unknown: no reading, an ambiguous submission on that day, or submissions of that day that
+disagree, where only the accession order would choose (review C1).
 
 Picks, order and returns never read this.
 """
@@ -14,7 +15,7 @@ from datetime import date
 
 import duckdb
 
-from src.db.queries import sic_as_of_sql, sic_readings_sql
+from src.db.queries import sic_resolved_sql
 
 UNKNOWN, OTHER = "Unknown", "Nonclassifiable"
 # The SIC manual's divisions A to J, by two-digit major group.
@@ -32,10 +33,9 @@ def division(sic: int | None) -> str:
 
 def _sics(con: duckdb.DuckDBPyConnection, as_of: date, ciks: list[int]) -> dict[int, int | None]:
     return dict(con.execute(f"""
-        WITH s AS (SELECT * FROM ({sic_as_of_sql('as_filed')}) WHERE list_contains($ciks, cik)),
-             r AS (SELECT cik, filed, sic FROM ({sic_readings_sql('as_filed')}) WHERE known_from <= $as_of)
-        SELECT s.cik, CASE WHEN count(DISTINCT r.sic) <= 1 THEN any_value(s.sic) END
-        FROM s LEFT JOIN r ON r.cik = s.cik AND r.filed = s.sic_filed GROUP BY s.cik""",
+        WITH r AS (SELECT * FROM ({sic_resolved_sql('as_filed')}) WHERE list_contains($ciks, cik))
+        SELECT cik, CASE WHEN bool_and(sic IS NOT NULL) AND count(DISTINCT sic) = 1 THEN any_value(sic) END
+        FROM r WHERE filed = (SELECT max(filed) FROM r r2 WHERE r2.cik = r.cik) GROUP BY cik""",
                             {"as_of": as_of, "ciks": ciks}).fetchall())
 
 
