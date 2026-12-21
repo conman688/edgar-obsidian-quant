@@ -612,6 +612,9 @@ def cmd_m13_forward(args) -> None:
         sys.exit(f"not recorded: {problem}")
     db, digest = _m13_copy(args)
     con = m13.open_read_only(str(db))
+    problem = _forward_prices_problem(con, args.as_of)
+    if problem:
+        sys.exit(f"not recorded: {problem}")
     rec = m13.forward(con, args.as_of, [s for s in (args.helped or "").split(",") if s],
                       commit=_commit(), db_sha256=digest)
     print(f"wrote {m13.write_forward(rec, Path(args.reports))}")
@@ -720,6 +723,15 @@ def _forward_not_ready(con, today: date) -> str | None:
     if not st or st[0][0] != "ok":
         return (f"the daily run for the {session} session {'is ' + st[0][0] if st else 'has not run'}; "
                 "the record needs that session's closes")
+    return _forward_prices_problem(con, today)
+
+
+def _forward_prices_problem(con, today: date) -> str | None:
+    """Why the database lacks `today`'s session closes, or None: the price half of _forward_not_ready,
+    also run by `m13-forward` on the copy it is given, so a copy the schedule refuses is never
+    published by hand (Codex C1, #138). The daily log check stays with the schedule."""
+    from src.db.calendar import last_session
+    session = last_session(today)
     if not con.execute("SELECT count(*) FROM prices WHERE price_date = ?", [session]).fetchone()[0]:
         newest = con.execute("SELECT max(price_date) FROM prices").fetchone()[0]
         return f"no close dated the {session} session (newest close {newest})"

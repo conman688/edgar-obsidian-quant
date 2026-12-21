@@ -381,6 +381,30 @@ def test_a_copy_taken_earlier_the_same_day_is_checked_before_it_is_used(live, tm
     with pytest.raises(SystemExit, match="1 of 2 companies"):
         cli.main(["run", "forward"])
     assert not record(tmp_path).exists()
+    # Codex C1 (round 1): the manual command reads the same copy and must refuse it too.
+    with pytest.raises(SystemExit, match="1 of 2 companies have a close for the 2026-12-31 session"):
+        cli.main(manual(tmp_path, live))
+    assert not record(tmp_path).exists()
+
+
+def manual(tmp_path, live, day=DAY):
+    return ["m13-forward", "--db", str(copy_of(tmp_path, day)), "--live", str(live), "--as-of", str(day),
+            "--reports", str(tmp_path / "rep")]
+
+
+def test_the_manual_command_refuses_a_copy_whose_coverage_cannot_be_checked(live, tmp_path):
+    """Codex C1 (round 1): no company the price refresh covers is refused by hand as on the schedule."""
+    import duckdb
+    import shutil
+    ready(live)
+    c = duckdb.connect(str(live))
+    c.execute("DELETE FROM tickers")
+    c.close()
+    copy_of(tmp_path).parent.mkdir(parents=True)
+    shutil.copyfile(live, copy_of(tmp_path))
+    with pytest.raises(SystemExit, match="price coverage .* cannot be checked"):
+        cli.main(manual(tmp_path, live))
+    assert not record(tmp_path).exists()
 
 
 @pytest.mark.parametrize("fresh, ok", [(198, True), (197, False)])
