@@ -604,8 +604,8 @@ def cmd_m13_replay(args) -> None:
 
 
 def cmd_m13_forward(args) -> None:
-    """Step 6 for one month-end, by hand, from a read-only copy of that date: reports/forward/<date>.json,
-    written once."""
+    """Step 6 for one month-end, by hand, from a read-only copy of that date: reports/forward/<date>.json
+    and its <date>-benchmark.json, each written once."""
     from src import m13
     problem = m13.forward_date_problem(args.as_of, m13.today())
     if problem:
@@ -617,6 +617,9 @@ def cmd_m13_forward(args) -> None:
         sys.exit(f"not recorded: {problem}")
     rec = m13.forward(con, args.as_of, [s for s in (args.helped or "").split(",") if s],
                       commit=_commit(), db_sha256=digest)
+    # The benchmark first: a run stopped between the two leaves no record, so the next start from the
+    # same copy finishes it, keeping the identical benchmark (m13.write_benchmark).
+    print(f"wrote {m13.write_benchmark(m13.forward_benchmark(con, rec), Path(args.reports))}")
     print(f"wrote {m13.write_forward(rec, Path(args.reports))}")
 
 
