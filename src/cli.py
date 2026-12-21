@@ -612,6 +612,9 @@ def cmd_m13_forward(args) -> None:
         sys.exit(f"not recorded: {problem}")
     db, digest = _m13_copy(args)
     con = m13.open_read_only(str(db))
+    problem = _forward_prices_problem(con, args.as_of)
+    if problem:
+        sys.exit(f"not recorded: {problem}")
     rec = m13.forward(con, args.as_of, [s for s in (args.helped or "").split(",") if s],
                       commit=_commit(), db_sha256=digest)
     print(f"wrote {m13.write_forward(rec, Path(args.reports))}")
@@ -709,7 +712,10 @@ def _forward_not_ready(con, today: date) -> str | None:
     """Why the database cannot record `today`'s month-end, or None. The month-end's market session
     (calendar.last_session: a weekend or holiday month-end reads the session before, Codex C1) needs
     its daily run, the last one since then, finished ok, and closes dated that session (C3): an ok
-    daily is no proof of the closes, and a later-dated close is no proof of that session's."""
+    daily is no proof of the closes, and a later-dated close is no proof of that session's. Nor is one
+    close proof of the rest: more than ops.PRICE_GAP of the companies the price refresh covers without
+    that session's close, or coverage that cannot be measured, is not ready (2026-12-17: 2,412 of 4,177
+    missing; each would be stale_price and out of the screen in a record written once)."""
     from src.db.calendar import last_session
     session = last_session(today)
     st = con.execute("SELECT status FROM run_log WHERE job = 'daily' AND CAST(started AS DATE) BETWEEN ? AND ? "
@@ -717,9 +723,23 @@ def _forward_not_ready(con, today: date) -> str | None:
     if not st or st[0][0] != "ok":
         return (f"the daily run for the {session} session {'is ' + st[0][0] if st else 'has not run'}; "
                 "the record needs that session's closes")
+    return _forward_prices_problem(con, today)
+
+
+def _forward_prices_problem(con, today: date) -> str | None:
+    """Why the database lacks `today`'s session closes, or None: the price half of _forward_not_ready,
+    also run by `m13-forward` on the copy it is given, so a copy the schedule refuses is never
+    published by hand (Codex C1, #138). The daily log check stays with the schedule."""
+    from src.db.calendar import last_session
+    session = last_session(today)
     if not con.execute("SELECT count(*) FROM prices WHERE price_date = ?", [session]).fetchone()[0]:
         newest = con.execute("SELECT max(price_date) FROM prices").fetchone()[0]
         return f"no close dated the {session} session (newest close {newest})"
+    cover = ops.price_coverage(con, today)
+    if cover is None:
+        return f"price coverage for the {session} session cannot be checked: no company the price refresh covers"
+    if cover["missing"] > cover["companies"] * ops.PRICE_GAP:
+        return f"price coverage: {ops._coverage_text(cover)} (more than {ops.PRICE_GAP:.0%})"
     return None
 
 
@@ -736,7 +756,11 @@ def _forward_copy(today: date) -> Path:
     caps = {"memory_limit": config.DB_MEMORY_LIMIT, "threads": config.DB_THREADS}
     try:
         with ops.run_lock(config.DATA_DIR / ".run.lock", wait=FORWARD_LOCK_WAIT):
-            if copy.exists():
+            if copy.exists():                                     # taken earlier today: check it again
+                with duckdb.connect(str(copy), read_only=True, config=caps) as con:
+                    problem = _forward_not_ready(con, today)
+                if problem:
+                    sys.exit(f"not recorded: the copy taken earlier today is not ready: {problem}")
                 return copy
             part.unlink(missing_ok=True)                          # a copy cut short earlier
             wal = Path(str(config.DB_PATH) + ".wal")
