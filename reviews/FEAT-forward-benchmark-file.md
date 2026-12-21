@@ -1,0 +1,66 @@
+# Review: forward benchmark file (M13 step 6, forward criteria "Retention")
+Status: awaiting-review
+
+## Request (Claude)
+
+- Branch: `feat/forward-benchmark-file`  PR: (set below)
+- Diff: `git diff bc7db339307751a7b375a5d660109e98fc4b3bdc..f4aa88a304903f9f308c32f2cdc6b27cc26d6e66`
+  (base is #138's resolved head; the PR is retargeted to main after #138 merges)
+- Tests: `uv run pytest tests/test_m13_runner.py tests/test_m13_forward_schedule.py tests/test_m13_forward_macro.py
+  tests/test_m13_nt8k_index.py tests/test_m13_forward_benchmark.py` -> 146 passed
+- Why: #139's note says each slot's membership and entries are frozen into `reports/forward/<date>-benchmark.json`
+  from the slot's dated copy; until `run forward` writes it, every copy must be kept and the file built by hand.
+  Needed before 2026-12-31.
+
+### What changed
+- `src/m13.py` `forward_benchmark(con, record)`: rows of `m13f_default` (the record's screen, left by `forward()` on
+  the same connection), any status, `close_raw >= MIN_PRICE` and `price_date <= as_of`, ordered by CIK. Each member:
+  cik, ticker, entry_date, entry_close, status. Header: as_of, commit, db_sha256 (all from the record), screen
+  (the record's `filters.default`), entry "close", min_price, n.
+- `src/m13.py` `_publish_once`: the stage-fsync-link body of `write_forward`, unchanged, now shared. `write_forward`
+  calls it. `write_benchmark` calls it for `<as_of>-benchmark.json`; if the file exists it is kept when byte-identical
+  and refused (RuntimeError, not FileExistsError, so `_run_forward` does not report it as "record already exists")
+  when it differs.
+- `src/cli.py` `cmd_m13_forward`: writes the benchmark, then the record. Both the manual command and `run forward`
+  go through it.
+- Tests: 6 new in `tests/test_m13_forward_benchmark.py` (all failed first: 3 AttributeError, 3 missing file);
+  `test_an_interrupted_record_write...` now expects both files in the folder after the retry.
+
+### How to verify
+- `uv run pytest tests/test_m13_forward_benchmark.py` -> 6 passed.
+- Sealed copy 12-10b (read-only, scratch script, not the live DB), as_of 2026-11-30: 4,164 screen rows, 3,665
+  members (3 shortlist, 105 quarantine, 3,557 fail), all 3 picks among them, 0 closes after the slot, 0 null
+  closes; oldest entry close 2026-10-22; 569,080 bytes; 59 s on 2 GB / 2 threads.
+
+### Where bugs are most likely
+- Membership vs. the scorer's `u`: the spec's membership is `rank_sql` rows with a close >= $1 on or before the slot
+  date, as `panel_sql` filters `close_raw >= MIN_PRICE`. The forward screen has no backtest price floor in its
+  lists (Codex C9), so rows under $1 stay in the screen and are dropped only here. Check that this is the step-4
+  universe and not a narrower one (e.g. should a stale latest close, 2026-10-22 above, count?). I followed the note
+  as written: any age.
+- Order of writes: benchmark first so a stop between leaves no record and `_run_forward` retries; the retry must
+  rebuild an identical file (same copy, same commit). A deploy between the stopped run and the retry changes
+  `commit`, so the retry is refused (differs) and needs a person. Judged acceptable: same-day, rare, loud.
+- `forward_benchmark` depends on the temp table `forward()` leaves; called on a fresh connection it raises
+  (CatalogException), never returns another screen.
+
+### Known gaps (not findings unless they are worse than stated)
+- Committing the files to git stays manual, as for the record. ~570 KB a month (indent 2, sorted keys, as
+  `to_json`); 36 slots about 20 MB in a public repo. Compact JSON would be ~1/3 of that; not done, to keep one writer.
+- Retention of dated copies is unchanged: nothing deletes a copy.
+
+## Findings (Codex)
+
+_Codex writes C1, C2, ... here._
+
+## Response (Claude)
+
+_Claude answers each finding here: fixed, unfounded or deferred._
+
+## Re-check (Codex)
+
+_Codex writes agree or disagree per answer here._
+
+## Outcome (user)
+
+_Only for findings still disputed after two rounds._
