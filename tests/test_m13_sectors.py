@@ -166,3 +166,56 @@ def test_c1_a_tie_with_an_ambiguous_submission_is_unknown_whatever_the_accession
     edition(con, tmp_path, "2025q1_notes", [sub("x", 2000, "6321", "2025-03-11")], "2025-03-12T13:31:41", "b")
     load(con, tmp_path, "2025_03_notes", [sub(clean, 1000, "1311", "2025-03-11")], "2025-03-12")
     assert by_month(sectors.sector_counts(con, [month(MAR, 1000, 2000)])) == {"2025-03-31": {"Unknown": 2}}
+
+
+# --- shadow picks (item 16 with the survivorship correction, item 9) ---------------------------
+
+def test_the_corrected_mix_splits_out_the_shadow_picks(con, tmp_path):
+    load(con, tmp_path, "2025q1_notes", [sub("a", 1, "7372", "2025-01-15"), sub("b", 2, "1311", "2025-01-15"),
+                                         sub("c", 3, "2834", "2025-01-15")], "2026-04-07")
+    plain = [month(JAN, 1, 3), month(FEB, 3)]
+    corrected = [month(JAN, 1, 2), month(FEB, 2, 3)]               # shadow 2 displaced 3 in January
+    s = sectors.corrected_mix(con, plain, corrected, {("2025-01-31", 2), ("2025-02-28", 2)})
+    assert s["uncorrected"]["totals"] == {"Manufacturing": 2, "Services": 1}
+    assert s["corrected"]["totals"] == {"Mining": 2, "Manufacturing": 1, "Services": 1}
+    assert s["shadow"]["totals"] == {"Mining": 2} and s["shadow"]["picks"] == 2
+    assert [m["picks"] for m in s["shadow"]["months"]] == [1, 1]
+
+
+def test_the_corrected_mix_report_has_a_column_for_each_list(con, tmp_path):
+    load(con, tmp_path, "2025q1_notes", [sub("a", 1, "7372", "2025-01-15"), sub("b", 2, "1311", "2025-01-15")],
+         "2026-04-07")
+    s = sectors.corrected_mix(con, [month(JAN, 1)], [month(JAN, 1, 2)], {("2025-01-31", 2)})
+    md = "\n".join(sectors.render_corrected(s))
+    assert "## Picks by sector, with the shadow picks (diagnostic)" in md
+    assert "| Sector | Uncorrected | Corrected | of which shadow |" in md
+    assert "| Mining | 0 | 1 | 1 |" in md and "| Services | 1 | 1 | 0 |" in md
+    assert "1 shadow picks in 1 months; 0 unknown." in md
+    assert "| 2025-01-31 | 1 | Mining 1 |" in md
+
+
+def test_survivorship_tags_its_shadow_picks_by_the_shadow_rows(con, tmp_path):
+    from tests.test_m13_survivorship import ME, SHADOW, built
+    sv = built(con, tmp_path, still_filing=True)
+    load(con, tmp_path, "2024q2_notes", [sub("a", CIK, "7372", "2024-05-01"), sub("b", SHADOW, "1311", "2024-05-01")],
+         "2024-06-07")
+    s = sv.sector_mix(con, sv.months(con, None, [ME], ME), sv.months(con, "central", [ME], ME))
+    assert s["uncorrected"]["totals"] == {"Services": 1}
+    assert s["corrected"]["totals"] == {"Mining": 1, "Services": 1}
+    assert s["shadow"]["totals"] == {"Mining": 1}
+
+
+def test_the_survivorship_note_carries_the_corrected_mix(con, tmp_path):
+    from src import survivorship as sv
+    load(con, tmp_path, "2025q1_notes", [sub("a", 1, "7372", "2025-01-15")], "2026-04-07")
+    base = {"E": 0.1, "E_ci95": [0.0, 0.2], "H": 0.5, "H_ci95": [0.4, 0.6],
+            "states": {"measured": 1, "empty": 0, "unmeasured": 0, "immature": 0}}
+    res = {"windows": {w: {s: base for s in ("uncorrected",) + tuple(sv.SCENARIOS)} for w in ("full", "recent")},
+           "reading": "survives", "counts": {"population_avg": 1.0, "population_min": 1, "population_max": 1,
+                                             "shadow_picks": 0, "months_with_shadow_picks": 0,
+                                             "insider_price_check_skipped": 0, "pick_exit_types_12m": {},
+                                             "population_exit_types_12m": {}, "shadow_status": {}},
+           "gap_by_year": {}, "recent_from": "2020-12-31",
+           "sectors": sectors.corrected_mix(con, [month(JAN, 1)], [month(JAN, 1)], set())}
+    md = sv.render(res, {"run_date": "2026-12-20", "db": "x.duckdb", "db_sha256": "abc", "commit": "c"})
+    assert "## Picks by sector, with the shadow picks (diagnostic)" in md and "| Services | 1 | 1 | 0 |" in md
