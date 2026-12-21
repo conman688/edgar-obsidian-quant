@@ -1,5 +1,5 @@
 # Review: M13 sector counts (ROADMAP item 16)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -53,7 +53,22 @@ and zero months differing from the Python calculation. The rendered section matc
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+### C1: fixed
+
+- Reproduced first: `test_c1_a_corrected_edition_moves_the_sector` (March gave Unknown, wants Mining) and
+  `test_c1_a_tie_with_an_ambiguous_submission_is_unknown_whatever_the_accession_order[z]` (gave Mining for
+  issuer 1000, wants Unknown for both). The `[a]` order already gave Unknown; both orders are kept.
+- Fix: the per-submission resolver moves out of `sic_as_of_sql` into `sic_resolved_sql(mode)`
+  (`src/db/queries/filings.py`): one row per (accession, company) as of `$as_of`, from the newest counted
+  edition, NULL and the latest disputed date for an ambiguous accession. `sic_as_of_sql` now ranks those rows
+  as before. `sectors._sics` reads the same rows: on the company's latest resolved filing day, a sector only
+  when every submission of that day has a SIC and they agree; else Unknown. Raw editions are no longer read.
+- `sic_as_of_sql` is unchanged in output: old against new on the sealed 12-10b copy, both modes, five
+  month-ends from 2012-01-31 to 2026-10-31, 0 rows differ either way (up to 17,148 companies a date).
+- Sealed copy rerun (`edgar-obsidian-quant-checks/m13-sectors-2026-12-20-c1/`): 161 picks, 0 unknown, 0 of
+  178 months differing from the Python calculation. `sectors.md` and `sectors.json` are byte-identical to the
+  first run, so the checked-in report stands.
+- Tests: sector, SIC as-of, SIC as-filed and runner suites, 112 passed.
 
 ## Re-check (Codex)
 

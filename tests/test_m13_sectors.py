@@ -15,6 +15,7 @@ from src.db.schema import connect
 from src.screen import metrics_sql, rank_sql
 from tests.test_failure_modes import CIK
 from tests.test_m4_screen import AS_OF, add_buy, add_company, cheap_company
+from tests.test_m13_sic_as_filed import edition
 from tests.test_m13_sic_as_of import load, sub
 
 JAN, FEB, MAR = date(2025, 1, 31), date(2025, 2, 28), date(2025, 3, 31)
@@ -147,3 +148,21 @@ def test_a_dated_sic_changes_no_pick_and_no_month(con, tmp_path):
     asked = copy.deepcopy(months)
     assert sectors.sector_counts(con, months)["totals"] == {"Finance, insurance and real estate": 1, "Mining": 1}
     assert ranked() == before and months == asked
+
+
+# --- review round 1 (Codex, C1): ties are read on resolved submissions, not raw editions ------
+
+def test_c1_a_corrected_edition_moves_the_sector(con, tmp_path):
+    """The republished edition resolves the accession; the superseded SIC is no tie."""
+    edition(con, tmp_path, "2025q1_notes", [sub("j", CIK, "7372", "2025-01-15")], "2025-02-06T13:31:41", "a")
+    edition(con, tmp_path, "2025q1_notes", [sub("j", CIK, "1311", "2025-01-15")], "2025-03-05T13:31:41", "b")
+    assert by_month(sectors.sector_counts(con, [month(FEB, CIK), month(MAR, CIK)])) == {
+        "2025-02-28": {"Services": 1}, "2025-03-31": {"Mining": 1}}
+
+
+@pytest.mark.parametrize("clean", ["a", "z"])
+def test_c1_a_tie_with_an_ambiguous_submission_is_unknown_whatever_the_accession_order(con, tmp_path, clean):
+    edition(con, tmp_path, "2025q1_notes", [sub("x", 1000, "7372", "2025-03-10")], "2025-03-12T13:31:41", "a")
+    edition(con, tmp_path, "2025q1_notes", [sub("x", 2000, "6321", "2025-03-11")], "2025-03-12T13:31:41", "b")
+    load(con, tmp_path, "2025_03_notes", [sub(clean, 1000, "1311", "2025-03-11")], "2025-03-12")
+    assert by_month(sectors.sector_counts(con, [month(MAR, 1000, 2000)])) == {"2025-03-31": {"Unknown": 2}}

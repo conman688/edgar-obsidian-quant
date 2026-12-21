@@ -89,29 +89,36 @@ def sic_readings_sql(mode: str = "as_of") -> str:
               FROM filing_sic"""
 
 
-def sic_as_of_sql(mode: str = "as_of") -> str:
-    """Per company, the SIC as of $as_of (M13 item 3): the newest submission (filed, then adsh) with
-    a reading counted by as_of (sic_readings_sql's known_from for the mode), in its newest such
-    reading. No reading: no row (unknown), never today's companies.sic. Binds $as_of.
+def sic_resolved_sql(mode: str = "as_of") -> str:
+    """Each submission as of $as_of, resolved to one row per company it names: (adsh, cik, filed, sic),
+    from its newest reading counted by as_of (sic_readings_sql's known_from for the mode). Binds $as_of.
 
     as_filed: when the newest counted readings of a submission share a publication time and
     differ in SIC, CIK or filing date, the hash order proves nothing: that submission gives NULL
-    (unknown) to every company it names, dated by its latest disputed filing date, and a company is
-    unknown while it is its newest (review C2, round 2). as_of keeps its order."""
+    (unknown) to every company it names, dated by its latest disputed filing date (review C2,
+    round 2). as_of keeps its order."""
     if mode == "as_filed":
         # Ambiguity is decided per accession on (cik, filed, sic) together, before ranking a
         # company's filings (review round 2): an ambiguous accession gives NULL to every company it
         # names, at its latest disputed filing date.
-        newest = """k AS (SELECT * FROM ({readings}) WHERE known_from <= $as_of
+        return f"""
+    WITH k AS (SELECT * FROM ({sic_readings_sql(mode)}) WHERE known_from <= $as_of
                QUALIFY rank() OVER (PARTITION BY adsh ORDER BY published_at DESC) = 1),
-    a AS (SELECT adsh, count(DISTINCT (cik, filed, sic)) = 1 AS clean, max(filed) AS last_filed FROM k GROUP BY adsh),
-    r AS (SELECT DISTINCT k.adsh, k.cik, a.last_filed AS filed, CASE WHEN a.clean THEN k.sic END AS sic
-          FROM k JOIN a USING (adsh))"""
-    else:
-        newest = """r AS (SELECT * FROM ({readings}) WHERE known_from <= $as_of
-               QUALIFY row_number() OVER (PARTITION BY adsh ORDER BY published_at DESC, sha256 DESC) = 1)"""
+    a AS (SELECT adsh, count(DISTINCT (cik, filed, sic)) = 1 AS clean, max(filed) AS last_filed FROM k GROUP BY adsh)
+    SELECT DISTINCT k.adsh, k.cik, a.last_filed AS filed, CASE WHEN a.clean THEN k.sic END AS sic
+    FROM k JOIN a USING (adsh)
+    """
     return f"""
-    WITH {newest.format(readings=sic_readings_sql(mode))}
-    SELECT cik, sic, adsh AS sic_adsh, filed AS sic_filed FROM r
+    SELECT adsh, cik, filed, sic FROM ({sic_readings_sql(mode)}) WHERE known_from <= $as_of
+    QUALIFY row_number() OVER (PARTITION BY adsh ORDER BY published_at DESC, sha256 DESC) = 1
+    """
+
+
+def sic_as_of_sql(mode: str = "as_of") -> str:
+    """Per company, the SIC as of $as_of (M13 item 3): its newest resolved submission (filed, then
+    adsh; sic_resolved_sql). No reading: no row (unknown), never today's companies.sic. Binds $as_of.
+    as_filed: a company is unknown while an ambiguous submission is its newest."""
+    return f"""
+    SELECT cik, sic, adsh AS sic_adsh, filed AS sic_filed FROM ({sic_resolved_sql(mode)})
     QUALIFY row_number() OVER (PARTITION BY cik ORDER BY filed DESC, adsh DESC) = 1
     """
