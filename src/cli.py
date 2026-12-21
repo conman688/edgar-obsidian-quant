@@ -610,6 +610,12 @@ def cmd_m13_forward(args) -> None:
     problem = m13.forward_date_problem(args.as_of, m13.today())
     if problem:
         sys.exit(f"not recorded: {problem}")
+    # An existing record is refused before anything is written (Codex C1, #140): a benchmark from
+    # this copy must never sit beside a record from another one. A benchmark without its record
+    # (a run stopped between the two) is still finished below.
+    done = Path(args.reports) / "forward" / f"{args.as_of}.json"
+    if done.exists():
+        sys.exit(f"not recorded: {done} already exists; a month-end is recorded once")
     db, digest = _m13_copy(args)
     con = m13.open_read_only(str(db))
     problem = _forward_prices_problem(con, args.as_of)

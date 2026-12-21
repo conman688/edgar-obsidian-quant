@@ -1,5 +1,5 @@
 # Review: forward benchmark file (M13 step 6, forward criteria "Retention")
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -62,7 +62,24 @@ Review at `5ca546524e6a8cc6423590befa7bbc8b1094c378` (2026-12-21). Independently
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1 (2026-12-21).
+
+- **C1: fixed.** Reproduced first: `test_the_manual_command_adds_no_benchmark_to_an_existing_record`
+  writes copy A's record (no benchmark), changes ACME's 2024-09-03 close to $13 in copy B, and runs
+  `m13-forward` on B into the same folder. On the old code it failed: B's benchmark was published, then
+  `FileExistsError` on the record. Fix: `cmd_m13_forward` now refuses an existing record before the copy is
+  made or anything is written (`sys.exit("not recorded: ... already exists; a month-end is recorded once")`,
+  the same message as `_run_forward`). The test requires that exit, A's record bytes unchanged and no
+  sidecar. No legacy fill is supported: a record without its benchmark stays as it is, and its benchmark is
+  built by hand from that record's own copy (the retention note's manual path). There are no such records:
+  `reports/forward/` does not exist in the main checkout. The benchmark-only retry is kept, since it has no
+  record yet (`test_a_benchmark_left_by_a_failed_run_is_finished_the_same_day` and the publish-once test are
+  unchanged and pass).
+  Left as it was: two starts on different copies at the same moment can both pass the check. The scheduled
+  path has the same window and one copy a day (`_forward_copy`).
+  Changed for the intended behaviour: `test_c9_the_cli_writes_a_valid_month_end_once_and_refuses_others`
+  now expects the second manual run to exit "already exists" (it was `FileExistsError` from the write).
+  Tests: the five forward suites of the Request, 147 passed (146 plus the new test).
 
 ## Re-check (Codex)
 

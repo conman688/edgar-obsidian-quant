@@ -116,3 +116,29 @@ def test_the_manual_command_writes_both_files(tmp_path, monkeypatch):
     out = tmp_path / "rep" / "forward"
     assert (out / "2024-09-03.json").exists()
     assert json.loads((out / "2024-09-03-benchmark.json").read_text())["n"] == 2
+
+
+def test_the_manual_command_adds_no_benchmark_to_an_existing_record(tmp_path, monkeypatch):
+    """Codex C1 (#140): a record already there (here written from copy A, with no benchmark) is
+    refused before anything is written, so copy B's benchmark never sits beside A's record."""
+    import shutil
+
+    import duckdb
+    a = three_companies(tmp_path)
+    rec, _ = bench_of(a)
+    reports = tmp_path / "rep"
+    p = m13.write_forward(rec, reports)
+    before = p.read_bytes()
+    b = tmp_path / "b.duckdb"
+    shutil.copy(a, b)
+    c = duckdb.connect(str(b))
+    c.execute("UPDATE prices SET close_raw = 13.0 WHERE cik = ? AND price_date = DATE '2024-09-03'", [CIK])
+    c.close()
+    monkeypatch.setattr(m13, "today", lambda: date(2024, 9, 3))
+    monkeypatch.setattr(m13, "forward_date_problem", lambda as_of, on: None)
+    monkeypatch.setattr(cli, "_forward_prices_problem", lambda con, d: None)
+    monkeypatch.setattr(cli, "_m13_copy", lambda args: (b, sha(b)))
+    with pytest.raises(SystemExit, match="already exists"):
+        cli.main(["m13-forward", "--db", str(b), "--live", str(b), "--as-of", "2024-09-03", "--reports", str(reports)])
+    assert p.read_bytes() == before
+    assert sorted(q.name for q in p.parent.iterdir()) == ["2024-09-03.json"]

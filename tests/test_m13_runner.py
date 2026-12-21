@@ -404,7 +404,7 @@ def test_c9_the_cli_writes_a_valid_month_end_once_and_refuses_others(monkeypatch
     monkeypatch.setattr(m13, "today", lambda: date(2026, 12, 31))
     cli.main(args + ["--as-of", "2026-12-31"])
     assert (tmp_path / "rep" / "forward" / "2026-12-31.json").exists()
-    with pytest.raises(FileExistsError):
+    with pytest.raises(SystemExit, match="already exists"):    # refused before any write (#140 C1)
         cli.main(args + ["--as-of", "2026-12-31"])
 
 
