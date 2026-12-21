@@ -1685,7 +1685,12 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
       result and report. SIC divisions, dated as_filed; two filings of the newest day that disagree are
       unknown. Read-only on copy 12-10b: 161 picks in 90 of 178 months, 0 unknown, 0 months different
       from an independent calculation; Manufacturing 71, Mining 31
-      (`reports/m13-sectors-2026-12-20.md`). The shadow picks wait for #126.
+      (`reports/m13-sectors-2026-12-20.md`).
+    - Built for the shadow picks (`feat/m13-sector-counts-shadow`): `sectors.corrected_mix` and
+      `survivorship.sector_mix` add `sectors` to the survivorship result and note (uncorrected, corrected,
+      of which shadow). Read-only on copy 12-10b: 69 shadow picks in 49 months, 0 unknown, 0 months different
+      from an independent calculation; corrected = uncorrected + shadow in every sector; the shadow picks
+      add Retail 18 and Wholesale 9 (`reports/m13-sectors-shadow-2026-12-20.md`).
 
 Each needs the user's yes separately, at any point in the order:
 - deploying merged work (standing yes since 2026-12-03 for reviewed merges);
