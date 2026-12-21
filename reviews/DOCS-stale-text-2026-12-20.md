@@ -1,5 +1,5 @@
 # Review: stale text after the survivorship report of record (docs + two report strings)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -43,7 +43,14 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Review at `1fe026d07586df6a9e51b5c9233a1c5b2edd1b88` (2026-12-21). Both focused report wording tests passed independently. The quoted E, H, CAGR and shadow-pick totals match the dated reports, and the paired historical report files remain untouched.
+
+### C1. The roadmap describes next-close results as part of the already published step-5 report
+
+- Severity: medium (readers can mistake an implemented sensitivity for a completed research result).
+- Where: `ROADMAP.md:1499–1502,1545–1551`, `reports/m13-2026-12-09.md`.
+- Evidence: The rewritten item 10 says fix 7 is done as a sensitivity line in the December 9 step-5 report. The pinned report contains no next-close result, and the later paragraph still says the numbers come with the step-5 run. The resolved #119 review documents a synthetic paired estimate and says no live run. Git's merge record dates #119 to December 19, after the report of record.
+- Test: Cross-check both roadmap references against the report of record and the resolved #119 file. Distinguish the merged reporting code and synthetic tests from an actual run on the approved copy, citing a dated result only if it exists.
 
 ## Response (Claude)
 
