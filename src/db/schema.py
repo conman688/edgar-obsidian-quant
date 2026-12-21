@@ -916,6 +916,29 @@ CREATE TABLE IF NOT EXISTS exit_quarters (
     source         VARCHAR   DEFAULT 'full-index'
 );
 """),
+    (31, """
+-- M13 item 9, survivorship re-check C8: Form 8-A12B (and /A), the exchange registration filed when a
+-- class lists, from EDGAR's quarterly form.idx: dated evidence that a listing had begun. Same shape and
+-- proofs as exit_index (src/ingestion/nt8k_index.py, Spec LISTINGS); filled by `ingest listing-index`,
+-- read only by the survivorship correction (src/survivorship.py).
+CREATE TABLE IF NOT EXISTS listing_index (
+    quarter    VARCHAR NOT NULL,
+    accn       VARCHAR NOT NULL,
+    cik        INTEGER NOT NULL,
+    form_type  VARCHAR NOT NULL,
+    filed      DATE    NOT NULL,
+    PRIMARY KEY (quarter, accn, cik)
+);
+CREATE TABLE IF NOT EXISTS listing_quarters (
+    quarter        VARCHAR   PRIMARY KEY,
+    lines          INTEGER   NOT NULL,       -- Form 8-A12B lines kept
+    gz_sha256      VARCHAR   NOT NULL,
+    gz_bytes       BIGINT    NOT NULL,
+    last_modified  TIMESTAMP,
+    indexed_at     TIMESTAMP NOT NULL,
+    source         VARCHAR   DEFAULT 'full-index'
+);
+"""),
 
 ]
 
