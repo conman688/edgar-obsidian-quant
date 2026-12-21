@@ -1,5 +1,5 @@
 # Review: forward price-coverage gate (M13 step 6)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -59,7 +59,18 @@ Status: awaiting-response
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+### C1: fixed in 0d86d5fcf7fee68c89b85c3aa43d0a21c5136b1e
+- Reproduced first: the extended `test_a_copy_taken_earlier_the_same_day_is_checked_before_it_is_used` (manual
+  call on the refused 1-of-2 copy) and the new `test_the_manual_command_refuses_a_copy_whose_coverage_cannot_be_checked`
+  (empty ticker universe) both failed with "DID NOT RAISE SystemExit": the manual command wrote a record.
+- Fix: the session-close and coverage checks moved out of `_forward_not_ready` into `_forward_prices_problem`
+  (src/cli.py). `_forward_not_ready` keeps the daily-log check and then calls it, so the early check before
+  copying live and the reused-copy check are unchanged. `cmd_m13_forward` runs it on the opened copy with
+  `--as-of` before `m13.forward`, and exits "not recorded" without writing. The daily-log check stays
+  scheduler-specific, as asked.
+- `tests/test_m13_runner.py::test_c9_the_cli_writes_a_valid_month_end_once_and_refuses_others`: its copy now has
+  a listed ticker and a 2026-12-31 close; its write-once assertion is kept and passes.
+- Tests: the 5 related files (price coverage, forward macro, runner, forward schedule, ops) -> 131 passed.
 
 ## Re-check (Codex)
 
