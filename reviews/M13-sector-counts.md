@@ -1,5 +1,5 @@
 # Review: M13 sector counts (ROADMAP item 16)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -38,7 +38,18 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed `ba00b9462782f371a378f574a4a5fcb45f570b7e`. Both required pytest jobs passed on this commit.
+On the sealed 12-10b copy, the counts reconciled to 161 picks across 178 months, with zero Unknown picks
+and zero months differing from the Python calculation. The rendered section matched the checked-in report.
+
+### C1. The same-day tie check compares raw editions instead of resolved submissions
+
+- Severity: medium (incorrect sector and Unknown counts in the diagnostic).
+- Where: `src/sectors.py:33–39`, `src/db/queries/filings.py:101–116`.
+- Evidence: The query first selects one accession per issuer, then compares all raw SIC values with the chosen filing date. It can count two editions of one accession as two filings, or miss an ambiguous accession whose resolved date differs from its raw date for that issuer.
+  - In memory, one January 15 accession says 7372 in the February 6 zip and 1311 in the March 5 republication. The February sector is Services as expected. The March 31 resolver selects SIC 1311, but the diagnostic says Unknown because it also counts the superseded 7372. The report should show Mining.
+  - In memory, an accession's newest editions share a publication time but name issuer 1000 on March 10 and issuer 2000 on March 11. The resolver marks it ambiguous for both issuers at March 11. Issuer 1000 has another, clean March 11 filing with SIC 1311. Naming the clean accession `a` gives Unknown, while naming it `z` gives Mining. Accession order should leave both fixtures Unknown.
+- Test: Add the corrected-edition and same-day ambiguity cases above, varying accession order. Resolve each accession as of the rebalance before evaluating the tied set on the issuer's latest resolved filing day. A single resolved correction should move Services to Mining, and a tie involving an ambiguous submission should stay Unknown. Keep the existing agreement, disagreement and pick-count tests.
 
 ## Response (Claude)
 
