@@ -145,3 +145,8 @@ selection bias.
 
 Only a data or code error found in a run, such as a leak or a broken price series. It is
 recorded in a new dated note with the run's output, and the affected runs are repeated in full.
+
+## Notice (2026-12-20)
+
+Step 6 reads E and H but set no pass/fail bar. The bar is fixed, before the first forward record, in
+`reports/m13-forward-criteria-2026-12-20.md`. Nothing above is changed.

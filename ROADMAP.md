@@ -1222,6 +1222,9 @@ Progress (2026-12-01): item 1 has run.
   - No signal passed its coverage gate, so none was tested.
   - From 2026-12-31, default and the top-5 are followed forward, recorded by hand
     (`m13-forward`) unless the user wants it scheduled.
+  - What counts as a forward record that agrees (2026-12-20, before the first record): tiers Agrees,
+    Consistent not proven, Does not agree, Inconclusive; only Agrees can end the research-only status
+    (`reports/m13-forward-criteria-2026-12-20.md`).
 - Items 2 and 3 were built 2026-12-02 to 12-03 (below).
 
 Progress (2026-12-04):
