@@ -1,5 +1,5 @@
 # Review: forward benchmark file (M13 step 6, forward criteria "Retention")
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -51,7 +51,14 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Review at `5ca546524e6a8cc6423590befa7bbc8b1094c378` (2026-12-21). Independently ran the benchmark and forward schedule suites on the exact export: 35 passed. Both required CI checks were green.
+
+### C1. The manual forward command can attach a different copy's benchmark to an existing record
+
+- Severity: high (the frozen benchmark can silently belong to the wrong database).
+- Where: `src/cli.py:606–623`, `src/m13.py:350–359`.
+- Evidence: The scheduled path refuses an existing record before writing, but the manual path publishes the benchmark before it discovers the record exists. In a synthetic Dec 31 fixture, write a record-only output from copy A with its actual hash and commit `first`. Change the session close from $12 to $13 in independent copy B. Run the normal manual entry point with B, commit `second`, and the same output directory. It writes the $13 benchmark and then raises `FileExistsError` for the record. The old record is intact, but the new benchmark's hash and commit differ. The write-once rule then refuses the correct benchmark on a later retry. A record without a benchmark is a supported legacy case in the retention note.
+- Test: Seed an existing record without a sidecar from copy A, invoke the manual command on copy B, and require both the existing record bytes and absence of a sidecar to be preserved. If the CLI supports filling this legacy sidecar, bind it to the existing record's provenance first. Keep the benchmark-only retry and scheduled publish-once tests.
 
 ## Response (Claude)
 
