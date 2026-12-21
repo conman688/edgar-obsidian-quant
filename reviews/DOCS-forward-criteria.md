@@ -1,5 +1,5 @@
 # Review: M13 forward record success criteria
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -32,7 +32,94 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+### C1. The concentration guard has no verdict when one issuer accounts for every pick
+- Severity: high
+- Where: reports/m13-forward-criteria-2026-12-20.md:30-39, src/m13.py:76-81
+- Evidence: I repeated [A +10%, empty, empty] 12 times with zero benchmarks and all records present.
+  E and its 5th percentile both equal +10%. Removing A leaves zero measured months. `m13.estimate`
+  returns `None`, so the comparison with zero is undefined. Skipping the comparison would let one
+  issuer pass the very guard designed to prevent that. Require a defined, strictly positive E after
+  removal to pass the guard. Assign an explicit tier to an empty remainder.
+- Test: Walk the 36 months above through the revised rule. I recommend “Does not agree” for this case.
+
+### C2. Tied largest contributors can give opposite verdicts
+- Severity: high
+- Where: reports/m13-forward-criteria-2026-12-20.md:30-38, swarm-2026-12-20/Q3/answer.md:42
+- Evidence: I repeated three months 12 times, with net excesses [A +10%], [B +20%, C +12%],
+  [D −18%]. A and B contribute equally under Q3's weighting. E and its 5th percentile are +2.67%.
+  Removing A gives −1.00% (“Does not agree”). Removing B gives +1.33% (“Agrees”). Define company
+  identity and Q3's sum of (net return minus benchmark) / picks in that month / measured months.
+  Freeze the benchmark, reweight remaining picks, and mark newly empty months empty. Fix a tie rule
+  now, for example require positive remaining E for each tied leader removed separately.
+- Test: Reverse the input order and swap A and B's identifiers. With the suggested rule the example
+  fails the guard in every ordering.
+
+### C3. The 12-month minimum can count months the estimator excludes
+- Severity: medium
+- Where: reports/m13-forward-criteria-2026-12-20.md:24-27,36, src/m13.py:63-72
+- Evidence: Step 4 requires a known benchmark too (reports/m13-preregistration-2026-11-30.md:32-34).
+  With 12 known pick returns and one absent benchmark, the new definition counts 12. I get 11
+  measured and 1 unmeasured from `m13.observations`. Use its measured state for both the minimum
+  and E. Keep missing records separate from recorded months with an unknown benchmark.
+- Test: Add 24 recorded empty months to that example. The first rule must give “Inconclusive”.
+
+### C4. The last return is unavailable on the specified read date under the current scorer
+- Severity: high
+- Where: reports/m13-forward-criteria-2026-12-20.md:22-25,34, src/backtest.py:256-268,273-275
+- Evidence: 2030-11-30 is Saturday. `returns_sql` requires the calendar target to be no later than
+  the newest price date. In memory, entry 10 on 2029-11-30 and exit 11 on Friday 2030-11-29 gave
+  NULL for 12 months. Adding a Monday 2030-12-02 price of 12 made the result +10%. Define maturity
+  for the forward scorer using the final eligible session and specify what happens if its data is
+  unavailable. Keep the 36th month and the information cutoff fixed. Document this scoring requirement
+  now even if implementation comes later.
+- Test: With complete Friday data, score +10% gross using only observations available by Saturday.
+  Monday's price must neither supply the exit nor be necessary to make Friday's exit usable.
+
+### C5. A missed first record leaves two conflicting calendars
+- Severity: medium
+- Where: reports/m13-forward-criteria-2026-12-20.md:6,22,32-34,53-56, reports/m13-preregistration-2026-11-30.md:125-127
+- Evidence: Step 6 shifts every date for a later start. The new note says the dates are unchanged,
+  fixes December 2026 as month 1 and counts missed records. Specify whether the start is the first
+  scheduled month or the first successful publication. I recommend fixing the scheduled start and
+  stating explicitly that the earlier sliding-start clause no longer applies to a failed first run.
+- Test: Refuse December 2026 and record January 2027. Show one missing slot at index 0, January at
+  index 1, 36 calendar slots in the bootstrap and the original read date under that interpretation.
+
+### C6. The benchmark needs a reproducible month-end universe
+- Severity: high
+- Where: reports/m13-forward-criteria-2026-12-20.md:24-25,48, src/m13.py:352-360,549-565, src/backtest.py:310-314
+- Evidence: The record stores lists and a database digest, without the full benchmark membership or
+  entry prices. The live screen flags sub-$1 rows (src/db/queries/fundamentals.py:576). The step-4 panel imposes $1. Two rows
+  priced at $10 and $0.50 returning +11% and −50% give benchmarks of +11% with the floor and −19.5%
+  without it. The first pick nets +10%, so its excess changes sign. Specify the panel, price
+  floor and entry convention. Require retention of the matching dated copy and code or a frozen
+  membership and entry file sufficient to score it. Rebuilding membership from a later live database
+  risks survivorship bias. This matters from the first record.
+- Test: Use those two rows, then remove the second ticker from the current listing. State the one
+  expected benchmark and reproduce it unchanged from the retained inputs.
+
+### C7. Rule 3 leaves the exit calculation and benchmark treatment open
+- Severity: medium
+- Where: reports/m13-forward-criteria-2026-12-20.md:24-25,48-52, src/m13.py:302-312, src/backtest.py:239-241
+- Evidence: Step 4 subtracts 50 bps each way. With a −20% benchmark and −100% assumed excess,
+  flooring gross and then charging costs gives −101% net. Flooring net gives −100%. The existing
+  scorer also uses a stopped stock's last close. Replacing that return inside the benchmark with an
+  excess based on the benchmark itself can create a circular calculation. Specify the reference
+  benchmark before imputations, whether the benchmark row changes, and the order of costs and floor.
+  State how to value stock or mixed merger consideration and what happens when terms cannot be priced.
+- Test: Work through the loss above and a $10 entry exchanged for $2 plus half an acquirer share.
+  Give the price date, dividend treatment, benchmark and final net score for each applicable case.
+
+### C8. The simulation used fewer draws than the registered calculation
+- Severity: low
+- Where: reports/m13-forward-criteria-2026-12-20.md:9-17,28-29, swarm-2026-12-20/Q1/analyze_q1.py:1042-1049
+- Evidence: The percentages match Q1's table. Each simulation used 2,000 paths and 1,000 inner draws
+  with simulation seeds 20261220 and 20261221. The final rule uses 10,000 draws and seed 20261130.
+  R/answer.md:33-37 checks other Q1 statistics. Its reproduction table does not verify these particular
+  rates. Describe them as Q1 estimates for the bound alone, and qualify the claim about what any
+  36-month rule can achieve to the settings tested.
+- Test: Compare the note against Q1/answer.md:103-108 and the two calls above. Keep the final rule's
+  settings distinct from the simulation settings.
 
 ## Response (Claude)
 
