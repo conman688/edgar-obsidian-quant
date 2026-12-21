@@ -75,3 +75,35 @@ def render(s: dict) -> list[str]:
               "| Month | Picks | Mix |", "|---|---|---|"]
     return lines + [f"| {m['as_of']} | {m['picks']} | " + ", ".join(f"{k} {n}" for k, n in m["sectors"].items()) + " |"
                     for m in held]
+
+
+def corrected_mix(con: duckdb.DuckDBPyConnection, plain: list[dict], corrected: list[dict],
+                  shadow: set[tuple[str, int]]) -> dict:
+    """Item 16 beside the survivorship correction (item 9): the mix of the uncorrected picks, of the
+    corrected picks, and of the corrected picks that are shadow rows ((as_of, cik) in `shadow`).
+    For lists supplied independently, corrected minus shadow need not be the uncorrected. The default
+    (survivorship) keeps every shortlist row: a shadow row can change rank but drops no priced pick."""
+    only = [{**m, "picks": [p for p in m["picks"] if (m["as_of"], p["cik"]) in shadow]} for m in corrected]
+    return {"uncorrected": sector_counts(con, plain), "corrected": sector_counts(con, corrected),
+            "shadow": sector_counts(con, only)}
+
+
+def render_corrected(s: dict) -> list[str]:
+    """The survivorship note's lines: one column per list, then each month with a shadow pick."""
+    sh = s["shadow"]
+    held = [m for m in sh["months"] if m["picks"]]
+    names = sorted(set(s["uncorrected"]["totals"]) | set(s["corrected"]["totals"]),
+                   key=lambda n: (-s["corrected"]["totals"].get(n, 0), n))
+    lines = ["## Picks by sector, with the shadow picks (diagnostic)", "",
+             "SIC division as of each rebalance, dated as in the M13 report's sector section. The corrected "
+             "picks are the same in every scenario (only returns differ). The default shortlist has no cutoff: "
+             "it adds every qualifying shadow row, which can change rank but drops no priced pick. Descriptive "
+             "only: no pick, order or return reads it.", "",
+             f"{sh['picks']} shadow picks in {len(held)} months; {sh['unknown']} unknown.", "",
+             "| Sector | Uncorrected | Corrected | of which shadow |", "|---|---|---|---|"]
+    lines += [f"| {n} | {s['uncorrected']['totals'].get(n, 0)} | {s['corrected']['totals'].get(n, 0)} | "
+              f"{sh['totals'].get(n, 0)} |" for n in names]
+    lines += [f"| Total | {s['uncorrected']['picks']} | {s['corrected']['picks']} | {sh['picks']} |", "",
+              "| Month | Shadow picks | Mix |", "|---|---|---|"]
+    return lines + [f"| {m['as_of']} | {m['picks']} | " + ", ".join(f"{k} {n}" for k, n in m["sectors"].items()) + " |"
+                    for m in held]
