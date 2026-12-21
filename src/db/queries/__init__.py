@@ -93,4 +93,5 @@ from src.db.queries.filings import (  # noqa: F401
     going_concern_sql,
     sic_readings_sql,
     sic_as_of_sql,
+    sic_resolved_sql,
 )

@@ -369,6 +369,14 @@ def months(con: duckdb.DuckDBPyConnection, scenario: str | None, dates, mature_t
     return m13.months_from_ranked(con, "sv_ranked", {}, cost_bps, dates, mature_through)
 
 
+def sector_mix(con: duckdb.DuckDBPyConnection, plain: list[dict], corrected: list[dict]) -> dict:
+    """Item 16 for this correction: a corrected pick is a shadow pick when it is a shadow row
+    (sv_shadow) at its rebalance. Shadow filers are unpriced, so no priced pick shares the key."""
+    from src import sectors
+    shadow = {(d.isoformat(), c) for d, c in con.execute("SELECT DISTINCT as_of, cik FROM sv_shadow").fetchall()}
+    return sectors.corrected_mix(con, plain, corrected, shadow)
+
+
 def counts(con: duckdb.DuckDBPyConnection) -> dict:
     """What the shadow rows add (the same in every scenario: only returns differ)."""
     con.execute(f"CREATE OR REPLACE TEMP TABLE sv_ranked AS {ranked_sql('central')}")
@@ -500,15 +508,17 @@ def run(con: duckdb.DuckDBPyConnection, start, end, cache_dir, cost_bps: float =
     require_listing_index(con, dates[-1])
     build(con, dates, cache_dir)
     windows: dict[str, dict] = {"full": {}, "recent": {}}
+    lists: dict[str, list] = {}
     for scen in (None,) + tuple(SCENARIOS):
         name = scen or "uncorrected"
-        ms = months(con, scen, dates, mature_through, cost_bps)
+        ms = lists[name] = months(con, scen, dates, mature_through, cost_bps)
         windows["full"][name] = m13.analyse(ms, (), draws=draws)["baseline"]
         windows["recent"][name] = m13.analyse([m for m in ms if m["as_of"] >= RECENT_FROM], (), draws=draws)["baseline"]
     return {"dates": [dates[0].isoformat(), dates[-1].isoformat()], "mature_through": _date.isoformat(mature_through),
             "cost_bps": cost_bps, "recent_from": RECENT_FROM, "scenarios": SCENARIOS, "windows": windows,
             "reading": reading({s: windows["full"][s]["E"] for s in SCENARIOS}),
             "counts": counts(con), "gap_by_year": gap_by_year(con, dates),
+            "sectors": sector_mix(con, lists["uncorrected"], lists["central"]),      # descriptive (item 16)
             "provenance": m13.provenance(con),
             "exit_quarters": con.execute("SELECT count(*), min(quarter), max(quarter), sum(lines) FROM exit_quarters").fetchall()[0]}
 
@@ -563,4 +573,7 @@ def render(res: dict, meta: dict) -> str:
     lines += ["", "## Scenarios (fixed 2026-12-08)", "", "| Exit type | " + " | ".join(SCENARIOS) + " |",
               "|---|" + "---|" * len(SCENARIOS)]
     lines += [f"| {t} | " + " | ".join(_pct(SCENARIOS[s][t], 0) for s in SCENARIOS) + " |" for t in EXIT_TYPES]
+    if res.get("sectors"):
+        from src import sectors
+        lines += ["", *sectors.render_corrected(res["sectors"])]
     return "\n".join(lines) + "\n"

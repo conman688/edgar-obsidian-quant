@@ -30,7 +30,7 @@ from statistics import mean
 import duckdb
 import numpy as np
 
-from src import nt8k_check
+from src import nt8k_check, sectors
 from src.backtest import VARIANTS
 from src.db.queries import EVENT_ITEMS, STAKE_RECENT_DAYS, index_known_sql
 from src.ingestion.macro import forward_macro
@@ -526,6 +526,7 @@ def run(con: duckdb.DuckDBPyConnection, start: date, end: date, cache_dir, cost_
             "placebo_absent": None if share else ("no signal was tested" if not family else
                                                   "the tested signals are positive on no pick"),
             "placebo": plac, "default": main, "comparisons": comps, "entry_next_close": nxt,
+            "sectors": sectors.sector_counts(con, months),      # descriptive only (item 16)
             "helped": [s for s in family if main["ablations"][s]["helps"]],
             "nt8k_index": index.report() if index is not None else None}
 
@@ -671,4 +672,6 @@ def render(result: dict, meta: dict) -> str:
               f"share {result['placebo_share']:.1%}, D {pct(p['D'])}, p {p['p']:.4f}"), "",
               "## Step 6", "", "Followed forward: default; top-5 by EV/EBIT for breadth; "
               + (f"candidate = default minus {', '.join(result['helped'])}." if result["helped"] else "no candidate (no signal helped).")]
+    if result.get("sectors"):
+        lines += ["", *sectors.render(result["sectors"])]
     return "\n".join(lines) + "\n"
