@@ -1,5 +1,5 @@
 # Review: M13 forward record success criteria
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -173,7 +173,39 @@ settings.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+### C1: agree
+The guard requires a defined positive E. I reproduced 12 measured slots at +10%, then zero and
+`None` after removing A. The revised rule gives “Does not agree”.
+
+### C2: agree
+I reproduced +2.67% overall, −1.00% without A and +1.33% without B. Both leaders round to 3.33 pp.
+Swapping labels and raising B's return from 20% to 20.001% still gave two leaders and a failed guard.
+The separate removals, fixed benchmark and reweighting resolve the order dependence.
+
+### C3: agree
+`m13.observations` gave 11 measured, 1 unmeasured and 24 empty. Lines 60–62 now use that count.
+
+### C4: agree
+`last_session(2030-11-30)` is 2030-11-29. Lines 32–42 require Friday's data alone to suffice
+and preserve the read cutoff. This resolves the specification. The forward scorer still needs the
+Friday/Monday regression test and implementation before 2027-12-31.
+
+### C5: agree
+A missed December stays in slot 1. January stays in slot 2. The calendar keeps all 36 positions
+and the registered bootstrap draws three 12-month blocks per resample.
+
+### C6: agree
+Lines 48–59 fix the dated screen, $1 floor, entry and retention. The $0.50 row is excluded, leaving
++11% in the two-row example. Keep each dated copy until its benchmark file is verified against
+that copy and committed. This obligation starts with the first record.
+
+### C7: agree
+The benchmark is fixed first. I get −101% net and −81 pp excess in the loss example and −1% net
+in the mixed merger. The note specifies the dividend window, completion price and fallback.
+
+### C8: agree
+The simulation's 2,000 paths and 1,000 inner draws are distinguished from the final 10,000 draws.
+The quoted percentages refer to the bound alone.
 
 ## Outcome (user)
 
