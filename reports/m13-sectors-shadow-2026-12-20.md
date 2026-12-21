@@ -12,15 +12,15 @@ tagged shadow when it has no priced panel row at its rebalance (the code tags it
 the same 69 shadow picks, as in the 2026-12-19 note (69 in 49 months). 0 months differ in any of the three
 lists; 0 unknown. The low scenario's picks equal the central's.
 
-What it shows: in every sector the corrected count is the uncorrected count plus the shadow picks, so no shadow
-pick displaced a priced one here. The shadow picks lean to Retail (18 of 69) and Wholesale (9), where the priced
+What it shows: in every sector the corrected count is the uncorrected count plus the shadow picks. That holds by
+construction: the default shortlist has no cutoff, so a shadow row can change rank but drops no priced pick. The shadow picks lean to Retail (18 of 69) and Wholesale (9), where the priced
 picks have 9 and 5. Retail's share of the picks doubles (5.6% to 11.7%); Mining's falls (19.3% to 16.1%) and
 Manufacturing's barely moves (44.1% to 41.7%). These are counts of picks: one company can be picked in many
 months, and the shadow returns are assumed, so this says nothing about which sector earned what.
 
 ## Picks by sector, with the shadow picks (diagnostic)
 
-SIC division as of each rebalance, dated as in the M13 report's sector section. The corrected picks are the same in every scenario (only returns differ). A shadow pick can displace a priced one. Descriptive only: no pick, order or return reads it.
+SIC division as of each rebalance, dated as in the M13 report's sector section. The corrected picks are the same in every scenario (only returns differ). The default shortlist has no cutoff: it adds every qualifying shadow row, which can change rank but drops no priced pick. Descriptive only: no pick, order or return reads it.
 
 69 shadow picks in 49 months; 0 unknown.
 

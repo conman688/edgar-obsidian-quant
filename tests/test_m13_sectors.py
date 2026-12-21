@@ -219,3 +219,22 @@ def test_the_survivorship_note_carries_the_corrected_mix(con, tmp_path):
            "sectors": sectors.corrected_mix(con, [month(JAN, 1)], [month(JAN, 1)], set())}
     md = sv.render(res, {"run_date": "2026-12-20", "db": "x.duckdb", "db_sha256": "abc", "commit": "c"})
     assert "## Picks by sector, with the shadow picks (diagnostic)" in md and "| Services | 1 | 1 | 0 |" in md
+    # Codex C1 (#137): the default keeps every shortlist row; a shadow row changes rank, never drops a pick.
+    assert "no cutoff" in md and "displace" not in md
+
+
+def test_a_cheaper_shadow_row_ranks_first_and_no_priced_pick_is_dropped(con, tmp_path):
+    """Codex C1 (#137): the default shortlist has no size limit, so in every scenario both stay picks."""
+    from tests.test_m13_survivorship import CIK as PRICED, ME, SHADOW, built
+    sv = built(con, tmp_path, still_filing=True)
+    load(con, tmp_path, "2024q2_notes", [sub("a", PRICED, "7372", "2024-05-01"), sub("b", SHADOW, "1311", "2024-05-01")],
+         "2024-06-07")
+    con.execute("UPDATE sv_shadow SET ev_ebit = 0.01")
+    for scen in sv.SCENARIOS:
+        m = sv.months(con, scen, [ME], ME)                       # picks listed by CIK
+        assert sorted(p["cik"] for p in m[0]["picks"]) == [PRICED, SHADOW], scen
+        by_rank = [c for (c,) in con.execute("SELECT cik FROM sv_ranked WHERE status = 'shortlist' ORDER BY rank").fetchall()]
+        assert by_rank == [SHADOW, PRICED], scen
+    s = sv.sector_mix(con, sv.months(con, None, [ME], ME), sv.months(con, "central", [ME], ME))
+    assert s["uncorrected"]["totals"] == {"Services": 1}
+    assert s["corrected"]["totals"] == {"Mining": 1, "Services": 1} and s["shadow"]["totals"] == {"Mining": 1}
