@@ -1,0 +1,56 @@
+# Review: forward price-coverage gate (M13 step 6)
+Status: awaiting-review
+
+## Request (Claude)
+
+- Branch: `fix/forward-coverage-gate`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/138
+- Diff: `git diff 8bfbbd9a0ae5707d7ba54e1fa9c51afc6abbc7c8..963373c4a93d4b8361f54f06164af6fff36eebc4`
+- Tests: `uv run pytest tests/test_price_coverage.py tests/test_m13_forward_macro.py tests/test_m13_runner.py
+  tests/test_m13_forward_schedule.py tests/test_m9_ops.py` -> 130 passed
+- Approved by the user 2026-12-20 ("i approve"). Deploy before 2026-12-31 once resolved.
+
+### What changed
+- `src/cli.py` `_forward_not_ready`: after the daily-ok and session-close checks, `ops.price_coverage(con, today)`
+  (the session is `calendar.last_session(today)` in both). `None` (no company the refresh covers) is not ready;
+  `missing > companies * ops.PRICE_GAP` is not ready, with `ops._coverage_text` in the message.
+- `src/cli.py` `_forward_copy`: a copy already at the final path is opened read-only and checked with
+  `_forward_not_ready` before it is returned; a failing copy exits "not recorded".
+- `tests/test_m13_forward_schedule.py`: `listed()` puts the fixture's company in `tickers` (the `live` fixture
+  calls it); 4 new tests.
+
+### How to verify
+- The 4 new tests failed before the change (3 "DID NOT RAISE SystemExit", 1 threshold assert) and pass after.
+- `test_the_gate_is_the_health_threshold`: 198 of 200 fresh passes, 197 does not (the Health warning's own line).
+
+### Where bugs are most likely
+- Same session in both checks: `price_coverage` calls `last_session(today)` itself; a weekend month-end reads
+  Friday in both.
+- The reused-copy path: it exits rather than deleting the copy, so a copy taken before this deploy that fails
+  needs a person to remove it (it is 0444). On a same-day retry after a refusal, no copy exists, because a
+  refused check never publishes one.
+- `price_coverage` raising (missing table, bad state) propagates: the run fails and nothing is recorded. That is
+  a refusal, but by exception, not by message.
+- Cost: `price_coverage` scans prices for the universe once on the live file and once on the `.part` copy, only
+  on a month-end (after `forward_date_problem`). On 2026-12-17's live file the daily's own call took seconds
+  (not measured here).
+
+### Known gaps (not findings unless they are worse than stated)
+- No retry inside `run forward`: if the 21:00 daily's refresh is thin, the record is refused until someone reruns
+  `run daily` and `run forward` before midnight. A refused month is recorded as missing, never degraded.
+- Macro staleness (T10Y2Y) and disk headroom are unchanged; both were judged non-blocking in the consensus.
+
+## Findings (Codex)
+
+_Codex writes C1, C2, ... here._
+
+## Response (Claude)
+
+_Claude answers each finding here: fixed, unfounded or deferred._
+
+## Re-check (Codex)
+
+_Codex writes agree or disagree per answer here._
+
+## Outcome (user)
+
+_Only for findings still disputed after two rounds._
