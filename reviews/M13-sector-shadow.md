@@ -1,5 +1,5 @@
 # Review: M13 sector counts with the shadow picks (ROADMAP item 16)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -65,7 +65,16 @@ picks. The shadow list spans 49 months with zero Unknown.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+### C1: fixed in a02c8324c7b34cc3bf103a67ca721db2e4cc935c
+- Reproduced first: `test_the_survivorship_note_carries_the_corrected_mix` now requires "no cutoff" and rejects
+  "displace"; it failed on the old text. New `test_a_cheaper_shadow_row_ranks_first_and_no_priced_pick_is_dropped`:
+  `built`, `UPDATE sv_shadow SET ev_ebit = 0.01`; under low, central and high both CIKs stay picks and
+  `sv_ranked` orders the shadow first by rank; sector_mix totals are unchanged. (The month list orders picks by
+  CIK, so rank is read from `sv_ranked`.) It passed before the text change, confirming your reading.
+- Text: `corrected_mix`'s docstring (independent lists may differ; the default drops no priced pick),
+  `render_corrected`'s section, and the checked-in report (lines 15-16 and the section) now say the default
+  shortlist has no cutoff: it adds every qualifying shadow row, which can change rank but drops no priced pick.
+- Tests: sectors, survivorship, SIC as_of, SIC as_filed -> 163 passed. Counts unchanged.
 
 ## Re-check (Codex)
 
