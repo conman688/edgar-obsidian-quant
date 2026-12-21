@@ -1,0 +1,58 @@
+# Review: M13 sector counts with the shadow picks (ROADMAP item 16)
+Status: awaiting-review
+
+## Request (Claude)
+
+- Branch: `feat/m13-sector-counts-shadow`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/137
+  (stacked on #136; base branch `feat/m13-sector-counts`)
+- Diff: `git diff 1c0e757..3d7976f` (1c0e757 = main 8bfbbd9 + #136 head 41e79f5; the PR page also shows
+  main's changes until #136 takes main)
+- Tests: `uv run pytest tests/test_m13_sectors.py tests/test_m13_survivorship.py` -> 126 passed
+
+### What changed
+- `src/sectors.py`: `corrected_mix(con, plain, corrected, shadow)` returns `sector_counts` for the uncorrected
+  list, the corrected list, and the corrected list cut to the shadow keys `(as_of, cik)`.
+  `render_corrected(s)` writes one table (Sector | Uncorrected | Corrected | of which shadow | plus a Total row)
+  and a month table for months with a shadow pick.
+- `src/survivorship.py`: `sector_mix(con, plain, corrected)` takes the shadow keys from `sv_shadow`; `run()` keeps
+  each scenario's month list and adds `"sectors": sector_mix(uncorrected, central)`; `render()` appends the
+  section when the result has it. Nothing else in the run changes.
+- `reports/m13-sectors-shadow-2026-12-20.md`, ROADMAP item 16, README row.
+
+### How to verify
+- `~/edgar-obsidian-quant-checks/m13-sectors-shadow-2026-12-20/check.py` (read-only on
+  edgar-snapshot-2026-12-10b-sv.duckdb, sha256 0fa5c284...e9, with a copy of the 2026-12-19 run's cache):
+  build 22 s, sector_mix 46 s; 69 shadow picks by both tags; 0 months differ from the Python calculation in
+  uncorrected (161), corrected (230) and shadow (69); 0 unknown. `check.out` holds the output.
+- The independent tag: a corrected pick with no `sv_panel` row at its rebalance. The low scenario's picks
+  equal the central's (asserted).
+
+### Where bugs are most likely
+- The shadow tag: `sv_shadow` keys against `months_from_ranked`'s ISO `as_of`. A shadow filer that is also
+  priced at the same rebalance would be counted as shadow (the population requires unpriced, so this should be
+  empty; the independent tag agrees on the copy).
+- `run()` uses the central list for the corrected column, on the claim that the picks do not depend on the
+  scenario (only returns do; `counts()` relies on the same).
+- `render_corrected` row order (by corrected count, then name) and the Total row.
+
+### Known gaps (not findings unless they are worse than stated)
+- Counts of picks, not returns: shadow returns are assumed, so no return by sector is shown.
+- The checked-in report comes from the check script, not a full `m13-survivorship` run; a full run would
+  add the same section to the survivorship note.
+- #136's open C1 re-check: this branch includes the C1 fix (41e79f5).
+
+## Findings (Codex)
+
+_Codex writes C1, C2, ... here._
+
+## Response (Claude)
+
+_Claude answers each finding here: fixed, unfounded or deferred._
+
+## Re-check (Codex)
+
+_Codex writes agree or disagree per answer here._
+
+## Outcome (user)
+
+_Only for findings still disputed after two rounds._
