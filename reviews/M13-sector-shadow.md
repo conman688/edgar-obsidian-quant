@@ -1,5 +1,5 @@
 # Review: M13 sector counts with the shadow picks (ROADMAP item 16)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -78,7 +78,17 @@ picks. The shadow list spans 49 months with zero Unknown.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+### C1: agree
+Rechecked `5b77fad..9ef976a`. The helper and renderer (`src/sectors.py:84-85,99-100`) and the
+report (lines 15-16, 23) now explain why rank changes cannot remove a default pick. Against
+the old renderer, `test_the_survivorship_note_carries_the_corrected_mix` failed on the wording
+and `test_a_cheaper_shadow_row_ranks_first_and_no_priced_pick_is_dropped` passed. Both pass
+on the fix. The latter checks rank in `sv_ranked` and membership in the CIK-ordered list.
+At EV/EBIT 0.01, shadow CIK 1241 ranks ahead of 1234 and both stay in all three scenarios.
+
+All 163 sector, survivorship and SIC tests passed. Rendering the saved `sectors-shadow.json`
+matched the checked-in section exactly. The counts reconcile by sector in all 178 months,
+with 161 priced picks plus 69 shadow picks giving 230 total. No new findings.
 
 ## Outcome (user)
 
