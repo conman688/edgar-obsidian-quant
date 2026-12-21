@@ -1694,6 +1694,39 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
       of which shadow). Read-only on copy 12-10b: 69 shadow picks in 49 months, 0 unknown, 0 months different
       from an independent calculation; corrected = uncorrected + shadow in every sector; the shadow picks
       add Retail 18 and Wholesale 9 (`reports/m13-sectors-shadow-2026-12-20.md`).
+17. After the 2026-12-31 forward record (user, 2026-12-21): three data fixes found while reading the
+    2026-12-19 quarantine list. No shortlisted name (DINO, LPG, BLBD) is wrong because of them: every
+    name below is quarantined. Each is its own test-first PR. (b) and (c) change the screen's method, so each
+    needs a dated note, a live read-only diff and the user's yes before it is deployed.
+    - (a) Suspect debt shown as if it were sound (vault only). 24 quarantined names have
+      `stale_debt` or `missing_debt` with `tag_candidates`; the notes of 11 still print net cash (9 of
+      them EV/EBIT) with no mark. ADTN shows debt $24.6M and net cash 7.3% while
+      its 2026-09-30 10-Q lists $194.2M of convertible notes; LIF shows $5.2M and 10.3% against
+      $312.0M. `none_found` needs the mark too: AN shows $555.0M (commercial paper only), and its
+      2025-12-31 10-K has $3,704.8M in `LongTermDebtAndCapitalLeaseObligations` and $74.7M current.
+      Mark those figures as unproved in the note and the Dashboard. M11's rule stands: a component
+      line never joins the concept map and is never added up as total debt.
+      First failing test: a `stale_debt` company's note marks net cash and EV/EBIT; a clean one does
+      not.
+    - (b) `stale_nci` when the balance sheet gives the answer. APA last tagged `MinorityInterest` at
+      2025-09-30 ($898M), so EV counts $0 and the name is quarantined on that issue alone. Total
+      equity less parent equity (`StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest`
+      - `StockholdersEquity`) is $926M at 2026-09-30, and the same subtraction equals the tagged
+      value at 2025-06-30 ($998M) and 2025-09-30. EV/EBIT would go from 3.9 to about 4.1, so APA
+      would probably reach the shortlist. Use the difference only when both lines are in one filing
+      at the balance-sheet date. Redeemable NCI is outside equity and stays as it is.
+      Before building: compare the difference with the tagged value for every filer that has both,
+      and list which `stale_nci` names (54 on 2026-12-07) would change status.
+    - (c) Trust swaps counted as insider buys. PEP's $23.7M on 2026-10-14 (0001061272-26-000004,
+      code P) is a director's revocable trust taking shares from irrevocable trusts the director
+      set up, under a power to substitute assets. No share was bought in the market. The footnote filter in
+      `_open_market_trade` drops offerings but not this. Rare: 12 officer or director filings of
+      260,605 over all history, 7 issuers (a footnote text match, not yet read one by one).
+      It also changes past months, so report the backtest months and picks that move.
+      First failing test: a P row with that footnote is not a buy; one whose footnote only names a
+      trust as the holder still is.
+    - Sources: the vault notes synced 2026-12-19; tag and Form 4 counts from the sealed copy 12-10b,
+      read-only.
 
 Each needs the user's yes separately, at any point in the order:
 - deploying merged work (standing yes since 2026-12-03 for reviewed merges);
