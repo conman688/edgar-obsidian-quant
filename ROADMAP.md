@@ -1394,7 +1394,8 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
    restore 2012q2-q4, then item 10's "before step 5" fixes. SEC's 2012q2 form.gz was still 214 bytes
    (header only) on 2026-12-06 08:03 MST, and 2012q2-q4 still 214-218 bytes on 2026-12-07. When restored: `ingest nt8k-index` and `ingest 13dg`,
    check the quarter table, then step 5 (item 10's fixes are all in; fix 7 is a sensitivity line in
-   the step 5 report, built 2026-12-09).
+   the step 5 report, built 2026-12-09; since: it ran unpaired in the step 5 note, not the report
+   of record, and #119's paired estimate has not run on an approved copy: item 10, fix 7).
    Decided (user, 2026-12-06): wait for SEC, then one re-run with every eligible signal
    (`low_insider_stake` included), not a re-run now without `late_filing` and `8k_red_flag`.
    Decided (user, 2026-12-08): stop waiting; rebuild 2012q2-q4 from SEC's daily-index form files
@@ -1498,8 +1499,7 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
      and never-listed filers: report it on float of $75M or more, per year.
 10. Review fixes (2026-12-05 Opus subagent review, assessed by Claude; review doc
     https://claude.ai/artifact/1H7Juu8swVJnBHKZXJxcTj). Each is a test-first PR. All are done (#99,
-    #106, #107, #108, #109; fix 7 as a sensitivity line in the step 5 report, 2026-12-09); fix 9 is
-    won't fix.
+    #106, #107, #108, #109) except fix 7, below; fix 9 is won't fix.
     - Before 2026-12-31 (step 6's first forward record; a month-end missed is lost). Done: #99,
       self-reviewed (reviews/M13-7-before-month-end.md; Codex re-check when back), merged and
       deployed 2026-12-06 as c66d0c3. The 13dg and 144 retries after it are in M12's 2026-12-06
@@ -1549,6 +1549,11 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
          and the report gives its E and H, their intervals and the change against the method of
          record, with the same picks. The method of record's SQL is byte-identical. Not run on
          live: its numbers come with the step 5 run.
+         Since: run once, unpaired, as a patch on the 2026-12-09 copy, in the step 5 note
+         (reports/m13-step5-note-2026-12-09.md, not the report of record): E 16.7% (0.1% to 43.4%),
+         H 51.3%, against 16.8% and 52.0%. The coverage line and the paired estimate on common
+         support (#119, merged 2026-12-19) are code and fixture tests only: no run on an approved
+         copy has them yet.
       8. The insider price check is skipped when the trade date has no close
          (`insiders.py:66`, `p.close_raw IS NULL OR ...`). Reviewer: 70 live buys fail against the
          prior 5 days' closes (MESO: $1.42 against $14.81); none shortlisted today. Compare with

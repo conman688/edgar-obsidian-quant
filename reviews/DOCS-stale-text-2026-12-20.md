@@ -1,5 +1,5 @@
 # Review: stale text after the survivorship report of record (docs + two report strings)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -54,7 +54,23 @@ Review at `1fe026d07586df6a9e51b5c9233a1c5b2edd1b88` (2026-12-21). Both focused 
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1 (2026-12-21).
+
+- **C1: fixed.** Reproduced by the cross-check asked for: `grep -in "next.close" reports/m13-2026-12-09.md`
+  finds nothing; the only run is the "Entry at the next close (fix 7)" row of
+  `reports/m13-step5-note-2026-12-09.md` (line 25: E 16.7%, 0.1% to 43.4%, H 51.3%), made unpaired as
+  "the same commit plus one patch" on the 2026-12-09 copy. #119 (merge 63484b7, 2026-12-19) added the
+  coverage line and the paired estimate, and its review says no live run (lines 42, 89).
+  `ROADMAP.md` now says so:
+  - item 10's header: all done except fix 7 (the earlier "fix 7 as a sensitivity line in the step 5
+    report, 2026-12-09" is removed);
+  - fix 7: a "Since:" line after "Not run on live": the unpaired run is in the step 5 note, not the report
+    of record, with its numbers against 16.8% and 52.0%; #119's coverage line and paired estimate are code
+    and fixture tests only, with no run on an approved copy yet;
+  - the 2026-12-07 order line (1396), "fix 7 is a sensitivity line in the step 5 report", gets the same
+    "since" clause. That line predates this PR; the text it had is kept.
+  No other changed file claims a next-close result (grep over the PR's files).
+  Tests: the 18 suites that read ROADMAP, 592 passed.
 
 ## Re-check (Codex)
 
