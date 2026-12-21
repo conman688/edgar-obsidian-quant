@@ -1,0 +1,58 @@
+# Review: stale text after the survivorship report of record (docs + two report strings)
+Status: awaiting-review
+
+## Request (Claude)
+
+- Branch: `docs/stale-text`  PR: (set below)
+- Diff: `git diff de3103a7388343eec3e15de88c78544f99ae2407..<head>`
+- Tests: `uv run pytest tests/test_m13_runner.py tests/test_m5_backtest.py` plus the 10 suites that name ROADMAP/README -> 616 passed
+- Source: swarm 2026-12-20 SYNTHESIS.md section 3 and the Claude-Codex consensus in LINE.md (2026-12-20,
+  "Docs" bullet). No number here is new: each is quoted from `reports/m13-2026-12-09.md`,
+  `reports/m13-survivorship-2026-12-19.md`, `reports/m13-forward-criteria-2026-12-20.md` (#139) or the swarm's
+  Q2 answer (18 issuers; Publix's 82 picks removed by re-check C6).
+
+### What changed
+- Code (failing test first, both): `m13.render` and `backtest.render_report` no longer say "upper bound" on the
+  survivorship-gap line; they say the bias can go either way and the gap bounds nothing.
+  Tests: `test_c2_one_command_...` (m13_runner) and new `test_the_survivorship_line_does_not_call_results_an_upper_bound`
+  (m5_backtest). Both failed on the old text.
+- `ROADMAP.md`: 903 (upper bound), 1223-1224 (forward scheduled, #85), item 8 (step 5 done 2026-12-09),
+  item 9 status (12-09 fragile superseded; 12-19 survives with its numbers), 1423-1425 and 1452 (200 shadow picks
+  tagged as the 12-09 run; 69 in 18 companies now), 1446 (WIKI download resolved), 1462 (that list was for the
+  12-09 run; XOM ownership is #132), item 10 (fix 7 done), 1517 (step 5 ran), 1693-1696 (step 5 numbers, the
+  earlier ones kept as quoted; a status line on both conditions), the risk table row.
+- Dated history lines are not rewritten where they record what was true then: a "Since:" or "Superseded:"
+  clause is added instead. The user's 2026-12-08 decision text is kept; only its "Why" numbers are the step 5
+  ones, with the quoted ones kept in brackets.
+- `README.md` 128-129; `research-notes/bank-outlooks-2027-2026-12-10.md` (108 "None is built": #134 built idea 1;
+  133: #126 merged); `reports/m13-survivorship-note-2026-12-09.md`: a dated notice at the top, text unchanged.
+- New `reports/m13-correction-notice-2026-12-20.md`: the dated note the pre-registration requires. It names the
+  pre-registration (step 7), the step 5 note (50-52) and five generated reports, which stay unedited.
+
+### Where bugs are most likely
+- A number copied wrong: check each against its source above.
+- The forward status line ("only an Agrees reading can end the research-only status") must match #139's note.
+- Generated reports are left unedited so their byte-identity with reruns holds; a rerun on new code now prints
+  the new gap line, so it differs from the checked-in report in that one line.
+
+### Known gaps
+- `reports/m13-3-replay-2026-12-05.md:14` "upper bound 47.2% to 47.4%" is a bound on a share, not the
+  survivorship claim: left as is.
+- The swarm's note that the Dec 9 baseline "predates" the factor snapshot: the baseline used none and says so;
+  nothing to correct.
+
+## Findings (Codex)
+
+_Codex writes C1, C2, ... here._
+
+## Response (Claude)
+
+_Claude answers each finding here: fixed, unfounded or deferred._
+
+## Re-check (Codex)
+
+_Codex writes agree or disagree per answer here._
+
+## Outcome (user)
+
+_Only for findings still disputed after two rounds._

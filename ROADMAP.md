@@ -900,7 +900,9 @@ Avoid: Reddit, StockTwits, pytrends (terms restrict use, access ending or archiv
 
 Decision (user, 2026-11-25): no paid price data. G4 ($0/month) stands. The price layer stays the
 biggest limit (57% of filers have no price history; yfinance data is personal-use only), so
-backtests keep reporting the survivorship gap and treating results as an upper bound.
+backtests keep reporting the survivorship gap. The picks and the benchmark both lack the unpriced
+names, so the bias can go either way and the gap bounds no result (corrected 2026-12-20; M13 item 9,
+`reports/m13-survivorship-2026-12-19.md`).
 
 Checks:
 - Each Phase A item: a PIT test where a value whose known-at date is after `as_of` is never read.
@@ -1220,8 +1222,8 @@ Progress (2026-12-01): item 1 has run.
     step 7). The picks and the benchmark both come from priced companies only, so results may carry
     survivorship bias in either direction. The gap bounds neither the excess nor its interval.
   - No signal passed its coverage gate, so none was tested.
-  - From 2026-12-31, default and the top-5 are followed forward, recorded by hand
-    (`m13-forward`) unless the user wants it scheduled.
+  - From 2026-12-31, default and the top-5 are followed forward: `run forward`, scheduled daily at
+    22:30 (#85, installed 2026-12-04), records each month-end; `m13-forward` does the same by hand.
 - Items 2 and 3 were built 2026-12-02 to 12-03 (below).
 
 Progress (2026-12-04):
@@ -1398,10 +1400,15 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
    removed, which at worst leave a pick unknown. 2012-12-24 (federal closure) has no daily file.
    Next: with the user's yes, `ingest nt8k-index` and `ingest 13dg` for 2012q2-q4 on live, check
    the quarter table, then ask the yes for the step 5 copy.
+   Done 2026-12-09: 2012q2-q4 rebuilt from the daily index (#117, #118), then step 5 ran on a new
+   copy (`reports/m13-step5-note-2026-12-09.md`; report of record `reports/m13-2026-12-09.md`).
 9. Optional (user, 2026-12-05): a survivorship correction for the backtest. The user decides after
-   reading the M13 item 3 replay report. Done 2026-12-09: built (#120), run on a new copy; reading
-   **fragile** (central E 3.8%, low -2.7%), so the 2-3 names stay a research list
-   (`reports/m13-survivorship-note-2026-12-09.md`). Plan written (user, 2026-12-08: "Yes, write the
+   reading the M13 item 3 replay report. Built (#120); the first run (2026-12-09) read fragile
+   (central E 3.8%, low -2.7%; `reports/m13-survivorship-note-2026-12-09.md`) and is superseded.
+   Report of record 2026-12-19 (#126, merged as 8bfbbd9): reading **survives** (low E 9.8%, -3.4% to
+   31.8%; central 12.4%, -0.2% to 33.5%), an issuer-level registration sensitivity: none of the 69
+   shadow picks has timely common-class proof (`reports/m13-survivorship-2026-12-19.md`). The 2-3
+   names stay a research list. Plan written (user, 2026-12-08: "Yes, write the
    plan"): `reports/m13-survivorship-plan-2026-12-08.md`. It adds shadow candidates from unpriced
    filers (public float of $75M or more, float as a lower-bound market cap) and exits dated from
    filings (8-K 1.03, 2.01+5.01, 3.01; Forms 25 and 15), with low, central and high assumed exit
@@ -1420,9 +1427,10 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
      bankruptcy or exchange delisting). This gives a sensitivity range, not the true return.
    - Paid route: a price history that keeps delisted names. This reverses the 2026-11-25 decision,
      so it is the user's call.
-   - Next (user, 2026-12-10: try the free sources; start 2026-12-11). The run's reading is fragile
-     because 200 shadow picks have assumed returns, and 189 of them were still filing 12 months
-     later. Real prices for those picks would replace the assumption. The sources found
+   - Next (user, 2026-12-10: try the free sources; start 2026-12-11). The 2026-12-09 run's reading
+     was fragile because 200 shadow picks had assumed returns, and 189 of them were still filing 12
+     months later. (Superseded: the 2026-12-19 report of record has 69 shadow picks, 65 with no exit
+     and 4 mergers, and reads survives.) Real prices for those picks would replace the assumption. The sources found
      (2026-12-10 web search; none checked hands-on yet; all free, so the 2026-11-25 decision
      stands):
      1. Quandl WIKI Prices archive (Kaggle mirrors): about 3,000 US stocks with delisted names,
@@ -1443,13 +1451,16 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
        2026-12-10) is blocked: every copy found needs an account. The user first signs up for
        Kaggle (then downloads the WIKI Prices zip into `~/edgar-obsidian-quant-checks/wiki/`) or
        Nasdaq Data Link (then puts `NASDAQ_DATA_LINK_API_KEY` in `.env`). Claude creates no
-       account and handles no key.
+       account and handles no key. Resolved 2026-12-10: the user downloaded the file from Kaggle
+       (coverage check below).
      - Then, if coverage is worth it, a plan note fixed before any run: how a real price replaces
        an assumed return, and what the reading rule (part 5) becomes for the picks still
        unpriced.
    - Coverage check done (2026-12-10; `~/edgar-obsidian-quant-checks/wiki/check/`, `coverage.py`,
      `coverage2.py` and their JSON). The WIKI file came from Kaggle (user's download).
-     - The 200 shadow picks are 36 companies. Publix alone is 82 picks.
+     - The 200 shadow picks (2026-12-09 run) are 36 companies. Publix alone is 82 picks. The
+       2026-12-19 report of record has 69 shadow picks in 18 companies (Publix excluded by re-check
+       C6).
      - Tickers were mapped by hand from company names (Claude; not yet checked against filings).
        The CIK to CUSIP to `cusip_symbols` chain found only 10 of 200.
      - Real 12-month returns in WIKI: 57 picks (56 full, 1 delisted inside the year), of the 69
@@ -1459,7 +1470,8 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
      - Red flag: most shadow picks are listed, often large companies (Exxon, Skechers, MRC Global,
        Premier), with no `prices` row for their CIK on those dates. "Unpriced" is often a gap in
        the price layer, not a dead company, so the correction partly measures that gap.
-   - Next (user, 2026-12-10, continue that evening):
+   - Next (user, 2026-12-10, continue that evening; a list for the 2026-12-09 run, which the
+     2026-12-19 report of record superseded; the XOM quote ownership below is #132, merged 2026-12-20):
      1. Find why the price layer has no rows for listed names such as Exxon on those dates.
      2. Tiingo free tier for the 47 picks after 2018-03 (user makes the account).
      3. Publix: its stock price is published in its own filings; read it from there.
@@ -1483,7 +1495,8 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
      and never-listed filers: report it on float of $75M or more, per year.
 10. Review fixes (2026-12-05 Opus subagent review, assessed by Claude; review doc
     https://claude.ai/artifact/1H7Juu8swVJnBHKZXJxcTj). Each is a test-first PR. All are done (#99,
-    #106, #107, #108, #109) except fix 7, a sensitivity line in the step 5 report; fix 9 is won't fix.
+    #106, #107, #108, #109; fix 7 as a sensitivity line in the step 5 report, 2026-12-09); fix 9 is
+    won't fix.
     - Before 2026-12-31 (step 6's first forward record; a month-end missed is lost). Done: #99,
       self-reviewed (reviews/M13-7-before-month-end.md; Codex re-check when back), merged and
       deployed 2026-12-06 as c66d0c3. The 13dg and 144 retries after it are in M12's 2026-12-06
@@ -1515,6 +1528,7 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
          did no harm: header-only bytes give a bound at the quarter's first day, so those months
          were already unknown (`late_filing` 11, `8k_red_flag` 20 unknown months). SEC still serves
          2012q2-q4 header only (214-218 bytes, checked 2026-12-06 22:20 MST): step 5 still waits.
+         (Since: rebuilt from the daily index, #117 and #118; step 5 ran 2026-12-09.)
       6. Done for 13dg, 144 and Form 4 (#101: `cli._quarter_index`, form.gz by `get_exact` and
          `verified_text`); `short_interest.py` not changed. 13dg, 144 and Form 4 read form.idx with
          content decoding: the gzip trailer was not checked.
@@ -1691,10 +1705,14 @@ Each needs the user's yes separately, at any point in the order:
   Decided (user, 2026-12-08): it stays 2-3 names. The count is not the problem: the wider variants
   did worse (`value`, 13.4 picks, 0.4%; `insider_fcf`, 60.5 picks, 2.2%). The picks are a research
   list, not a buy list, until both of these land: the forward record from 2026-12-31 (the only
-  out-of-sample test; a year or more of months) and the survivorship correction (item 9). Why: the
-  M13 default's E is 16.3% with a 95% interval of -0.3% to 43.3%, H is 51.3%, the monthly strategy
-  made 5.6% CAGR against the universe's 9.5% (picks on 99 of 177 months), and 57.2% of active filers
-  have no price on the average date.
+  out-of-sample test; a year or more of months) and the survivorship correction (item 9). Why (the
+  step 5 report of record, 2026-12-09; the decision quoted an earlier baseline: E 16.3%, -0.3% to
+  43.3%, H 51.3%, 5.6% CAGR, 99 of 177 months): the M13 default's E is 16.8% with a 95% interval of
+  -0.1% to 44.1%, H is 52.0%, the monthly strategy made 6.1% CAGR against the universe's 9.5% (picks
+  on 90 of 178 months), and 57.2% of active filers have no price on the average date.
+  Status 2026-12-20: the survivorship correction landed (survives, 2026-12-19; item 9). The forward
+  record is 36 fixed month-ends from 2026-12-31, read no earlier than 2030-11-30; only an "Agrees"
+  reading can end the research-only status (`reports/m13-forward-criteria-2026-12-20.md`).
 
 CI: the job limit is 60 minutes (#114, 2026-12-08; 40 from #83 cut #113 and #26 at 90%). Main 3ed09ae
 ran 1,438 tests in 34m40s; #15 took 37m37s.
@@ -1704,7 +1722,7 @@ ran 1,438 tests in 34m40s; #15 took 37m37s.
 | Risk | Impact | Mitigation |
 |---|---|---|
 | yfinance is unofficial and can break or rate-limit | No prices, no screen | Wrap behind one loader; Stooq or Tiingo free tier as fallback |
-| Survivorship bias from missing delisted prices | Backtest can look better or worse than reality: picks and benchmark both lack delisted names (M13 run) | Report the gap. Correction (item 9, run 2026-12-09): fragile, E 16.8% falls to 3.8% (central) and -2.7% (low) |
+| Survivorship bias from missing delisted prices | Backtest can look better or worse than reality: picks and benchmark both lack delisted names (M13 run) | Report the gap. Correction (item 9, report of record 2026-12-19): survives as an issuer-level sensitivity; E 16.8% becomes 12.4% (central, -0.2% to 33.5%) and 9.8% (low, -3.4% to 31.8%); 0 of 69 shadow picks have timely common-class proof |
 | 10b5-1 XML element unconfirmed | Plan trades counted as conviction | Verify on real filings in M3; footnote check stays as backup |
 | Multi-class share counts unreliable in companyfacts | Wrong market cap | Flag multi-class filers; manual check for shortlisted ones |
 | Filer tagging errors | Silent bad ratios | Quarantine rules plus accession-level traceability |
