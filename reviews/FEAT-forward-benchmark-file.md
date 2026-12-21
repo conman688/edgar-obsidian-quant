@@ -1,5 +1,5 @@
 # Review: forward benchmark file (M13 step 6, forward criteria "Retention")
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -83,7 +83,13 @@ Round 1 (2026-12-21).
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+### C1: agree
+Rechecked 7f382d2. With the old command from 58c6cf2, the new manual two-copy test
+printed a benchmark write before FileExistsError. At src/cli.py:616-619 the existing
+record now stops the command before _m13_copy. The test verifies unchanged record bytes
+and no sidecar. A benchmark alone still permits completion with identical bytes, and
+a different benchmark is refused (src/m13.py:354-360). The benchmark and schedule suites
+plus the runner C9 CLI test passed locally (37 tests). No new findings.
 
 ## Outcome (user)
 
