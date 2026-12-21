@@ -25,11 +25,21 @@ DAY = date(2026, 12, 31)
 @pytest.fixture
 def live(tmp_path, monkeypatch):
     db = fixture_file(tmp_path)
+    listed(db)                                                 # in the price refresh's universe, as live
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     monkeypatch.setattr(config, "DB_PATH", db)
     monkeypatch.setattr(cli, "FORWARD_REPORTS", str(tmp_path / "rep"))
     monkeypatch.setattr(m13, "today", lambda: DAY)
     return db
+
+
+def listed(db, cik=1234, ticker="ACME"):
+    """A company the price refresh covers (prices.universe): a listed ticker on an exchange."""
+    import duckdb
+    c = duckdb.connect(str(db))
+    c.execute("INSERT INTO tickers (ticker, cik, exchange, fetched_on) VALUES (?, ?, 'NYSE', DATE '2026-12-01')",
+              [ticker, cik])
+    c.close()
 
 
 def daily(db, day=DAY, status="ok"):
@@ -324,3 +334,60 @@ def test_publishing_never_replaces_a_record_another_writer_completed(tmp_path):
         m13.write_forward(rec, tmp_path)
     assert (d / "2026-12-31.json").read_text() == '{"other": true}'
     assert [p.name for p in d.iterdir()] == ["2026-12-31.json"]
+
+
+# Forward price-coverage gate (swarm 2026-12-20, Q6; approved by the user 2026-12-20). On 2026-12-17 one
+# provider answer left 2,412 of 4,177 companies without the session's close; each of them would be
+# stale_price and out of the screen, in a record written once.
+
+def second_company_without_the_session_close(db, cik=5678, ticker="BETA"):
+    import duckdb
+    c = duckdb.connect(str(db))
+    c.execute("INSERT INTO companies (cik, name, tickers, is_financial, is_shell) VALUES (?, 'BETA Corp', [?], false, false)",
+              [cik, ticker])
+    c.execute("INSERT INTO loaded_filings (cik, accn) VALUES (?, 'b-1')", [cik])
+    c.execute("INSERT INTO prices (cik, ticker, price_date, close_raw, source) VALUES (?, ?, DATE '2026-12-30', 10, 't')",
+              [cik, ticker])
+    c.close()
+    listed(db, cik, ticker)
+
+
+def test_no_record_when_more_than_one_percent_miss_the_session_close(live, tmp_path):
+    ready(live)
+    second_company_without_the_session_close(live)               # 1 of 2 companies has the close
+    with pytest.raises(SystemExit, match="1 of 2 companies have a close for the 2026-12-31 session"):
+        cli.main(["run", "forward"])
+    assert not copy_of(tmp_path).exists() and not (tmp_path / "rep").exists()
+
+
+def test_no_record_when_coverage_cannot_be_checked(live, tmp_path):
+    import duckdb
+    ready(live)
+    c = duckdb.connect(str(live))
+    c.execute("DELETE FROM tickers")                             # no company the refresh covers
+    c.close()
+    with pytest.raises(SystemExit, match="price coverage .* cannot be checked"):
+        cli.main(["run", "forward"])
+    assert not copy_of(tmp_path).exists() and not (tmp_path / "rep").exists()
+
+
+def test_a_copy_taken_earlier_the_same_day_is_checked_before_it_is_used(live, tmp_path):
+    """_forward_copy returns a copy already at its path; it must pass the same checks (Codex)."""
+    import shutil
+    ready(live)
+    second_company_without_the_session_close(live)
+    copy_of(tmp_path).parent.mkdir(parents=True)
+    shutil.copyfile(live, copy_of(tmp_path))
+    with pytest.raises(SystemExit, match="1 of 2 companies"):
+        cli.main(["run", "forward"])
+    assert not record(tmp_path).exists()
+
+
+@pytest.mark.parametrize("fresh, ok", [(198, True), (197, False)])
+def test_the_gate_is_the_health_threshold(fresh, ok):
+    """ops.PRICE_GAP (1%): 2 of 200 missing pass, 3 do not."""
+    from tests.test_price_coverage import THU, seeded
+    con = seeded(200, fresh)
+    con.execute("INSERT INTO run_log VALUES (TIMESTAMP '2026-12-17 21:00', TIMESTAMP '2026-12-17 21:06', 'daily', "
+                "'ok', '[]', '{}', 0, NULL, '[]')")
+    assert (cli._forward_not_ready(con, THU) is None) is ok

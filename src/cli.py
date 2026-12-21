@@ -709,7 +709,10 @@ def _forward_not_ready(con, today: date) -> str | None:
     """Why the database cannot record `today`'s month-end, or None. The month-end's market session
     (calendar.last_session: a weekend or holiday month-end reads the session before, Codex C1) needs
     its daily run, the last one since then, finished ok, and closes dated that session (C3): an ok
-    daily is no proof of the closes, and a later-dated close is no proof of that session's."""
+    daily is no proof of the closes, and a later-dated close is no proof of that session's. Nor is one
+    close proof of the rest: more than ops.PRICE_GAP of the companies the price refresh covers without
+    that session's close, or coverage that cannot be measured, is not ready (2026-12-17: 2,412 of 4,177
+    missing; each would be stale_price and out of the screen in a record written once)."""
     from src.db.calendar import last_session
     session = last_session(today)
     st = con.execute("SELECT status FROM run_log WHERE job = 'daily' AND CAST(started AS DATE) BETWEEN ? AND ? "
@@ -720,6 +723,11 @@ def _forward_not_ready(con, today: date) -> str | None:
     if not con.execute("SELECT count(*) FROM prices WHERE price_date = ?", [session]).fetchone()[0]:
         newest = con.execute("SELECT max(price_date) FROM prices").fetchone()[0]
         return f"no close dated the {session} session (newest close {newest})"
+    cover = ops.price_coverage(con, today)
+    if cover is None:
+        return f"price coverage for the {session} session cannot be checked: no company the price refresh covers"
+    if cover["missing"] > cover["companies"] * ops.PRICE_GAP:
+        return f"price coverage: {ops._coverage_text(cover)} (more than {ops.PRICE_GAP:.0%})"
     return None
 
 
@@ -736,7 +744,11 @@ def _forward_copy(today: date) -> Path:
     caps = {"memory_limit": config.DB_MEMORY_LIMIT, "threads": config.DB_THREADS}
     try:
         with ops.run_lock(config.DATA_DIR / ".run.lock", wait=FORWARD_LOCK_WAIT):
-            if copy.exists():
+            if copy.exists():                                     # taken earlier today: check it again
+                with duckdb.connect(str(copy), read_only=True, config=caps) as con:
+                    problem = _forward_not_ready(con, today)
+                if problem:
+                    sys.exit(f"not recorded: the copy taken earlier today is not ready: {problem}")
                 return copy
             part.unlink(missing_ok=True)                          # a copy cut short earlier
             wal = Path(str(config.DB_PATH) + ".wal")
