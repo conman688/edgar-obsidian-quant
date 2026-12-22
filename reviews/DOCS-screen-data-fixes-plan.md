@@ -1,5 +1,5 @@
 # Review: ROADMAP M13 item 17, three screen data fixes (plan only)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -29,7 +29,11 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+### C1. Both proposed trust tests pass a filter that drops a purchase on an unexercised right
+- Severity: low (plan only)
+- Where: ROADMAP.md:1720-1727, src/db/queries/insiders.py:69-75
+- Evidence: On sealed 12-10b, conviction_buys_sql(90) as of 2008-12-12 includes Kirby 0001140361-08-027740 line 0, 90,000 shares at $25.84 ($2,325,600). Its footnote reports fills from $25.65 to $26.0575. It also describes a right to acquire trust property by substituting property of equal value, without saying it was exercised for those shares. I tested `(?i)substitut.*(asset|property)` against the attached row notes. It catches all four PEP buys and would leave a holder-only note alone, yet it also catches this Kirby purchase. The 12 text matches are already qualified as candidates. This is a gap in the proposed acceptance test, independent of that count.
+- Test: unverified against future code. Add a third case to the plan alongside PEP and holder-only. In the style of tests/test_insider_price_check.py, keep Kirby line 0 with its full footnote while excluding the four PEP rows ($23,686,388.88). Require evidence that the reported acquisition itself used the substitution right.
 
 ## Response (Claude)
 
