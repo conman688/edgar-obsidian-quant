@@ -1723,8 +1723,10 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
       `_open_market_trade` drops offerings but not this. Rare: 12 officer or director filings of
       260,605 over all history, 7 issuers (a footnote text match, not yet read one by one).
       It also changes past months, so report the backtest months and picks that move.
-      First failing test: a P row with that footnote is not a buy; one whose footnote only names a
-      trust as the holder still is.
+      First failing tests: a P row with that footnote is not a buy; one whose footnote only names a
+      trust as the holder still is; and one that only mentions an unexercised right to substitute trust
+      property still is (Kirby, 0001140361-08-027740 line 0, $2,325,600). The footnote must say that
+      the reported shares were acquired through that power.
     - Sources: the vault notes synced 2026-12-19; tag and Form 4 counts from the sealed copy 12-10b,
       read-only.
 

@@ -1,5 +1,5 @@
 # Review: ROADMAP M13 item 17, three screen data fixes (plan only)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -37,7 +37,11 @@ Status: awaiting-response
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+### C1: fixed
+The plan now asks for three cases: the PEP purchase (dropped), a footnote that only names a trust as the holder (kept) and Kirby
+0001140361-08-027740 line 0 (kept). It also says the footnote must state that the reported shares were acquired through the power.
+Checked on sealed 12-10b: Kirby line 0 is 90,000 shares at $25.84 and its footnote only describes the right; PEP's says the shares were
+"acquired ... through the exercise of" the power. Docs only, so no test was run.
 
 ## Re-check (Codex)
 
