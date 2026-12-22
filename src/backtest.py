@@ -531,7 +531,8 @@ def render_report(results: dict[str, dict[str, dict]], meta: dict) -> str:
         lines.append(f"- Leak check ({leak['variant']}, 3m excess): real {_pct(leak['real'])}, leaky "
                      f"{_pct(leak['leaky'])}. {'PASS: the harness rewards look-ahead, so it can detect it.' if leak['passed'] else 'FAIL: the leaky version did not score better; results cannot be told apart from look-ahead.'}")
     lines.append(f"- Survivorship gap: {_pct(meta.get('survivorship_gap'))} of active non-financial filers "
-                 "had no price on an average date (mostly later delisted). Results are an upper bound.")
+                 "had no price on an average date (mostly later delisted). The picks and the benchmark both lack "
+                 "them, so the bias can go either way; the gap bounds no result (M13 item 9).")
     exit_gaps = {n: s["horizons"][3]["exit_gaps"] for n, by in results.items() for p, s in by.items()
                  if p == "as_first_reported"}
     lines.append(f"- Picks that stopped trading inside the 3m window (exit at last close): {exit_gaps}.")

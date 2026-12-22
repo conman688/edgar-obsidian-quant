@@ -126,7 +126,9 @@ Safeguards and limits:
 - Only names closing at $1 or more count; a 10x one-day jump is a broken price series and the
   return across it is left out.
 - Survivorship: free prices exist only for companies listed today. On an average date 57% of
-  active non-financial filers have no price (mostly later delisted), so results are an upper bound.
+  active non-financial filers have no price (mostly later delisted). The picks and the benchmark
+  both lack them, so the bias can go either way and the gap bounds no result. M13 item 9's
+  correction (`reports/m13-survivorship-2026-12-19.md`) gives a sensitivity range, not the true return.
 - Tickers are today's. SIC codes (the financial exclusion) are today's by default. `--sic as_of`
   reads the FSN `sub` SIC known each month, dated by its zip's publication (none before
   2020-12-22, SEC's oldest Last-Modified); `--sic as_filed` dates the same readings by their

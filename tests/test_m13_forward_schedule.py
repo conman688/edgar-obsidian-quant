@@ -320,7 +320,8 @@ def test_an_interrupted_record_write_leaves_no_record_and_the_retry_uses_the_cop
     cli.main(["run", "forward"])
     rec = json.loads(record(tmp_path).read_text())
     assert rec["db_sha256"] == kept == sha(live)
-    assert [p.name for p in (tmp_path / "rep" / "forward").iterdir()] == ["2026-12-31.json"]
+    assert sorted(p.name for p in (tmp_path / "rep" / "forward").iterdir()) == ["2026-12-31-benchmark.json",
+                                                                               "2026-12-31.json"]
 
 
 def test_publishing_never_replaces_a_record_another_writer_completed(tmp_path):

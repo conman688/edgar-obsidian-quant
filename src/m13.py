@@ -314,24 +314,21 @@ def months_from_ranked(con: duckdb.DuckDBPyConnection, ranked: str, picks_labels
     return out
 
 
-def write_forward(record: dict, reports_dir) -> "Path":
-    """reports/forward/<as_of>.json, written once: an existing record is never replaced (Codex C8).
-    Published whole or not at all (Codex C6): staged in a hidden file beside it and fsynced, then
-    hard-linked into place, which fails if a record already exists, even one another writer
-    finished meanwhile. The staging file is removed either way."""
+def _publish_once(p: "Path", text: str) -> None:
+    """Write p whole or not at all, never replacing an existing file (Codex C6, C8): staged in a
+    hidden file beside it and fsynced, then hard-linked into place, which fails if p exists, even
+    one another writer finished meanwhile. The staging file is removed either way."""
     import os
     import tempfile
-    from pathlib import Path
-    p = Path(reports_dir) / "forward" / f"{record['as_of']}.json"
     p.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{p.name}.", suffix=".part", dir=p.parent)
     os.close(fd)
     try:
         with open(tmp, "w") as f:
-            f.write(to_json(record))
+            f.write(text)
             f.flush()
             os.fsync(f.fileno())
-        os.link(tmp, p)                                    # FileExistsError: a record is there
+        os.link(tmp, p)                                    # FileExistsError: a file is there
         dfd = os.open(p.parent, os.O_RDONLY)
         try:
             os.fsync(dfd)
@@ -339,6 +336,28 @@ def write_forward(record: dict, reports_dir) -> "Path":
             os.close(dfd)
     finally:
         os.unlink(tmp)
+
+
+def write_forward(record: dict, reports_dir) -> "Path":
+    """reports/forward/<as_of>.json, written once: an existing record is never replaced (Codex C8)."""
+    from pathlib import Path
+    p = Path(reports_dir) / "forward" / f"{record['as_of']}.json"
+    _publish_once(p, to_json(record))
+    return p
+
+
+def write_benchmark(bench: dict, reports_dir) -> "Path":
+    """reports/forward/<as_of>-benchmark.json, written once, before the record (forward criteria,
+    "Retention"). A file already there is kept when it is identical (a run that stopped before its
+    record, restarted from the same copy) and refused when it differs: membership is never rebuilt."""
+    from pathlib import Path
+    p = Path(reports_dir) / "forward" / f"{bench['as_of']}-benchmark.json"
+    text = to_json(bench)
+    try:
+        _publish_once(p, text)
+    except FileExistsError:
+        if p.read_text() != text:
+            raise RuntimeError(f"{p} exists and differs from this copy's benchmark; it is never replaced")
     return p
 
 
@@ -566,6 +585,23 @@ def forward(con: duckdb.DuckDBPyConnection, as_of: date, helped: list[str], *, c
     return rec
 
 
+def forward_benchmark(con: duckdb.DuckDBPyConnection, record: dict) -> dict:
+    """The slot's benchmark membership and entries, frozen from the same copy as `record`
+    (reports/m13-forward-criteria-2026-12-20.md): every row of the record's screen (m13f_default,
+    left by forward() on this connection; any status) with a close of at least MIN_PRICE on or
+    before the slot date. The entry is that close (entry "close", step 4)."""
+    from src.db.queries import MIN_PRICE
+    as_of = date.fromisoformat(record["as_of"])
+    rows = con.execute(f"""
+        SELECT cik, ticker, price_date, close_raw, status FROM m13f_default
+        WHERE as_of = ? AND close_raw >= {MIN_PRICE} AND price_date <= ? ORDER BY cik""", [as_of, as_of]).fetchall()
+    members = [{"cik": c, "ticker": t, "entry_date": d.isoformat(), "entry_close": float(px), "status": st}
+               for c, t, d, px, st in rows]
+    return {"as_of": record["as_of"], "commit": record["commit"], "db_sha256": record["db_sha256"],
+            "screen": record["filters"]["default"], "entry": "close", "min_price": MIN_PRICE,
+            "n": len(members), "members": members}
+
+
 def render(result: dict, meta: dict) -> str:
     """The report: every variant and signal tried, with its numbers or why it was not tested."""
     pct = lambda x: "n/a" if x is None else f"{x:.1%}"
@@ -578,7 +614,8 @@ def render(result: dict, meta: dict) -> str:
              f"Policy as_first_reported, 12-month horizon, {result['cost_bps']:g} bps one way, "
              f"rebalance months {result['dates'][0]} to {result['dates'][1]}, mature through {result['mature_through']}.", "",
              f"Survivorship gap: {pct(gap)} of active filers have no price on the average date "
-             "(the backtest cannot see them); every number here is an upper bound.", "",
+             "(the backtest cannot see them). The picks and the benchmark both lack them, so the bias can go "
+             "either way and the gap bounds no number here (M13 item 9: reports/m13-survivorship-2026-12-19.md).", "",
              f"Copy provenance: migrations {pv['migrations'][-3:]} (last three), Form 4 quarters "
              f"{pv['form4_quarters']['first']} to {pv['form4_quarters']['last']}, cover reads {pv['security_reads']}, "
              f"newest close {pv['max_price_date']}.", "",

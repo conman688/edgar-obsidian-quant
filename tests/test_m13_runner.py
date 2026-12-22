@@ -326,6 +326,8 @@ def test_c2_one_command_runs_the_baseline_first_then_steps_4_and_5_on_the_same_c
     assert "survivorship_gap" in out["m13"] and "monthly" in out["m13"]
     md = m13.render(out["m13"], {"run_date": "d", "commit": "c", "db": "x", "db_sha256": before})
     assert "Survivorship gap" in md and "Monthly strategy" in md
+    gap = next(x for x in md.splitlines() if x.startswith("Survivorship gap"))
+    assert "upper bound" not in gap and "either way" in gap          # swarm 2026-12-20: not a bound
 
 
 def test_a_calendar_shorter_than_one_block_is_refused():
@@ -404,7 +406,7 @@ def test_c9_the_cli_writes_a_valid_month_end_once_and_refuses_others(monkeypatch
     monkeypatch.setattr(m13, "today", lambda: date(2026, 12, 31))
     cli.main(args + ["--as-of", "2026-12-31"])
     assert (tmp_path / "rep" / "forward" / "2026-12-31.json").exists()
-    with pytest.raises(FileExistsError):
+    with pytest.raises(SystemExit, match="already exists"):    # refused before any write (#140 C1)
         cli.main(args + ["--as-of", "2026-12-31"])
 
 
