@@ -578,7 +578,8 @@ def render(result: dict, meta: dict) -> str:
              f"Policy as_first_reported, 12-month horizon, {result['cost_bps']:g} bps one way, "
              f"rebalance months {result['dates'][0]} to {result['dates'][1]}, mature through {result['mature_through']}.", "",
              f"Survivorship gap: {pct(gap)} of active filers have no price on the average date "
-             "(the backtest cannot see them); every number here is an upper bound.", "",
+             "(the backtest cannot see them). The picks and the benchmark both lack them, so the bias can go "
+             "either way and the gap bounds no number here (M13 item 9: reports/m13-survivorship-2026-12-19.md).", "",
              f"Copy provenance: migrations {pv['migrations'][-3:]} (last three), Form 4 quarters "
              f"{pv['form4_quarters']['first']} to {pv['form4_quarters']['last']}, cover reads {pv['security_reads']}, "
              f"newest close {pv['max_price_date']}.", "",

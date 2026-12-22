@@ -128,6 +128,18 @@ def test_report_written_to_reports_and_vault(con, tmp_path):
     assert bt.write_report(md, date(2024, 6, 1), tmp_path / "reports", tmp_path / "vault")[1] == note
 
 
+def test_the_survivorship_line_does_not_call_results_an_upper_bound(con):
+    """Picks and benchmark both lack the unpriced names, so the bias can go either way (M13 item 9,
+    reports/m13-survivorship-2026-12-19.md); the gap bounds nothing (swarm 2026-12-20, R)."""
+    d1 = date(2024, 1, 31)
+    panel(con, [(d1, 1, "shortlist", 0.10, 0.20), (d1, 2, "fail", 0.0, 0.0)])
+    results = {"default": {"as_first_reported": bt.evaluate(con, "ranked", cost_bps=0)}}
+    md = bt.render_report(results, {"run_date": date(2024, 6, 1), "start": d1, "end": d1, "cost_bps": 0,
+                                    "survivorship_gap": 0.25, "leak_check": None})
+    line = next(x for x in md.splitlines() if "Survivorship gap" in x)
+    assert "upper bound" not in line and "either way" in line
+
+
 def test_return_across_a_price_break_is_unknown(con):
     px(con, CIK, [("2024-01-31", 1.0), ("2024-02-05", 1.0), ("2024-02-06", 30.0), ("2024-02-29", 30.0),
                   ("2024-04-30", 30.0)])

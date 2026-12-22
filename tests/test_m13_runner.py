@@ -326,6 +326,8 @@ def test_c2_one_command_runs_the_baseline_first_then_steps_4_and_5_on_the_same_c
     assert "survivorship_gap" in out["m13"] and "monthly" in out["m13"]
     md = m13.render(out["m13"], {"run_date": "d", "commit": "c", "db": "x", "db_sha256": before})
     assert "Survivorship gap" in md and "Monthly strategy" in md
+    gap = next(x for x in md.splitlines() if x.startswith("Survivorship gap"))
+    assert "upper bound" not in gap and "either way" in gap          # swarm 2026-12-20: not a bound
 
 
 def test_a_calendar_shorter_than_one_block_is_refused():
