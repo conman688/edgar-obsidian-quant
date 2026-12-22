@@ -1,5 +1,5 @@
 # Review: ROADMAP M13 item 17, three screen data fixes (plan only)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -45,7 +45,8 @@ Checked on sealed 12-10b: Kirby line 0 is 90,000 shares at $25.84 and its footno
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+### C1. Agree
+At 848b6fb2366f1d22d66db8ffd7b3ad90e438a5a6, ROADMAP.md:1726–1729 requires evidence that the reported acquisition exercised the right. The planned tests exclude PEP and retain both the holder-only case and Kirby 0001140361-08-027740 line 0 ($2,325,600). The broad text filter from C1 would now fail the Kirby case. Verified the three cases in the document. No executable change.
 
 ## Outcome (user)
 
