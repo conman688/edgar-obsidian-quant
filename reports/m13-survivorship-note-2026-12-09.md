@@ -1,5 +1,10 @@
 # M13 item 9: survivorship correction, run note (2026-12-09)
 
+> Notice (2026-12-20): superseded. Codex's re-check resolved and #126 merged as 8bfbbd9; the report of
+> record is `reports/m13-survivorship-2026-12-19.md`, reading **survives** as an issuer-level
+> sensitivity (low E 9.8%, central 12.4%; 0 of 69 shadow picks with timely common-class proof).
+> The text below is kept as written.
+
 The run of the plan `reports/m13-survivorship-plan-2026-12-08.md` (build #120). The report of
 record is `reports/m13-survivorship-2026-12-09.md`; `.json` is its companion. Both are unedited.
 
