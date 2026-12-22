@@ -1,5 +1,5 @@
 # Review: stale text after the survivorship report of record (docs + two report strings)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -74,7 +74,13 @@ Round 1 (2026-12-21).
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+### C1: agree
+At e92f94d the item 10 summary and both dated clarifications distinguish the patched,
+unpaired run in reports/m13-step5-note-2026-12-09.md:18-25 (E 16.7%, interval 0.1% to
+43.4%, H 51.3%) from the report of record. I checked the latter for a next-close result
+and verified #119's fixture and coverage evidence against the review and the December 19
+merge 63484b7. The paired estimate remains pending on an approved copy. The response
+diff changes only ROADMAP and this review. No new findings.
 
 ## Outcome (user)
 
