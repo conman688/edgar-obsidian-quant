@@ -9,7 +9,8 @@ Thanksgiving, Christmas. A Saturday holiday is observed the Friday before, excep
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 ONE_OFF = [date(2001, 9, 11), date(2001, 9, 12), date(2001, 9, 13), date(2001, 9, 14),
            date(2004, 6, 11), date(2007, 1, 2), date(2012, 10, 29), date(2012, 10, 30),
@@ -70,6 +71,11 @@ def last_session(d: date) -> date:
     while d.weekday() > 4 or d in nyse_holidays(d.year):
         d -= timedelta(days=1)
     return d
+
+
+def session_over(session: date, now: datetime) -> bool:
+    """Whether the session's 16:00 New York close has passed at `now` (timezone-aware)."""
+    return now >= datetime.combine(session, time(16), ZoneInfo("America/New_York"))
 
 
 def holidays(first: int = 1990, last: int = 2045) -> list[date]:

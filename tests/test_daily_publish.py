@@ -38,7 +38,8 @@ CLOSE_TODAY = 11.0                     # the close on each new trading day (stor
 
 class FakeYahoo:
     """In place of yfinance. mode 'ok': the 2024-08-30 close plus a close for `today` when it is a
-    trading day. 'no_new': nothing after 2024-08-30 (halted). 'down': the provider fails."""
+    trading day. 'no_new': nothing after 2024-08-30 (halted). 'late': the close comes on the second
+    call. 'down': the provider fails."""
     def __init__(self):
         self.mode, self.today, self.calls, self.batch_size = "ok", AS_OF, 0, 50
 
@@ -47,7 +48,7 @@ class FakeYahoo:
         if self.mode == "down":
             raise ConnectionError("Yahoo unreachable")
         rows = [("2024-08-30", 12.0, 1000.0, 0.0, 0.0)]
-        if self.mode == "ok" and self.today.weekday() < 5 and self.today != LABOR_DAY:
+        if (self.mode == "ok" or self.mode == "late" and self.calls > 1) and self.today.weekday() < 5 and self.today != LABOR_DAY:
             rows.append((self.today.isoformat(), CLOSE_TODAY, 1000.0, 0.0, 0.0))
         return {t: yahoo([r for r in rows if date.fromisoformat(r[0]) >= start]) for t in tickers}
 
@@ -106,6 +107,7 @@ def env(tmp_path, monkeypatch):
     real_load = prices.load
     monkeypatch.setattr(prices, "load", lambda *a, **k: real_load(
         *a, **{**k, "download": yf, "pause_s": 0, "batch_size": yf.batch_size}))
+    monkeypatch.setattr(cli.time, "sleep", lambda s: None)         # the same-night price retry's waits
     monkeypatch.setattr(config, "DATA_DIR", db.parent)
     monkeypatch.setattr(config, "DB_PATH", db)
     monkeypatch.setattr(config, "VAULT_DIR", vault)
@@ -279,6 +281,14 @@ def test_provider_failure_publishes_nothing_and_keeps_the_stored_closes(env, cap
     env["yahoo"].mode = "ok"                                       # provider back: the next run publishes
     code, row = env["run"](AS_OF)
     assert code == 0 and steps(row) == OK3
+    assert fm(env["vault"] / "Companies" / "ACME.md")["price_date"] == AS_OF
+
+
+def test_closes_that_come_late_are_on_that_nights_dashboard(env):
+    """The retry runs inside the price step, so sync-vault publishes what it brought."""
+    env["yahoo"].mode = "late"
+    code, row = env["run"](AS_OF)
+    assert code == 0 and steps(row) == OK3 and env["yahoo"].calls == 2
     assert fm(env["vault"] / "Companies" / "ACME.md")["price_date"] == AS_OF
 
 

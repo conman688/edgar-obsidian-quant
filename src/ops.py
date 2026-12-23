@@ -191,23 +191,35 @@ def _refreshed_prices(steps: list[dict]) -> bool:
     return any(s["status"] == "ok" and s["name"].split()[:2] in PRICE_STEPS for s in steps)
 
 
-def price_coverage(con, today: date) -> dict | None:
+def closes(con, today: date) -> tuple[dict | None, list[str]]:
     """The companies a price refresh covers (prices.universe: company and primary ticker) that have a
     stored close, and how many have a close under that ticker for the expected session
-    (calendar.last_session). A provider can answer for every company and leave that session out for
-    most of them; the step is then ok and the newest close in the table looks current (2026-12-17).
-    run_steps calls it right after the price step: a later step (facts-daily) can add companies the
-    refresh never asked for."""
+    (calendar.last_session); and the tickers of those that do not. None without any such company."""
     from src.db.calendar import last_session
     from src.ingestion.prices import universe
     session, targets = last_session(today), universe(con)
-    n, fresh = con.execute(
-        "SELECT count(*), count(*) FILTER (WHERE fresh) FROM ("
-        "SELECT bool_or(p.price_date = $d AND p.ticker = u.ticker) AS fresh "
+    rows = con.execute(
+        "SELECT u.ticker, bool_or(p.price_date = $d AND p.ticker = u.ticker) AS fresh "
         "FROM (SELECT unnest($ciks) AS cik, unnest($tickers) AS ticker) u JOIN prices p ON p.cik = u.cik "
-        "GROUP BY u.cik)",
-        {"d": session, "ciks": [c for c, _, _ in targets], "tickers": [t for _, t, _ in targets]}).fetchall()[0]
-    return {"session": str(session), "companies": n, "fresh": fresh, "missing": n - fresh} if n else None
+        "GROUP BY u.cik, u.ticker ORDER BY u.ticker",
+        {"d": session, "ciks": [c for c, _, _ in targets], "tickers": [t for _, t, _ in targets]}).fetchall()
+    missing = [t for t, fresh in rows if not fresh]
+    n = len(rows)
+    return ({"session": str(session), "companies": n, "fresh": n - len(missing), "missing": len(missing)}
+            if n else None), missing
+
+
+def price_coverage(con, today: date) -> dict | None:
+    """The counts of `closes`. A provider can answer for every company and leave that session out for
+    most of them; the step is then ok and the newest close in the table looks current (2026-12-17).
+    run_steps calls it right after the price step: a later step (facts-daily) can add companies the
+    refresh never asked for."""
+    return closes(con, today)[0]
+
+
+def thin(cover: dict) -> bool:
+    """More than PRICE_GAP of the companies have no close for the session."""
+    return cover["missing"] > cover["companies"] * PRICE_GAP
 
 
 def _coverage(steps: list[dict]) -> dict | None:
@@ -290,7 +302,7 @@ def _warnings(con, today: date, counts: dict, before: dict, steps: list[dict], t
     elif (today - latest).days > (REFRESHED_STALE_DAYS if _refreshed_prices(steps) else STALE_RUN_DAYS[job]):
         w.append(f"latest price is {latest} ({(today - latest).days} days old)")
     cover = _coverage(steps)
-    if cover and ("error" in cover or cover["missing"] > cover["companies"] * PRICE_GAP):
+    if cover and ("error" in cover or thin(cover)):
         w.append(f"price coverage: {_coverage_text(cover)}")
     if throttled:
         w.append(f"SEC throttled {throttled} requests (backed off and retried)")
