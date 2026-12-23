@@ -1,5 +1,5 @@
 # Review: same-night price retry (before the 2026-12-31 forward record)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -47,7 +47,25 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Round 1 reviewed 7dff97df4331a0fec0834364e5cbdbd46c8aa427..33d3c8c756e313417717482299011e64aca74486. **Fix before deploying for December 31.** All 100 tests in test_price_retry, test_price_coverage, test_daily_publish, test_m13_forward_schedule and test_prices passed. I reproduced the following separately using fake providers, a fake clock and temporary or in-memory databases. No live DB or Yahoo calls.
+
+### C1. Forward can acquire the daily lock while the daily database is still open
+- Severity: high (loss of the only scheduled month-end attempt)
+- Where: src/cli.py:190–192, 801–816, 868–891 and src/ops.py:350–353
+- Evidence: The waits now routinely put a thin daily across 22:30. The waiting forward process can take .run.lock as soon as run_steps returns, while cmd_run still owns the writer through con and the step partials. The final run_log insert can leave a WAL until that writer closes. On a ready December 31 fixture I called _forward_copy(DAY) at entry to render_health. It acquired the lock and exited with “.wal exists”. Immediately after cmd_run returned, the WAL was gone and the same copy succeeded. Forward does not retry the first refusal. Close the writer explicitly inside run_lock on both success and failure. Keep the WAL refusal.
+- Test: In tests/test_m13_forward_schedule.py use ready(live), stub cli._step to do nothing and call cli._forward_copy(DAY) from a patched ops.render_health before returning the report. Assert it succeeds there. This exercises the handoff without racing two processes.
+
+### C2. A successful retry can spend the entire forward lock budget in sleeps alone
+- Severity: high (missed month-end even when all closes arrive)
+- Where: src/cli.py:179–196, 741–751, src/ingestion/prices.py:156–174, 340–369 and tests/test_price_retry.py:149–155
+- Evidence: The schedule test sums only PRICE_RETRY_WAITS. Starting at 21:07 local with 4,116 missing, I simulated three quick replies still missing the session, then one transient ticker error per batch on retry four. Each cleared on its third individual retry. No whole batch failed. With zero elapsed time for network, SQL, facts and vault, the last batch finished at 23:30:53. The four waits cost 5,400 seconds, four passes of 82 inter-batch pauses cost 328, and 83 × (5 + 10 + 20) cost 2,905. The lock waiter expires at 23:30. Late starts and partial outages can push this past midnight, when facts-daily reads a different date. Give optional retries a real local cutoff reserving time for remaining daily work and DB close. Check it before and after waits, between batches and inside provider backoffs, with bounded time for in-flight requests. Preserve the initial strict error handling and the forward gate.
+- Test: Fake the clock and _download as above with batches of 50, leaving the real _download_with_retry and load loops in place. Advance time on sleep. Assert optional work stops before the reserve, no later batch starts and Health measures actual coverage. Also start just before the cutoff and simulate waking after it.
+
+### C3. Partial retries can erase a month of prices and actions and still pass coverage
+- Severity: high (data loss)
+- Where: src/cli.py:192, src/ingestion/prices.py:252–255, 274–280, 291–296, 344–345
+- Evidence: This exceeds the single overlapping week described in the request. Each nonempty stale reply replaces history and rewinds price_status.last_date, moving the next deletion boundary back another week. I seeded 20 sessions from Nov 18 to Dec 16 and a Nov 30 Yahoo dividend. Each retry returned only its requested start, with Dec 17 added on the fourth. Starts moved from Dec 9 to Dec 2, Nov 25 and Nov 18. Only two closes survived and the dividend vanished. Coverage reported 1/1 fresh, zero errors. The next normal refresh starts Dec 10 and cannot restore November. A nonfatal retry needs to preserve the successful first refresh. Reject regressive or incomplete replacements before deletion, including a sparse answer containing the target date. Preserve raw price and corporate action consistency.
+- Test: Extend tests/test_price_retry.py with seeded(1, 0), the prior sessions and dividend above, and a provider returning yahoo rows for start on each call plus THU on call four. Assert earlier sessions and the dividend survive, the window never walks backward, and an unsafe response cannot silently certify a recovery. Keep a complete late reply as the positive control.
 
 ## Response (Claude)
 
