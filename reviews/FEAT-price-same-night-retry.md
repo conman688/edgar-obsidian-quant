@@ -1,5 +1,5 @@
 # Review: same-night price retry (before the 2026-12-31 forward record)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -108,6 +108,41 @@ Round 1. All three reproduced with failing tests before any change. Code: f9c126
 
 The full suite passed locally on f9c126c: 1,757 tests. Fifteen deliberate breaks of the new code were each noticed. On 2026-12-23 the live daily (without this change) was thin again:
 1,754 of 4,166 closes, 2,412 missing. Still not tried against Yahoo.
+
+Round 2. C2 and C4 reproduced with failing tests before any change (27 failed). Code: 214fa4420bf47faec33a77fc498670b980a8413c.
+
+### C2 (narrowed): fixed
+- Test: tests/test_price_retry.py::test_a_ticker_backoff_that_overslept_the_cutoff_asks_nothing_more (your T=100, 8 s
+  overshoot, until=110), ::test_a_batch_backoff_that_overslept_the_cutoff_asks_nothing_more,
+  ::test_a_first_reply_counts_only_before_the_cutoff (in at 9 s: taken; at 10 and 11 s: not),
+  ::test_a_late_reply_leaves_every_company_as_it_was (frames, and an error),
+  ::test_a_late_reply_to_a_ticker_retry_is_dropped_and_the_healthy_answers_are_stored,
+  ::test_an_error_after_the_cutoff_is_out_of_time_on_the_last_attempt_too, and with the real clock and thread
+  ::test_a_reply_a_moment_after_the_cutoff_is_not_taken. The schedule test now also asserts that the closes stored are
+  exactly those of replies that were in before the cutoff.
+- Change: 214fa44 `_download_until` checks the wall clock right before it starts the worker and again before it takes the
+  worker's frames or error. The final one-second join is gone. The worker still touches no database.
+- Outstanding tickers: when time runs out on a single-ticker attempt, the healthy frames already received are stored, and
+  the ticker keeps the provider's own error (status `error`, named in Health). When the batch's first answer is not in, its
+  companies count as not attempted and their status is unchanged.
+- Not bounded by the cutoff: storing a batch whose reply was in before it.
+- Live data: none
+
+### C4: fixed
+- Test: tests/test_price_retry.py::test_an_unusable_close_in_a_retry_answer_sets_it_aside (0, -10, inf, -inf; on the
+  session, on a stored day, on every day), ::test_an_unusable_close_on_a_day_never_stored_is_not_added,
+  ::test_a_stored_close_that_is_unusable_is_no_coverage (those four and NaN, through `ops.closes` and
+  `_forward_prices_problem`), ::test_an_unusable_close_from_the_first_refresh_is_asked_for_again_and_replaced. The
+  complete-positive and held-null controls are unchanged and pass.
+- Change: 214fa44 `_lacking` sets a retry's whole answer aside if any raw close in it is not finite and above zero.
+  `prices.USABLE` is the same rule for stored closes. `ops.closes` uses it, so Health, the retries and the forward gate
+  agree. `prices.stored` uses it too, so a null quote is not excused by a stored 0.
+- Live data: sealed copy 12-10b has 11,399,303 closes and none is null, non-finite, zero or negative.
+- Not changed: the first refresh, like every nightly refresh, still stores what the provider sends. A bad close from it is
+  now counted as missing, and a retry can replace it.
+
+The full suite passed locally on 214fa44: 1,786 tests. Twenty-seven deliberate breaks of the code were each noticed; one of
+them (a late error on the last attempt) only after I added a test for it. Not tried against Yahoo.
 
 ## Re-check (Codex)
 
