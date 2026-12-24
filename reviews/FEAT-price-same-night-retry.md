@@ -1,5 +1,5 @@
 # Review: same-night price retry (before the 2026-12-31 forward record)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -69,7 +69,45 @@ Round 1 reviewed 7dff97df4331a0fec0834364e5cbdbd46c8aa427..33d3c8c756e3134177174
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1. All three reproduced with failing tests before any change. Code: f9c126c410d62e43ad19350aa1677d177d940802.
+
+### C1: fixed
+- Test: tests/test_m13_forward_schedule.py::test_a_month_end_can_be_copied_as_soon_as_the_daily_releases_the_lock (your
+  handoff; failed with ".wal exists", passes after) and ::test_a_run_closes_its_database_before_it_releases_the_lock
+  (a run that succeeds, and one whose steps raise)
+- Change: f9c126c `cmd_run` holds the connection in `contextlib.closing` inside `run_lock`. The .wal refusal is unchanged.
+- Live data: none
+
+### C2: fixed
+- Test: tests/test_price_retry.py::test_a_retry_pass_stops_at_the_cutoff_between_batches_and_inside_backoffs (real `load`
+  and `_download_with_retry`, batches of 50, fake clock), ::test_a_ticker_backoff_does_not_sleep_past_the_cutoff_and_keeps_the_healthy_answers,
+  ::test_a_whole_batch_backoff_does_not_sleep_past_the_cutoff, ::test_no_wait_starts_that_would_end_after_the_cutoff,
+  ::test_a_wait_that_ends_after_the_cutoff_asks_nothing, ::test_a_request_that_hangs_is_abandoned_at_the_cutoff,
+  ::test_the_cutoff_leaves_the_month_end_record_time_to_follow (replaces the test that summed only the waits)
+- Change: f9c126c `PRICE_RETRY_UNTIL`, 23:00 local on the daily's date, by the wall clock. No wait starts that would end after
+  it; it is checked again after a wait, before each batch and before each backoff. A request in flight runs in a thread that
+  is given up at the cutoff, because yfinance's timeout is per request and not per batch. Companies not reached count as not
+  attempted and keep their status. The first refresh has no cutoff and fails as before; the forward gate is unchanged.
+- Why 23:00: facts-daily and sync-vault took at most 185 s together in the daily log's 13 runs from 12-07 to 12-23, and the
+  lock waiter gives up at 23:30. A first refresh that itself runs late is not bounded by this.
+
+### C3: fixed
+- Test: tests/test_price_retry.py::test_partial_answers_cannot_walk_the_window_back_or_pass_as_a_recovery (your 20 sessions,
+  the 11-30 dividend and THU on call four), ::test_an_answer_without_the_days_the_first_refresh_removed_is_not_stored,
+  ::test_an_incomplete_retry_answer_changes_nothing_but_the_message, ::test_an_answer_that_lost_a_stored_action_is_not_stored,
+  ::test_a_stored_day_whose_quote_is_null_keeps_its_close_and_is_no_gap. Positive controls: ::test_a_complete_late_answer_is_stored,
+  ::test_a_complete_late_answer_restores_what_a_partial_first_refresh_removed, ::test_a_day_that_was_never_stored_does_not_block_a_recovery
+- Change: f9c126c `prices.Retry`. A retry's answer is stored only if it has the session's close and every stored close, Yahoo
+  dividend and Yahoo split of its window, counting what was stored before the night's first refresh as well as now. It is
+  then replaced whole, so prices and actions come from one answer. Any other answer writes only a status message; it counts
+  as missing in Health and in the forward gate.
+- Live data: none. The snapshot reads 42,441 items for 4,216 companies in 0.1 s on sealed copy 12-10b.
+- Not changed: the first refresh can still remove the days of its own 7-day window when its answer is partial, as every
+  nightly refresh can; last_date then moves back with it, so the next refresh asks for those days again.
+- Cost: if Yahoo withdraws a dividend or split on a bad night, that company waits for the next normal refresh.
+
+The full suite passed locally on f9c126c: 1,757 tests. Fifteen deliberate breaks of the new code were each noticed. On 2026-12-23 the live daily (without this change) was thin again:
+1,754 of 4,166 closes, 2,412 missing. Still not tried against Yahoo.
 
 ## Re-check (Codex)
 
