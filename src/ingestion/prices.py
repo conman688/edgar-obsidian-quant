@@ -16,9 +16,11 @@ stays in this module.
 from __future__ import annotations
 
 import ast
+import functools
 import gc
 import logging
 import re
+import threading
 import time
 import warnings
 from dataclasses import dataclass, field
@@ -26,6 +28,7 @@ from datetime import date, datetime, timedelta
 from typing import Callable
 
 import duckdb
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 
@@ -34,6 +37,7 @@ HISTORY_START = date(2010, 1, 1)    # 52-week highs for a 2011+ backtest
 REFRESH_OVERLAP = timedelta(days=7)  # re-read the last week to catch late corrections
 EXCHANGES = ("NYSE", "Nasdaq")
 OUTAGE_BATCHES = 3                   # strict daily: this many whole batches failing in a row = outage
+USABLE = "isfinite(close_raw) AND close_raw > 0"    # a stored close that can be a price (Codex C4, #143)
 
 
 @dataclass
@@ -45,8 +49,41 @@ class PriceStats:
     price_rows: int = 0
     splits: int = 0
     seconds: float = 0.0
-    not_attempted: int = 0           # companies skipped after stop_after_failed_batches
+    not_attempted: int = 0           # companies skipped after stop_after_failed_batches, or out of time
+    set_aside: int = 0               # retry answers not stored: they lacked something (Retry)
     missing: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Retry:
+    """A second ask, the same night, for companies whose refresh came back without a session's close.
+    It can only add to that refresh. An answer is stored only if it has the session's close and every
+    stored day, dividend and split of its window: a sparse one would replace the window with less and
+    move last_date, and so the next window, back (Codex C3, #143). One close that cannot be a price
+    (zero, negative, infinite) sets the whole answer aside (C4). And it ends at a time of day, whatever
+    the provider does: other work waits for the run lock (C2)."""
+    session: date
+    until: float                     # time.time() from which nothing is asked or slept for, or its reply taken
+    before: dict[int, set]           # `stored` before the night's first refresh, which may have removed some
+
+
+class OutOfTime(Exception):
+    """A retry reached Retry.until before the provider answered."""
+
+
+def stored(con: duckdb.DuckDBPyConnection) -> dict[int, set[tuple[str, date]]]:
+    """By company, the days with a stored usable close, dividend or split ('close', 'dividend', 'split') that
+    a refresh tonight could replace. Two overlaps back: a first refresh can move last_date back by one."""
+    out: dict[int, set[tuple[str, date]]] = {}
+    for cik, kind, day in con.execute(f"""
+            SELECT x.cik, x.kind, x.day FROM (
+                SELECT cik, 'close' AS kind, price_date AS day FROM prices WHERE {USABLE}
+                UNION ALL SELECT cik, 'dividend', ex_date FROM dividends WHERE source = $source
+                UNION ALL SELECT cik, 'split', ex_date FROM splits WHERE source = $source) x
+            JOIN price_status ps USING (cik) WHERE x.day >= ps.last_date - $days::INTEGER
+            """, {"source": SOURCE, "days": 2 * REFRESH_OVERLAP.days}).fetchall():
+        out.setdefault(cik, set()).add((kind, day))
+    return out
 
 
 def universe(con: duckdb.DuckDBPyConnection, exchanges: tuple[str, ...] = EXCHANGES,
@@ -153,25 +190,61 @@ def _download(tickers: list[str], start: date) -> dict[str, pd.DataFrame | Ticke
     return out
 
 
-def _download_with_retry(tickers: list[str], start: date, retries: int = 4) -> dict[str, pd.DataFrame | TickerError]:
+def _download_until(tickers: list[str], start: date, until: float | None) -> dict[str, pd.DataFrame | TickerError]:
+    """_download, given up at `until`: yfinance bounds each request, not the batch. Not asked from then
+    on (a backoff can oversleep: the Mac slept), and a reply or an error that is not in by then is not
+    taken. The thread left behind only finishes its requests; it holds no database connection."""
+    if until is None:
+        return _download(tickers, start)
+    if time.time() >= until:
+        raise OutOfTime(f"no time to ask for {len(tickers)} tickers")
+    out: dict = {}
+
+    def work():
+        try:
+            out["frames"] = _download(tickers, start)
+        except Exception as e:
+            out["error"] = e
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    while t.is_alive() and (left := until - time.time()) > 0:
+        t.join(min(1, left))        # short: the wall clock can jump
+    if time.time() >= until:
+        raise OutOfTime(f"no answer for {len(tickers)} tickers in time")
+    if "error" in out:
+        raise out["error"]
+    return out["frames"]
+
+
+def _download_with_retry(tickers: list[str], start: date, retries: int = 4,
+                         until: float | None = None) -> dict[str, pd.DataFrame | TickerError]:
+    """`until`: Retry.until. OutOfTime if the first answer is not in by then; after it, the healthy
+    frames are returned and a ticker still outstanding keeps the provider's own error."""
+    late = lambda pause: until is not None and time.time() + pause >= until
     for attempt in range(retries):
         try:
-            frames = _download(tickers, start)
+            frames = _download_until(tickers, start, until)
             break
-        except Exception:
+        except OutOfTime:
+            raise
+        except Exception as e:
             if attempt == retries - 1:
                 raise
+            if late(30 * 2 ** attempt):
+                raise OutOfTime(f"no time to ask again after {e!r}") from e
             time.sleep(30 * 2 ** attempt)   # Yahoo rate limits: back off hard
     else:
         return {}
     for attempt in range(TICKER_RETRIES):
         failed = [t for t, v in frames.items() if isinstance(v, TickerError)]
-        if not failed:
+        if not failed or late(5 * 2 ** attempt):
             break
         gc.collect()        # yfinance leaves a cache connection open per finished thread
         time.sleep(5 * 2 ** attempt)
         try:
-            again = _download(failed, start)
+            again = _download_until(failed, start, until)
+        except OutOfTime:
+            break
         except Exception as e:     # the retry failed as a whole: the healthy frames above stand
             again = {t: TickerError(repr(e)) for t in failed}
         for t in failed:           # the retry's answer replaces the old one, including "no data"
@@ -319,11 +392,33 @@ def _mark_error(con: duckdb.DuckDBPyConnection, failed: list[tuple[int, str, Exc
                      for cik, t, e in failed])
 
 
+def _lacking(need: set[tuple[str, date]], held: set[tuple[str, date]], df: pd.DataFrame | None,
+             session: date) -> str | None:
+    """Why a retry's answer is not to be stored, or None: a close in it cannot be a price, or it lacks the
+    session's close or something of `need` (Retry). A day whose quote is null counts while its close is
+    still stored (`held`): _store keeps that close."""
+    if df is None or df.empty:
+        return "no rows"
+    raw, ratios = to_raw(df)
+    quotes = raw["close_raw"].dropna()
+    if len(bad := quotes[~(np.isfinite(quotes) & (quotes > 0))]):
+        return f"the close of {bad.index[0].date()} is {bad.iloc[0]:g}"
+    closed = {d.date() for d in quotes.index}
+    if session not in closed:
+        return f"no close for {session}"
+    has = {("close", d) for d in closed} | {("split", d.date()) for d in ratios.index} \
+        | {("dividend", d.date()) for d in raw.index[raw["dividend_raw"] > 0]} \
+        | {x for x in held if x[0] == "close" and x[1] in {d.date() for d in raw.index}}
+    gone = sorted(need - has, key=lambda x: x[::-1])
+    return f"{len(gone)} stored item(s) missing, first the {gone[0][0]} of {gone[0][1]}" if gone else None
+
+
 def load(con: duckdb.DuckDBPyConnection, exchanges: tuple[str, ...] = EXCHANGES,
          tickers: list[str] | None = None, batch_size: int = 50, pause_s: float = 1.0,
          progress: Callable[[PriceStats], None] | None = None,
          download: Callable[[list[str], date], dict[str, pd.DataFrame | TickerError]] = _download_with_retry,
          stop_after_failed_batches: int | None = None,
+         retry: Retry | None = None,
          ) -> PriceStats:
     """Fetch new companies from HISTORY_START and refresh known ones from their last date.
 
@@ -332,13 +427,20 @@ def load(con: duckdb.DuckDBPyConnection, exchanges: tuple[str, ...] = EXCHANGES,
     (after its retries: it raised, or returned an error for every ticker), skip the rest as not
     attempted; their stored prices and status stay as they are. Partial errors and "no data"
     answers do not count. None tries every batch.
+    retry: what this second ask may store, and when it stops (Retry). An answer set aside leaves the
+    company as it is but for its status message.
     """
     t0, stats = time.monotonic(), PriceStats()
     todo = universe(con, exchanges, tickers)
     stats.companies = len(todo)
     failed_in_a_row = 0
+    if retry:
+        download, held = functools.partial(download, until=retry.until), stored(con)
     for i in range(0, len(todo), batch_size):
         if stop_after_failed_batches and failed_in_a_row >= stop_after_failed_batches:
+            stats.not_attempted = len(todo) - i
+            break
+        if retry and time.time() >= retry.until:
             stats.not_attempted = len(todo) - i
             break
         chunk = todo[i:i + batch_size]
@@ -346,6 +448,9 @@ def load(con: duckdb.DuckDBPyConnection, exchanges: tuple[str, ...] = EXCHANGES,
         start = min(s for _, _, s in batch)
         try:
             frames = download([t for _, t, _ in batch], start)
+        except OutOfTime:
+            stats.not_attempted = len(todo) - i
+            break
         except Exception as e:
             stats.errors += len(batch)
             _mark_error(con, [(cik, t, e) for cik, t, _ in batch])
@@ -362,6 +467,18 @@ def load(con: duckdb.DuckDBPyConnection, exchanges: tuple[str, ...] = EXCHANGES,
         # A batch downloads from its earliest start; trim each company to its own window.
         frames = {t: df[df.index >= pd.Timestamp(s)] for t, df in frames.items() if t not in failed
                   for _, tk, s in batch if tk == t}
+        if retry:
+            aside = {}
+            for cik, t, s in batch:
+                now = held.get(cik, set())
+                need = {x for x in now | retry.before.get(cik, set()) if x[1] >= s}
+                if why := _lacking(need, now, frames.get(t), retry.session):
+                    aside[cik] = why
+            if aside:
+                con.executemany("UPDATE price_status SET message = ?, fetched_at = ? WHERE cik = ?",
+                                [(f"retry answer not stored: {why}", datetime.now(), c) for c, why in aside.items()])
+                stats.set_aside += len(aside)
+                batch = [b for b in batch if b[0] not in aside]
         _store(con, batch, frames, stats)
         if progress:
             progress(stats)

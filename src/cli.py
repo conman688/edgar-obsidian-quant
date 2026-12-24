@@ -15,13 +15,15 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import email.utils
 import functools
 import json
 import shutil
 import sys
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
+from datetime import time as clock_time
 from pathlib import Path
 from typing import Callable
 
@@ -164,6 +166,46 @@ def ingest_tickers(con, args) -> None:
     print(f"tickers: {n:,}")
 
 
+# Minutes the strict price refresh waits before each time it asks again for closes the provider left
+# out. The daily starts at 21:00; the third and fourth tries fall after midnight in New York.
+PRICE_RETRY_WAITS = (10, 20, 30, 30)
+# Local time at which the retries stop, whatever they are doing. `run forward` waits for the daily's lock
+# until 23:30, and facts-daily and sync-vault still follow (185 s at most in December's runs).
+PRICE_RETRY_UNTIL = clock_time(23, 0)
+
+
+def _retry_missing_closes(con, today: date, before: dict) -> None:
+    """Ask again, the same night, for the companies with no close for the expected session, while more
+    than ops.PRICE_GAP lack one (2026-12-22: 4,116 of 4,166 had none, with 0 errors). The first refresh
+    stands on its own, so nothing here fails the step or takes stored data away (prices.Retry; `before`
+    is prices.stored as it was before that refresh), and Health counts what is still missing."""
+    from src.db.calendar import last_session, session_over
+    session, until = last_session(today), datetime.combine(today, PRICE_RETRY_UNTIL).timestamp()
+    if not session_over(session, datetime.fromtimestamp(time.time(), timezone.utc)):
+        return                                  # a late start: those closes do not exist yet
+    for n, minutes in enumerate(PRICE_RETRY_WAITS, 1):
+        try:
+            cover, missing = ops.closes(con, today)
+        except Exception as e:                  # run_steps names it in Health
+            print(f"prices: no retry, coverage not measured ({type(e).__name__}: {e})", flush=True)
+            return
+        if cover is None or not ops.thin(cover):
+            return
+        if time.time() + minutes * 60 >= until:
+            print(f"prices: {ops._coverage_text(cover)}; no time for another retry before "
+                  f"{PRICE_RETRY_UNTIL:%H:%M}", flush=True)
+            return
+        print(f"prices: {ops._coverage_text(cover)}; retry {n} of {len(PRICE_RETRY_WAITS)} in {minutes} min", flush=True)
+        time.sleep(minutes * 60)
+        try:
+            s = prices.load(con, tickers=missing, stop_after_failed_batches=prices.OUTAGE_BATCHES,
+                            retry=prices.Retry(session, until, before))
+            print(f"prices: retry {n}: {s.priced:,} of {s.companies:,} companies stored, {s.set_aside:,} answers "
+                  f"not complete, {s.errors:,} errors, {s.not_attempted:,} not attempted in {s.seconds:,.0f}s", flush=True)
+        except Exception as e:
+            print(f"prices: retry {n} failed: {type(e).__name__}: {e}", flush=True)
+
+
 def ingest_prices(con, args) -> None:
     exchanges = prices.EXCHANGES + (("OTC",) if args.include_otc else ())
 
@@ -173,6 +215,7 @@ def ingest_prices(con, args) -> None:
 
     # Strict (the publishing daily): a provider outage ends the step after a few failed batches
     # instead of backing off through every batch while the run holds the lock.
+    before = prices.stored(con) if args.strict and not args.ticker else None    # for the retries
     s = prices.load(con, exchanges, args.ticker, progress=progress,
                     stop_after_failed_batches=prices.OUTAGE_BATCHES if args.strict else None)
     print(f"prices: {s.priced:,} of {s.companies:,} companies priced, {s.price_rows:,} rows, "
@@ -185,6 +228,8 @@ def ingest_prices(con, args) -> None:
         # publishes a mix of old and new closes.
         sys.exit(f"{s.errors:,} companies failed their price refresh, {s.not_attempted:,} not attempted "
                  "(retried next run)")
+    if before is not None:
+        _retry_missing_closes(con, date.today(), before)
 
 
 def _quarter_index(client, quarter: str) -> str:
@@ -747,7 +792,7 @@ def _forward_prices_problem(con, today: date) -> str | None:
     cover = ops.price_coverage(con, today)
     if cover is None:
         return f"price coverage for the {session} session cannot be checked: no company the price refresh covers"
-    if cover["missing"] > cover["companies"] * ops.PRICE_GAP:
+    if ops.thin(cover):
         return f"price coverage: {ops._coverage_text(cover)} (more than {ops.PRICE_GAP:.0%})"
     return None
 
@@ -836,7 +881,6 @@ def cmd_run(args) -> None:
             if args.job == "weekly":
                 b = ops.backup(config.DB_PATH, Path(args.backup_dir) if args.backup_dir else config.BACKUP_DIR, today)
                 print(f"backup {b['status']}: {b['message']}", flush=True)
-            con = connect(str(config.DB_PATH))
             parser = build_parser()
             argvs = RUN_STEPS[args.job]
             if args.job == "daily" and config.VAULT_DIR is None:
@@ -845,10 +889,13 @@ def cmd_run(args) -> None:
                 # them next run.
                 argvs = [[x for x in a if x != "--strict"] for a in argvs
                          if a != ["sync-vault"] and a[:2] not in (["ingest", "prices"], ["ingest", "facts-daily"])]
-            steps = [(" ".join(a), functools.partial(_step, parser, a, con)) for a in argvs]
-            r = ops.run_steps(con, args.job, steps, today, backup=b,
-                              throttled=lambda: _client().throttled if _client.cache_info().currsize else 0,
-                              dropped=lambda: _client().dropped if _client.cache_info().currsize else 0)
+            # Closed before the lock is released: its last writes sit in a .wal until then, and a waiting
+            # `run forward` refuses a file with one (Codex C1, #143).
+            with contextlib.closing(connect(str(config.DB_PATH))) as con:
+                steps = [(" ".join(a), functools.partial(_step, parser, a, con)) for a in argvs]
+                r = ops.run_steps(con, args.job, steps, today, backup=b,
+                                  throttled=lambda: _client().throttled if _client.cache_info().currsize else 0,
+                                  dropped=lambda: _client().dropped if _client.cache_info().currsize else 0)
     except ops.RunLocked as e:
         sys.exit(f"not started: {e}")
     report = ops.render_health(r)
@@ -914,7 +961,8 @@ def build_parser() -> argparse.ArgumentParser:
     ing.add_argument("--limit", type=int, help="13dg, 144: fetch at most this many filings; fsn: load at most this many zips")
     ing.add_argument("--xml-limit", type=int, help="form4: fetch at most this many filings as XML")
     ing.add_argument("--strict", action="store_true",
-                     help="form4, prices: exit 1 if any filing or company failed (retried next run)")
+                     help="form4, prices: exit 1 if any filing or company failed (retried next run); "
+                          "prices also asks again, until 23:00 at the latest, for closes the provider left out")
     ing.set_defaults(func=cmd_ingest)
 
     f = sub.add_parser("facts", help="show point-in-time facts for one company")
