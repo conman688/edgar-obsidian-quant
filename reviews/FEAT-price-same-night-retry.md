@@ -1,5 +1,5 @@
 # Review: same-night price retry (before the 2026-12-31 forward record)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -158,6 +158,12 @@ Round 1 re-check of exact PR head 5d5afcd4475b32de9c2158c9287f223b0c01d98c (impl
 - Evidence: _lacking treats any non-null raw close as coverage and _store writes it. With seeded(1, 0), return the full Dec 16/17 window with both closes zero. The retry reports priced=1, replaces the stored Dec 16 close of 10 with 0, stores Dec 17 at 0, and price_coverage becomes 1/1 fresh. _forward_prices_problem returns None. The same occurs with -10 and positive infinity. A usable close is finite and strictly positive. Null historical rows with an already held quote are an intentional separate case.
 - Test: Extend test_incomplete_retry_answer with 0, a negative value and infinity, both for the required session and for a historical quote in an otherwise complete frame. Assert the affected answer is set aside, the existing valid quote survives, and the gate still reports the missing session. Include the complete-positive and held-null controls. Enforce validity before the retry overwrites any price or certifies coverage. Also make the forward freshness check fail closed for non-finite or nonpositive stored quotes (including quotes already written by the first refresh), using the same exact-session/ticker coverage definition.
 
+Round 2 re-check of exact PR head 1f79d7a60ec19838757a7b3edb5e55979363844d (code 214fa4420bf47faec33a77fc498670b980a8413c). The head commit changes only this review file.
+
+- **C2: agree.** In src/ingestion/prices.py:193–253, both backoff paths check the clock again at dispatch. The caller discards frames and errors at or after the cutoff, with no grace join. Both oversleep regressions passed. In a synthetic three-ticker batch, the single-ticker retry started at T=105 and replied exactly at the T=110 cutoff. The ticker kept its original error and the healthy frame from T=100 was stored. An already dispatched worker can finish without database access. Storage of accepted frames can continue after 23:00.
+- **C4: agree.** In the same batch, a finite historical quote overflowed when converted to raw prices for a 2-for-1 split. The check in src/ingestion/prices.py:395–413 rejected that ticker's entire answer. Its previous close survived, no split was written and the forward gate reported only 1 of 3 fresh. In a separate 100-company check, a stored infinite close counted as missing and the gate allowed 1% missing. A second invalid close (-1) took it to 2% and blocked publication. Neither invalid close counted in prices.stored. The first refresh still writes provider values.
+
+All 136 tests passed across test_price_retry.py, test_price_coverage.py, test_prices.py and test_m13_forward_schedule.py. The additional checks used an in-memory database, synthetic prices and a fake clock. No provider or production access. C1 and C3 remain agreed. No open findings.
 
 ## Outcome (user)
 
