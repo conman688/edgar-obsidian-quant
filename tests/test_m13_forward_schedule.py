@@ -416,3 +416,54 @@ def test_the_gate_is_the_health_threshold(fresh, ok):
     con.execute("INSERT INTO run_log VALUES (TIMESTAMP '2026-12-17 21:00', TIMESTAMP '2026-12-17 21:06', 'daily', "
                 "'ok', '[]', '{}', 0, NULL, '[]')")
     assert (cli._forward_not_ready(con, THU) is None) is ok
+
+
+# Codex C1, #143: the daily's last writes sit in a .wal until its connection closes, and a waiting
+# `run forward` takes the lock the moment the daily lets go of it.
+def test_a_month_end_can_be_copied_as_soon_as_the_daily_releases_the_lock(live, tmp_path, monkeypatch):
+    ready(live)
+    monkeypatch.setattr(config, "VAULT_DIR", None)
+    monkeypatch.setattr(cli, "_step", lambda *a: None)
+    real, copies = ops.render_health, []
+
+    def health(r):                                                # the first thing after the lock
+        copies.append(cli._forward_copy(DAY))
+        return real(r)
+    monkeypatch.setattr(ops, "render_health", health)
+    monkeypatch.setattr(cli, "date", type("Today", (date,), {"today": classmethod(lambda cls: DAY)}))
+    cli.main(["run", "daily"])
+    assert copies == [copy_of(tmp_path)]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_run_closes_its_database_before_it_releases_the_lock(live, monkeypatch, fails):
+    import contextlib
+    import duckdb
+    real_lock, real_connect, cons, open_at_release = ops.run_lock, cli.connect, [], []
+
+    def connect(*a):
+        cons.append(real_connect(*a))
+        return cons[-1]
+
+    @contextlib.contextmanager
+    def lock(*a, **k):
+        with real_lock(*a, **k):
+            try:
+                yield
+            finally:
+                try:
+                    cons[0].execute("SELECT 1")
+                    open_at_release.append(True)
+                except duckdb.ConnectionException:
+                    open_at_release.append(False)
+    monkeypatch.setattr(config, "VAULT_DIR", None)
+    monkeypatch.setattr(cli, "connect", connect)
+    monkeypatch.setattr(ops, "run_lock", lock)
+    monkeypatch.setattr(cli, "_step", lambda *a: None)
+    if fails:
+        monkeypatch.setattr(ops, "run_steps", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+        with pytest.raises(RuntimeError, match="boom"):
+            cli.main(["run", "daily"])
+    else:
+        cli.main(["run", "daily"])
+    assert open_at_release == [False]

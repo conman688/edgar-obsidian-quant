@@ -331,11 +331,13 @@ A provider outage ends the daily's price step after 3 batches in a row fail whol
 its own retries, about 10 minutes in all); the rest are not attempted and keep their stored
 closes. The weekly and a standalone `ingest prices` still try every batch.
 When the provider answers but leaves the session out for more than 1% of the companies
-(2026-12-15, 12-17 and 12-22), the strict price step waits and asks again for the missing ones only,
-up to 4 times (after 10, 20, 30 and 30 minutes), and stops once 1% or fewer are missing. The daily
-then ends by about 23:00 instead of 21:10, holds the run lock and the database until it does, and
-publishes on what it has. A retry that fails does not fail the step: stored closes stay, and Health
-counts what is still missing. A run that starts before the session's 16:00 New York close does not wait.
+(2026-12-15, 12-17, 12-22 and 12-23), the strict price step waits and asks again for the missing ones
+only, up to 4 times (after 10, 20, 30 and 30 minutes), and stops once 1% or fewer are missing, or at
+23:00 whatever the provider is doing. Such a daily can end at about 23:05 instead of 21:10; it holds
+the run lock and the database until then, and publishes on what it has. A retry only adds: its answer
+is stored only if it has the session's close and every stored day, dividend and split of its window. One
+that fails does not fail the step, and Health counts what is still missing. A run that starts before the
+session's 16:00 New York close does not wait.
 Only after both are complete does it run `sync-vault`, which recomputes the screen. A failed step
 stops the run, so the vault keeps the previous dashboard. On a market holiday the provider has no
 new close and the dashboard uses the last one. Without `EOQ_VAULT_DIR` the daily is what it

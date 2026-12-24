@@ -1,9 +1,11 @@
 """The daily's same-night price retry. On 2026-12-15, 12-17 and 12-22 the provider answered for every
 company and left the newest session out for many or most of them; the next night's run had it. A
 month-end is recorded only on its day, so a night like that on 2026-12-31 would lose the record."""
-import argparse
+import threading
+import time
 from datetime import date, datetime, timedelta, timezone
 
+import pandas as pd
 import pytest
 
 from src import cli, ops
@@ -19,7 +21,7 @@ class Provider:
     def __init__(self, *answers):
         self.answers, self.asked = list(answers), []
 
-    def __call__(self, tickers, start):
+    def __call__(self, tickers, start, until=None):
         self.asked.append(sorted(tickers))
         has = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
         if isinstance(has, Exception):
@@ -28,11 +30,39 @@ class Provider:
                          + ([(THU.isoformat(), 11.0, 100.0, 0.0, 0.0)] if t in has else [])) for t in tickers}
 
 
+class Clock:
+    """In place of the `time` module in cli and prices: a wall clock that only sleeping moves."""
+    def __init__(self, day: date, hour: int = 21, minute: int = 7):
+        self.set(day, hour, minute)
+        self.slept = []
+
+    def set(self, day, hour, minute=0):
+        self.now = datetime(day.year, day.month, day.day, hour, minute).timestamp()
+
+    def time(self):
+        return self.now
+
+    def sleep(self, s):
+        self.slept.append(s)
+        self.now += s
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
 @pytest.fixture
-def night(monkeypatch):
-    """Runs the daily's price step on `con` against `provider`; returns (run result, waits in minutes)."""
-    real, waits = prices.load, []
-    monkeypatch.setattr(cli.time, "sleep", lambda s: waits.append(s / 60))
+def clock(monkeypatch):
+    c = Clock(THU)
+    monkeypatch.setattr(cli, "time", c)
+    monkeypatch.setattr(prices, "time", c)
+    return c
+
+
+@pytest.fixture
+def night(monkeypatch, clock):
+    """Runs the daily's price step on `con` against `provider` (None: the real download and its retries,
+    over a patched prices._download); returns (run result, waits in minutes)."""
+    real = prices.load
 
     def go(con, provider, today=THU, argv=("ingest", "prices", "--strict")):
         class Today(date):
@@ -40,9 +70,11 @@ def night(monkeypatch):
             def today(cls):
                 return today
         monkeypatch.setattr(cli, "date", Today)
-        monkeypatch.setattr(prices, "load", lambda *a, **k: real(*a, **{**k, "download": provider, "pause_s": 0}))
+        if provider:
+            monkeypatch.setattr(prices, "load", lambda *a, **k: real(*a, **{**k, "download": provider, "pause_s": 0}))
         step = (" ".join(argv), lambda: cli._step(cli.build_parser(), list(argv), con))
-        return ops.run_steps(con, "daily", [step], today), waits
+        r = ops.run_steps(con, "daily", [step], today)
+        return r, [s / 60 for s in clock.slept if s >= 600]
     return go
 
 
@@ -85,10 +117,10 @@ def test_only_the_whole_strict_refresh_retries(night):
         assert waits == [] and len(p.asked) == 1 and r["status"] == "ok", argv
 
 
-def test_a_run_before_the_session_ends_does_not_wait_for_closes_that_cannot_exist(night):
+def test_a_run_before_the_session_ends_does_not_wait_for_closes_that_cannot_exist(night, clock):
     """A daily missed while the Mac slept starts at the next wake, often the next morning."""
-    ahead = date(2090, 1, 4)
-    r, waits = night(seeded(3, 0), p := Provider(set()), today=ahead)
+    clock.set(THU, 6)
+    r, waits = night(seeded(3, 0), p := Provider(set()))
     assert waits == [] and len(p.asked) == 1 and len(gap(r)) == 1
 
 
@@ -146,10 +178,239 @@ def test_a_session_is_over_an_hour_earlier_in_utc_in_summer():
     assert not session_over(date(2026, 7, 1), datetime(2026, 7, 1, 19, 59, tzinfo=timezone.utc))
 
 
-def test_the_waits_leave_the_month_end_record_time_to_follow():
-    """`run forward` starts at 22:30 and waits FORWARD_LOCK_WAIT for the daily's lock. The waits must
-    end at least 45 minutes before it gives up: five refreshes of about 4 minutes, Form 4 and the vault."""
+# --- Codex C2: retries stop at a time of day, whatever the provider does ---------------------------
+
+def test_the_cutoff_leaves_the_month_end_record_time_to_follow():
+    """`run forward` waits for the daily's lock until 23:30. After the cutoff the daily still runs
+    facts-daily and sync-vault (185 s at most in December's runs) and closes the database."""
     daily, forward = ops.SCHEDULE["daily"][0], ops.SCHEDULE["forward"]
     start = timedelta(hours=daily["Hour"], minutes=daily["Minute"])
     gives_up = timedelta(hours=forward["Hour"], minutes=forward["Minute"], seconds=cli.FORWARD_LOCK_WAIT)
-    assert start + timedelta(minutes=sum(cli.PRICE_RETRY_WAITS)) <= gives_up - timedelta(minutes=45)
+    until = timedelta(hours=cli.PRICE_RETRY_UNTIL.hour, minutes=cli.PRICE_RETRY_UNTIL.minute)
+    assert until <= gives_up - timedelta(minutes=30)
+    # An ordinary bad night still gets every retry: Form 4 and five refreshes of about 4 minutes.
+    assert start + timedelta(minutes=sum(cli.PRICE_RETRY_WAITS) + 27) <= until
+
+
+def cutoff(day=THU) -> float:
+    return datetime.combine(day, cli.PRICE_RETRY_UNTIL).timestamp()
+
+
+def test_a_retry_pass_stops_at_the_cutoff_between_batches_and_inside_backoffs(night, clock, monkeypatch):
+    """The real load and _download_with_retry. From the retries on, one ticker of each batch errors
+    twice, so every batch spends its backoffs, and each request takes 100 s."""
+    con, began = seeded(300, 0), []
+
+    def slow(tickers, start):
+        began.append(clock.now)
+        if clock.now < at_retry:
+            return Provider(set())(tickers, start)
+        clock.now += 100
+        out = Provider({f"T{i}" for i in range(1, 301)})(tickers, start)
+        if len(tickers) > 1 or len(began) % 3:
+            out[min(tickers)] = prices.TickerError("timed out")
+        return out
+    clock.set(THU, 22, 40)
+    at_retry = clock.now + 600                                      # the first refresh itself is quick
+    monkeypatch.setattr(prices, "_download", slow)
+    r, waits = night(con, None)
+    assert waits == [10]
+    assert max(began) < cutoff() and clock.now <= cutoff() + 100     # nothing starts, or sleeps, past it
+    got = len(closes(con))
+    assert 0 < got < 300
+    assert r["status"] == "ok" and gap(r) == [
+        f"price coverage: {got} of 300 companies have a close for the 2026-12-17 session, {300 - got} missing"]
+
+
+def test_a_ticker_backoff_does_not_sleep_past_the_cutoff_and_keeps_the_healthy_answers(clock, monkeypatch):
+    good = Provider({"T1"})(["T1"], WED)["T1"]
+    monkeypatch.setattr(prices, "_download", lambda tickers, start: {"T1": good, "T2": prices.TickerError("timed out")})
+    frames = prices._download_with_retry(["T1", "T2"], WED, until=clock.now + 12)    # room for 5 s, not for 10 s more
+    assert clock.slept == [5] and frames["T1"] is good and isinstance(frames["T2"], prices.TickerError)
+
+
+def test_a_whole_batch_backoff_does_not_sleep_past_the_cutoff(night, clock, monkeypatch):
+    con, n = seeded(3, 0), []
+
+    def down(tickers, start):
+        n.append(clock.now)
+        if len(n) == 1:
+            return Provider({"T1"})(tickers, start)
+        raise ConnectionError("Yahoo unreachable")
+    clock.set(THU, 22, 49)
+    monkeypatch.setattr(prices, "_download", down)
+    r, _ = night(con, None)
+    assert len(n) == 3 and clock.now < cutoff()       # 22:59:00 and 22:59:30; 60 s more would pass 23:00
+    assert r["status"] == "ok"
+    # Not answered in time is not an error: the first refresh's status stands.
+    assert con.execute("SELECT DISTINCT status FROM price_status").fetchall() == [("ok",)]
+
+
+@pytest.mark.parametrize("hour, minute", [(22, 51), (23, 20)])
+def test_no_wait_starts_that_would_end_after_the_cutoff(night, clock, hour, minute):
+    clock.set(THU, hour, minute)
+    r, waits = night(seeded(3, 0), p := Provider(set()))
+    assert waits == [] and len(p.asked) == 1 and r["status"] == "ok" and len(gap(r)) == 1
+
+
+def test_a_wait_that_ends_after_the_cutoff_asks_nothing(night, clock, monkeypatch):
+    """The Mac slept through the wait."""
+    monkeypatch.setattr(clock, "sleep", lambda s: clock.set(date(2026, 12, 18), 7))
+    r, _ = night(seeded(3, 0), p := Provider(set()))
+    assert len(p.asked) == 1 and r["status"] == "ok"
+
+
+def test_a_request_that_hangs_is_abandoned_at_the_cutoff(monkeypatch):
+    """yfinance bounds each request, not the batch. Real clock."""
+    release, con = threading.Event(), seeded(3, 0)
+    monkeypatch.setattr(prices, "_download", lambda tickers, start: release.wait(30))
+    t0 = time.monotonic()
+    try:
+        s = prices.load(con, pause_s=0, retry=prices.Retry(THU, time.time() + 0.3, prices.stored(con)))
+    finally:
+        release.set()
+    assert time.monotonic() - t0 < 5
+    assert s.not_attempted == 3 and s.errors == 0 and closes(con, WED) == ALL
+    assert con.execute("SELECT DISTINCT status FROM price_status").fetchall() == [("ok",)]
+
+
+def test_the_first_refresh_has_no_cutoff(night, clock):
+    clock.set(THU, 23, 50)
+    r, waits = night(seeded(3, 0), Provider(ALL))
+    assert waits == [] and r["status"] == "ok" and gap(r) == []
+
+
+# --- Codex C3: a retry only ever adds ---------------------------------------------------------------
+
+DIVIDEND = date(2026, 11, 30)
+
+
+def with_history(con):
+    """seeded(1, 0) plus every session from 2026-11-18 and a dividend Yahoo reported on 11-30."""
+    for d in pd.bdate_range("2026-11-18", "2026-12-15"):
+        if d.date() != date(2026, 11, 26):                           # Thanksgiving
+            con.execute("INSERT INTO prices VALUES (1, 'T1', ?, 10, NULL, 't')", [d.date()])
+    con.execute("INSERT INTO dividends VALUES (1, ?, 0.5, ?)", [DIVIDEND, prices.SOURCE])
+    return con
+
+
+def days(con) -> set[date]:
+    return {d for (d,) in con.execute("SELECT price_date FROM prices WHERE cik = 1").fetchall()}
+
+
+def last(con) -> date:
+    return con.execute("SELECT last_date FROM price_status WHERE cik = 1").fetchall()[0][0]
+
+
+def rows(*ds, dividend=None):
+    return {"T1": yahoo([(d.isoformat(), 10.0, 100.0, 0.5 if d == dividend else 0.0, 0.0) for d in sorted(ds)])}
+
+
+def test_partial_answers_cannot_walk_the_window_back_or_pass_as_a_recovery(night):
+    """Each answer holds only the first day asked for; the fourth retry's adds the session."""
+    con, starts = with_history(seeded(1, 0)), []
+
+    def partial(tickers, start, until=None):
+        starts.append(start)
+        return rows(start, *([THU] if len(starts) == 5 else []))
+    before = days(con)
+    r, waits = night(con, partial)
+    assert len(starts) == 5 and len(set(starts[1:])) == 1            # one step, by the first refresh; no more
+    assert {d for d in before if d <= starts[0]} <= days(con)
+    assert con.execute("SELECT ex_date, amount_raw FROM dividends").fetchall() == [(DIVIDEND, 0.5)]
+    assert THU not in days(con) and len(gap(r)) == 1                 # not certified by a sparse answer
+    # What the first refresh removed is still inside the next normal refresh's window.
+    assert last(con) - prices.REFRESH_OVERLAP <= starts[0]
+
+
+def test_a_complete_late_answer_is_stored(night):
+    con, n = with_history(seeded(1, 0)), []
+    before = days(con)
+
+    def late(tickers, start, until=None):
+        n.append(start)
+        full = [d for d in before if d >= start]
+        return rows(*full, *([THU] if len(n) == 3 else []), dividend=DIVIDEND)
+    r, _ = night(con, late)
+    assert len(n) == 3 and gap(r) == [] and days(con) == before | {THU} and last(con) == THU
+
+
+def test_a_complete_late_answer_restores_what_a_partial_first_refresh_removed(night):
+    con, n = with_history(seeded(1, 0)), []
+    before = days(con)
+
+    def answer(tickers, start, until=None):
+        n.append(start)
+        return rows(start) if len(n) == 1 else rows(*[d for d in before if d >= start], THU, dividend=DIVIDEND)
+    r, _ = night(con, answer)
+    assert gap(r) == [] and days(con) == before | {THU}
+
+
+def test_an_answer_without_the_days_the_first_refresh_removed_is_not_stored(night):
+    """Those days are no longer in the database; only the state before the night's refreshes shows them."""
+    con, n = with_history(seeded(1, 0)), []
+    before = days(con)
+
+    def answer(tickers, start, until=None):
+        n.append(start)
+        return rows(start) if len(n) == 1 else rows(*[d for d in before if start <= d <= n[0]], THU)
+    r, _ = night(con, answer)
+    assert len(n) == 5 and THU not in days(con) and len(gap(r)) == 1
+    assert last(con) - prices.REFRESH_OVERLAP <= n[0]                # the next normal refresh asks for them again
+
+
+def one_retry(con, answer, before=None):
+    p = prices.load(con, pause_s=0, download=lambda t, s, until=None: answer,
+                    retry=prices.Retry(THU, time.time() + 60, before or prices.stored(con)))
+    return p, con.execute("SELECT status, message, last_date FROM price_status WHERE cik = 1").fetchall()[0]
+
+
+FULL = [d.date() for d in pd.bdate_range("2026-12-09", "2026-12-16")]
+
+
+@pytest.mark.parametrize("answer", [
+    rows(*FULL[:2], *FULL[3:], THU),          # a stored day is missing
+    rows(*FULL),                              # the session is missing
+    {},                                       # no data
+    {"T1": yahoo([])},                        # an empty frame
+], ids=["day", "session", "no-data", "empty"])
+def test_an_incomplete_retry_answer_changes_nothing_but_the_message(answer):
+    con = with_history(seeded(1, 0))
+    before = con.execute("SELECT * FROM prices ORDER BY ALL").fetchall()
+    s, (status, message, last_date) = one_retry(con, answer)
+    assert con.execute("SELECT * FROM prices ORDER BY ALL").fetchall() == before
+    assert (s.set_aside, s.priced, s.no_data) == (1, 0, 0)
+    assert status == "ok" and last_date == WED and "not stored" in message
+
+
+@pytest.mark.parametrize("table, value", [("dividends", 0.5), ("splits", 2.0)])
+def test_an_answer_that_lost_a_stored_action_is_not_stored(table, value):
+    con = with_history(seeded(1, 0))
+    con.execute(f"INSERT INTO {table} VALUES (1, DATE '2026-12-11', ?, ?)", [value, prices.SOURCE])
+    s, _ = one_retry(con, rows(*FULL, THU))
+    assert s.set_aside == 1 and THU not in days(con)
+    assert con.execute(f"SELECT count(*) FROM {table} WHERE ex_date = DATE '2026-12-11'").fetchall() == [(1,)]
+    df = yahoo([(d.isoformat(), 10.0, 100.0, value if table == "dividends" and d == date(2026, 12, 11) else 0.0,
+                 value if table == "splits" and d == date(2026, 12, 11) else 0.0) for d in FULL + [THU]])
+    s, _ = one_retry(con, {"T1": df})
+    assert s.priced == 1 and THU in days(con)
+
+
+def test_a_stored_day_whose_quote_is_null_keeps_its_close_and_is_no_gap():
+    con = with_history(seeded(1, 0))
+    df = rows(*FULL, THU)["T1"]
+    df.loc["2026-12-11", "Close"] = float("nan")
+    s, _ = one_retry(con, {"T1": df})
+    assert s.priced == 1 and {date(2026, 12, 11), THU} <= days(con)
+    df.loc["2026-12-17", "Close"] = float("nan")                      # the session itself must have a close
+    con = with_history(seeded(1, 0))
+    s, _ = one_retry(con, {"T1": df})
+    assert s.set_aside == 1
+
+
+def test_a_day_that_was_never_stored_does_not_block_a_recovery():
+    """A quiet stock with no trade that day: nothing is lost by storing the answer."""
+    con = with_history(seeded(1, 0))
+    con.execute("DELETE FROM prices WHERE price_date = DATE '2026-12-11'")
+    s, _ = one_retry(con, rows(*[d for d in FULL if d != date(2026, 12, 11)], THU))
+    assert s.priced == 1 and THU in days(con)

@@ -1749,7 +1749,7 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
     - Sources: the vault notes synced 2026-12-19; tag and Form 4 counts from the sealed copy 12-10b,
       read-only.
 18. Before the 2026-12-31 forward record (user, 2026-12-23): ask again the same night for closes the
-    provider left out. On 3 of the 6 sessions from 2026-12-15 to 12-22 the daily came back without
+    provider left out. On 4 of the 7 sessions from 2026-12-15 to 12-23 the daily came back without
     many or most of them, with 0 errors, and `run forward` rightly refuses such a night, so one on a
     month-end loses that slot. The cause is not known, so a retry may not mend every such night.
     Built: `feat/price-same-night-retry` (`cli._retry_missing_closes`).

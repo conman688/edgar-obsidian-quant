@@ -24,6 +24,7 @@ from src.obsidian.writer import split_note
 from tests.test_failure_modes import CIK, fact, form4_xml
 from tests.test_form4_sources import submission
 from tests.test_m4_screen import AS_OF, GAAP, add_buy, add_company, cheap_company, doc_for
+from tests.test_price_retry import Clock
 from tests.test_prices import yahoo
 
 NEW_ACCN = "0001234-24-000099"
@@ -43,7 +44,7 @@ class FakeYahoo:
     def __init__(self):
         self.mode, self.today, self.calls, self.batch_size = "ok", AS_OF, 0, 50
 
-    def __call__(self, tickers: list[str], start: date) -> dict:
+    def __call__(self, tickers: list[str], start: date, until: float | None = None) -> dict:
         self.calls += 1
         if self.mode == "down":
             raise ConnectionError("Yahoo unreachable")
@@ -107,7 +108,9 @@ def env(tmp_path, monkeypatch):
     real_load = prices.load
     monkeypatch.setattr(prices, "load", lambda *a, **k: real_load(
         *a, **{**k, "download": yf, "pause_s": 0, "batch_size": yf.batch_size}))
-    monkeypatch.setattr(cli.time, "sleep", lambda s: None)         # the same-night price retry's waits
+    clock = Clock(AS_OF)                                            # the same-night price retry's waits
+    monkeypatch.setattr(cli, "time", clock)
+    monkeypatch.setattr(prices, "time", clock)
     monkeypatch.setattr(config, "DATA_DIR", db.parent)
     monkeypatch.setattr(config, "DB_PATH", db)
     monkeypatch.setattr(config, "VAULT_DIR", vault)
@@ -122,6 +125,7 @@ def env(tmp_path, monkeypatch):
         monkeypatch.setattr(cli, "date", Today)
         monkeypatch.setattr(cli, "_client", functools.cache(lambda: FakeSec(document_fails)))
         yf.today = today
+        clock.set(today, 21, 7)
 
     def run_daily(today: date = AS_OF, document_fails: bool = False):
         pin(today, document_fails)
