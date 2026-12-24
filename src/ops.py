@@ -193,13 +193,13 @@ def _refreshed_prices(steps: list[dict]) -> bool:
 
 def closes(con, today: date) -> tuple[dict | None, list[str]]:
     """The companies a price refresh covers (prices.universe: company and primary ticker) that have a
-    stored close, and how many have a close under that ticker for the expected session
-    (calendar.last_session); and the tickers of those that do not. None without any such company."""
+    stored close, and how many have a usable close (prices.USABLE) under that ticker for the expected
+    session (calendar.last_session); and the tickers of those that do not. None without any such company."""
     from src.db.calendar import last_session
-    from src.ingestion.prices import universe
+    from src.ingestion.prices import USABLE, universe
     session, targets = last_session(today), universe(con)
     rows = con.execute(
-        "SELECT u.ticker, bool_or(p.price_date = $d AND p.ticker = u.ticker) AS fresh "
+        f"SELECT u.ticker, bool_or(p.price_date = $d AND p.ticker = u.ticker AND {USABLE}) AS fresh "
         "FROM (SELECT unnest($ciks) AS cik, unnest($tickers) AS ticker) u JOIN prices p ON p.cik = u.cik "
         "GROUP BY u.cik, u.ticker ORDER BY u.ticker",
         {"d": session, "ciks": [c for c, _, _ in targets], "tickers": [t for _, t, _ in targets]}).fetchall()

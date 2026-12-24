@@ -28,6 +28,7 @@ from datetime import date, datetime, timedelta
 from typing import Callable
 
 import duckdb
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 
@@ -36,6 +37,7 @@ HISTORY_START = date(2010, 1, 1)    # 52-week highs for a 2011+ backtest
 REFRESH_OVERLAP = timedelta(days=7)  # re-read the last week to catch late corrections
 EXCHANGES = ("NYSE", "Nasdaq")
 OUTAGE_BATCHES = 3                   # strict daily: this many whole batches failing in a row = outage
+USABLE = "isfinite(close_raw) AND close_raw > 0"    # a stored close that can be a price (Codex C4, #143)
 
 
 @dataclass
@@ -57,10 +59,11 @@ class Retry:
     """A second ask, the same night, for companies whose refresh came back without a session's close.
     It can only add to that refresh. An answer is stored only if it has the session's close and every
     stored day, dividend and split of its window: a sparse one would replace the window with less and
-    move last_date, and so the next window, back (Codex C3, #143). And it ends at a time of day,
-    whatever the provider does: other work waits for the run lock (C2)."""
+    move last_date, and so the next window, back (Codex C3, #143). One close that cannot be a price
+    (zero, negative, infinite) sets the whole answer aside (C4). And it ends at a time of day, whatever
+    the provider does: other work waits for the run lock (C2)."""
     session: date
-    until: float                     # time.time() from which nothing more is asked, slept or waited for
+    until: float                     # time.time() from which nothing is asked or slept for, or its reply taken
     before: dict[int, set]           # `stored` before the night's first refresh, which may have removed some
 
 
@@ -69,12 +72,12 @@ class OutOfTime(Exception):
 
 
 def stored(con: duckdb.DuckDBPyConnection) -> dict[int, set[tuple[str, date]]]:
-    """By company, the days with a stored close, dividend or split ('close', 'dividend', 'split') that a
-    refresh tonight could replace. Two overlaps back: a first refresh can move last_date back by one."""
+    """By company, the days with a stored usable close, dividend or split ('close', 'dividend', 'split') that
+    a refresh tonight could replace. Two overlaps back: a first refresh can move last_date back by one."""
     out: dict[int, set[tuple[str, date]]] = {}
-    for cik, kind, day in con.execute("""
+    for cik, kind, day in con.execute(f"""
             SELECT x.cik, x.kind, x.day FROM (
-                SELECT cik, 'close' AS kind, price_date AS day FROM prices
+                SELECT cik, 'close' AS kind, price_date AS day FROM prices WHERE {USABLE}
                 UNION ALL SELECT cik, 'dividend', ex_date FROM dividends WHERE source = $source
                 UNION ALL SELECT cik, 'split', ex_date FROM splits WHERE source = $source) x
             JOIN price_status ps USING (cik) WHERE x.day >= ps.last_date - $days::INTEGER
@@ -188,10 +191,13 @@ def _download(tickers: list[str], start: date) -> dict[str, pd.DataFrame | Ticke
 
 
 def _download_until(tickers: list[str], start: date, until: float | None) -> dict[str, pd.DataFrame | TickerError]:
-    """_download, given up at `until`: yfinance bounds each request, not the batch. The thread left
-    behind only finishes its requests; it holds no database connection."""
+    """_download, given up at `until`: yfinance bounds each request, not the batch. Not asked from then
+    on (a backoff can oversleep: the Mac slept), and a reply or an error that is not in by then is not
+    taken. The thread left behind only finishes its requests; it holds no database connection."""
     if until is None:
         return _download(tickers, start)
+    if time.time() >= until:
+        raise OutOfTime(f"no time to ask for {len(tickers)} tickers")
     out: dict = {}
 
     def work():
@@ -201,19 +207,19 @@ def _download_until(tickers: list[str], start: date, until: float | None) -> dic
             out["error"] = e
     t = threading.Thread(target=work, daemon=True)
     t.start()
-    while t.is_alive() and time.time() < until:
-        t.join(1)
-    t.join(1)
+    while t.is_alive() and (left := until - time.time()) > 0:
+        t.join(min(1, left))        # short: the wall clock can jump
+    if time.time() >= until:
+        raise OutOfTime(f"no answer for {len(tickers)} tickers in time")
     if "error" in out:
         raise out["error"]
-    if "frames" not in out:
-        raise OutOfTime(f"no answer for {len(tickers)} tickers in time")
     return out["frames"]
 
 
 def _download_with_retry(tickers: list[str], start: date, retries: int = 4,
                          until: float | None = None) -> dict[str, pd.DataFrame | TickerError]:
-    """`until`: a time.time() no backoff sleeps past (Retry.until)."""
+    """`until`: Retry.until. OutOfTime if the first answer is not in by then; after it, the healthy
+    frames are returned and a ticker still outstanding keeps the provider's own error."""
     late = lambda pause: until is not None and time.time() + pause >= until
     for attempt in range(retries):
         try:
@@ -237,6 +243,8 @@ def _download_with_retry(tickers: list[str], start: date, retries: int = 4,
         time.sleep(5 * 2 ** attempt)
         try:
             again = _download_until(failed, start, until)
+        except OutOfTime:
+            break
         except Exception as e:     # the retry failed as a whole: the healthy frames above stand
             again = {t: TickerError(repr(e)) for t in failed}
         for t in failed:           # the retry's answer replaces the old one, including "no data"
@@ -386,12 +394,16 @@ def _mark_error(con: duckdb.DuckDBPyConnection, failed: list[tuple[int, str, Exc
 
 def _lacking(need: set[tuple[str, date]], held: set[tuple[str, date]], df: pd.DataFrame | None,
              session: date) -> str | None:
-    """What a retry's answer lacks, or None: the session's close, or something of `need` (Retry). A day
-    whose quote is null counts while its close is still stored (`held`): _store keeps that close."""
+    """Why a retry's answer is not to be stored, or None: a close in it cannot be a price, or it lacks the
+    session's close or something of `need` (Retry). A day whose quote is null counts while its close is
+    still stored (`held`): _store keeps that close."""
     if df is None or df.empty:
         return "no rows"
     raw, ratios = to_raw(df)
-    closed = {d.date() for d in raw.index[raw["close_raw"].notna()]}
+    quotes = raw["close_raw"].dropna()
+    if len(bad := quotes[~(np.isfinite(quotes) & (quotes > 0))]):
+        return f"the close of {bad.index[0].date()} is {bad.iloc[0]:g}"
+    closed = {d.date() for d in quotes.index}
     if session not in closed:
         return f"no close for {session}"
     has = {("close", d) for d in closed} | {("split", d.date()) for d in ratios.index} \

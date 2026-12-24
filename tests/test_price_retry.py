@@ -199,7 +199,7 @@ def cutoff(day=THU) -> float:
 def test_a_retry_pass_stops_at_the_cutoff_between_batches_and_inside_backoffs(night, clock, monkeypatch):
     """The real load and _download_with_retry. From the retries on, one ticker of each batch errors
     twice, so every batch spends its backoffs, and each request takes 100 s."""
-    con, began = seeded(300, 0), []
+    con, began, in_time = seeded(300, 0), [], set()
 
     def slow(tickers, start):
         began.append(clock.now)
@@ -209,6 +209,8 @@ def test_a_retry_pass_stops_at_the_cutoff_between_batches_and_inside_backoffs(ni
         out = Provider({f"T{i}" for i in range(1, 301)})(tickers, start)
         if len(tickers) > 1 or len(began) % 3:
             out[min(tickers)] = prices.TickerError("timed out")
+        if clock.now < cutoff():
+            in_time.update(t for t, v in out.items() if not isinstance(v, prices.TickerError))
         return out
     clock.set(THU, 22, 40)
     at_retry = clock.now + 600                                      # the first refresh itself is quick
@@ -217,7 +219,7 @@ def test_a_retry_pass_stops_at_the_cutoff_between_batches_and_inside_backoffs(ni
     assert waits == [10]
     assert max(began) < cutoff() and clock.now <= cutoff() + 100     # nothing starts, or sleeps, past it
     got = len(closes(con))
-    assert 0 < got < 300
+    assert 0 < got < 300 and closes(con) == in_time                  # and no reply from after it is stored
     assert r["status"] == "ok" and gap(r) == [
         f"price coverage: {got} of 300 companies have a close for the 2026-12-17 session, {300 - got} missing"]
 
@@ -272,6 +274,95 @@ def test_a_request_that_hangs_is_abandoned_at_the_cutoff(monkeypatch):
     assert time.monotonic() - t0 < 5
     assert s.not_attempted == 3 and s.errors == 0 and closes(con, WED) == ALL
     assert con.execute("SELECT DISTINCT status FROM price_status").fetchall() == [("ok",)]
+
+
+def oversleep(clock, monkeypatch, extra=8):
+    """Every sleep ends `extra` seconds late, as after the Mac slept or under load."""
+    nap = clock.sleep
+    monkeypatch.setattr(clock, "sleep", lambda s: nap(s + extra))
+
+
+def replies(clock, monkeypatch, *answers):
+    """prices._download gives one (seconds taken, frames or an exception) per call; returns the times asked."""
+    asked, left = [], list(answers)
+
+    def download(tickers, start):
+        asked.append(clock.now)
+        took, answer = left.pop(0)
+        clock.now += took
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(prices, "_download", download)
+    return asked
+
+
+GOOD, LATE = (Provider({"T1", "T2"})(["T1", "T2"], WED) for _ in range(2))
+TIMED_OUT = prices.TickerError("timed out")
+
+
+def test_a_ticker_backoff_that_overslept_the_cutoff_asks_nothing_more(clock, monkeypatch):
+    t0 = clock.now
+    oversleep(clock, monkeypatch)
+    asked = replies(clock, monkeypatch, (0, {"T1": GOOD["T1"], "T2": TIMED_OUT}), (0, LATE))
+    frames = prices._download_with_retry(["T1", "T2"], WED, until=t0 + 10)
+    assert asked == [t0]
+    # The healthy answer stands, and the other ticker keeps the error the provider gave it.
+    assert frames["T1"] is GOOD["T1"] and frames["T2"] is TIMED_OUT
+
+
+def test_a_batch_backoff_that_overslept_the_cutoff_asks_nothing_more(clock, monkeypatch):
+    t0 = clock.now
+    oversleep(clock, monkeypatch)
+    asked = replies(clock, monkeypatch, (0, ConnectionError("Yahoo unreachable")), (0, GOOD))
+    with pytest.raises(prices.OutOfTime):
+        prices._download_with_retry(["T1", "T2"], WED, until=t0 + 35)       # room for 30 s, not for 38
+    assert asked == [t0]
+
+
+@pytest.mark.parametrize("took, in_time", [(9, True), (10, False), (11, False)])
+def test_a_first_reply_counts_only_before_the_cutoff(clock, monkeypatch, took, in_time):
+    replies(clock, monkeypatch, (took, GOOD))
+    if in_time:
+        assert prices._download_with_retry(["T1", "T2"], WED, until=clock.now + 10) is GOOD
+    else:
+        with pytest.raises(prices.OutOfTime):
+            prices._download_with_retry(["T1", "T2"], WED, until=clock.now + 10)
+
+
+@pytest.mark.parametrize("answer", [GOOD, ConnectionError("Yahoo unreachable")], ids=["frames", "error"])
+def test_a_late_reply_leaves_every_company_as_it_was(clock, monkeypatch, answer):
+    con = seeded(2, 0)
+    replies(clock, monkeypatch, (11, answer))
+    s = prices.load(con, pause_s=0, retry=prices.Retry(THU, clock.now + 10, prices.stored(con)))
+    assert (s.not_attempted, s.priced, s.errors) == (2, 0, 0) and closes(con) == set()
+    assert con.execute("SELECT DISTINCT status, message FROM price_status").fetchall() == [("ok", None)]
+
+
+def test_an_error_after_the_cutoff_is_out_of_time_on_the_last_attempt_too(clock, monkeypatch):
+    replies(clock, monkeypatch, (11, ConnectionError("Yahoo unreachable")))
+    with pytest.raises(prices.OutOfTime):
+        prices._download_with_retry(["T1", "T2"], WED, retries=1, until=clock.now + 10)
+
+
+def test_a_late_reply_to_a_ticker_retry_is_dropped_and_the_healthy_answers_are_stored(clock, monkeypatch):
+    con = seeded(2, 0)
+    asked = replies(clock, monkeypatch, (0, {"T1": GOOD["T1"], "T2": TIMED_OUT}), (6, LATE))    # asked at 5 s, in at 11
+    s = prices.load(con, pause_s=0, retry=prices.Retry(THU, clock.now + 10, prices.stored(con)))
+    assert len(asked) == 2 and closes(con) == {"T1"} and closes(con, WED) == {"T1", "T2"}
+    assert (s.priced, s.errors, s.not_attempted) == (1, 1, 0)
+    assert con.execute("SELECT status, message FROM price_status WHERE ticker = 'T2'").fetchall() == [("error", "timed out")]
+
+
+def test_a_reply_a_moment_after_the_cutoff_is_not_taken(monkeypatch):
+    """Real clock and thread: there is no grace period."""
+    def download(tickers, start):
+        time.sleep(0.6)
+        return GOOD
+    monkeypatch.setattr(prices, "_download", download)
+    with pytest.raises(prices.OutOfTime):
+        prices._download_until(["T1", "T2"], WED, time.time() + 0.3)
+    assert prices._download_until(["T1", "T2"], WED, time.time() + 30) is GOOD
 
 
 def test_the_first_refresh_has_no_cutoff(night, clock):
@@ -414,3 +505,60 @@ def test_a_day_that_was_never_stored_does_not_block_a_recovery():
     con.execute("DELETE FROM prices WHERE price_date = DATE '2026-12-11'")
     s, _ = one_retry(con, rows(*[d for d in FULL if d != date(2026, 12, 11)], THU))
     assert s.priced == 1 and THU in days(con)
+
+
+# --- Codex C4: a close that cannot be a price proves nothing ----------------------------------------
+
+UNUSABLE = [0.0, -10.0, float("inf"), float("-inf")]
+
+
+def with_close(value, *ds):
+    """The complete answer (FULL and THU), its closes on `ds` replaced by `value`."""
+    df = rows(*FULL, THU)["T1"]
+    df.loc[[d.isoformat() for d in ds], "Close"] = value
+    return {"T1": df}
+
+
+@pytest.mark.parametrize("value", UNUSABLE)
+@pytest.mark.parametrize("bad", [[THU], [FULL[2]], [*FULL, THU]], ids=["session", "history", "all"])
+def test_an_unusable_close_in_a_retry_answer_sets_it_aside(value, bad):
+    con = with_history(seeded(1, 0))
+    before = con.execute("SELECT * FROM prices ORDER BY ALL").fetchall()
+    s, (status, message, _) = one_retry(con, with_close(value, *bad))
+    assert (s.set_aside, s.priced) == (1, 0) and status == "ok" and "not stored" in message
+    assert con.execute("SELECT * FROM prices ORDER BY ALL").fetchall() == before
+    assert cli._forward_prices_problem(con, THU)
+
+
+def test_an_unusable_close_on_a_day_never_stored_is_not_added():
+    con = with_history(seeded(1, 0))
+    con.execute("DELETE FROM prices WHERE price_date = ?", [FULL[2]])
+    s, _ = one_retry(con, with_close(0.0, FULL[2]))
+    assert s.set_aside == 1 and FULL[2] not in days(con)
+
+
+@pytest.mark.parametrize("value", [*UNUSABLE, float("nan")])
+def test_a_stored_close_that_is_unusable_is_no_coverage(value):
+    """Whoever wrote it, the first refresh included: Health, the retries and the forward gate share ops.closes."""
+    con = seeded(1, 1)
+    assert cli._forward_prices_problem(con, THU) is None
+    con.execute("UPDATE prices SET close_raw = ? WHERE price_date = ?", [value, THU])
+    assert ops.closes(con, THU) == ({"session": "2026-12-17", "companies": 1, "fresh": 0, "missing": 1}, ["T1"])
+    assert "0 of 1 companies" in cli._forward_prices_problem(con, THU)
+
+
+def test_an_unusable_close_from_the_first_refresh_is_asked_for_again_and_replaced(night):
+    con, n = with_history(seeded(1, 0)), []
+    before = days(con)
+
+    def answer(tickers, start, until=None):
+        n.append(start)
+        full = rows(*[d for d in before if d >= start], THU, dividend=DIVIDEND)
+        if len(n) == 1:
+            full["T1"].loc[[WED.isoformat(), THU.isoformat()], "Close"] = 0.0
+        elif len(n) == 2:                                           # the stored 0 is no close to keep
+            full["T1"].loc[WED.isoformat(), "Close"] = float("nan")
+        return full
+    r, waits = night(con, answer)
+    assert len(waits) == 2 and gap(r) == [] and days(con) == before | {THU}
+    assert con.execute("SELECT DISTINCT close_raw FROM prices").fetchall() == [(10.0,)]

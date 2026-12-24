@@ -333,10 +333,11 @@ closes. The weekly and a standalone `ingest prices` still try every batch.
 When the provider answers but leaves the session out for more than 1% of the companies
 (2026-12-15, 12-17, 12-22 and 12-23), the strict price step waits and asks again for the missing ones
 only, up to 4 times (after 10, 20, 30 and 30 minutes), and stops once 1% or fewer are missing, or at
-23:00 whatever the provider is doing. Such a daily can end at about 23:05 instead of 21:10; it holds
+23:00 whatever the provider is doing (a reply that comes later is not used). Such a daily can end at about 23:05 instead of 21:10; it holds
 the run lock and the database until then, and publishes on what it has. A retry only adds: its answer
-is stored only if it has the session's close and every stored day, dividend and split of its window. One
-that fails does not fail the step, and Health counts what is still missing. A run that starts before the
+is stored only if it has the session's close and every stored day, dividend and split of its window, and
+no close that is zero, negative or infinite. One that fails does not fail the step, and Health counts what
+is still missing; a stored close like that counts as missing there and for the month-end record. A run that starts before the
 session's 16:00 New York close does not wait.
 Only after both are complete does it run `sync-vault`, which recomputes the screen. A failed step
 stops the run, so the vault keeps the previous dashboard. On a market holiday the provider has no
