@@ -1,5 +1,5 @@
 # Review: same-night price retry (before the 2026-12-31 forward record)
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -111,7 +111,18 @@ The full suite passed locally on f9c126c: 1,757 tests. Fifteen deliberate breaks
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Round 1 re-check of exact PR head 5d5afcd4475b32de9c2158c9287f223b0c01d98c (implementation f9c126c). Verified the response commit changes only this review file. Reproductions used synthetic frames, a fake clock and in-memory or temporary DBs. No production access or provider requests.
+
+- **C1: agree.** contextlib.closing is inside run_lock. On success and exception the writer closes before the lock releases; the handoff test opens the forward copy as soon as render_health starts. The WAL refusal remains.
+- **C2: disagree, narrowed.** Batches not reached stop and the existing hang test gives up the provider wait. But the guard is checked before backoff sleeps and not at entry to _download_until (src/ingestion/prices.py:190–241). Using the real ticker retry loop with a fake wall clock, the first request started at T=100, returned a ticker error, and the 5-second sleep overshot by 8 seconds. A second request started at T=113 even though until=110 and its frame was accepted. Whole-batch backoff has the same unchecked handoff. Separately, a request beginning at 100 and supplying its first reply at 111 was accepted with cutoff 110. The unconditional one-second final join and provider reply handling do not enforce the claimed cutoff. Recheck immediately before launching the worker, after a wake, and before accepting that worker's result. A time-out on a single-ticker attempt must leave previously received healthy frames usable. Keep the network-only worker detached from DB and leave outstanding-ticker semantics explicit. Add deterministic oversleep and late-reply tests for both backoff paths. The current schedule test tolerates fake completion up to cutoff + 100, and the hang test covers only a reply that never arrives during its grace period.
+- **C3: agree for the missing-row/action regression.** The pre-refresh snapshot plus held-window check protects date and action presence, no longer walks the original sparse window backward, and the positive control restores data from a complete late reply. The following new finding concerns validity of the rows accepted as proof.
+
+### C4. A nonpositive or infinite retry close replaces valid data and clears the forward gate
+- Severity: high (corrupts stored prices and certifies a session with no usable close)
+- Where: src/ingestion/prices.py:393–399, 458–470 and src/ops.py:201–205
+- Evidence: _lacking treats any non-null raw close as coverage and _store writes it. With seeded(1, 0), return the full Dec 16/17 window with both closes zero. The retry reports priced=1, replaces the stored Dec 16 close of 10 with 0, stores Dec 17 at 0, and price_coverage becomes 1/1 fresh. _forward_prices_problem returns None. The same occurs with -10 and positive infinity. A usable close is finite and strictly positive. Null historical rows with an already held quote are an intentional separate case.
+- Test: Extend test_incomplete_retry_answer with 0, a negative value and infinity, both for the required session and for a historical quote in an otherwise complete frame. Assert the affected answer is set aside, the existing valid quote survives, and the gate still reports the missing session. Include the complete-positive and held-null controls. Enforce validity before the retry overwrites any price or certifies coverage. Also make the forward freshness check fail closed for non-finite or nonpositive stored quotes (including quotes already written by the first refresh), using the same exact-session/ticker coverage definition.
+
 
 ## Outcome (user)
 
