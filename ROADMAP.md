@@ -1845,11 +1845,12 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-24):
     saved and checked. Counts are from the 12-24 vault and the 2026-12-10 copy, and are estimates until each part's
     own before-and-after diff. Each part is its own test-first PR.
     - (a) Debt at zero (approved 2026-12-24, in build). Debt is never below zero. If EV/EBIT is at the limit or
-      over it with no debt at all, the name fails whatever its debt is. About 21 names (LSTR is 21.8 with no debt).
+      over it with no debt at all, the name fails whatever its debt is. About 22 names (LSTR is 21.8 with no debt).
     - (b) The listed share class alone (approved 2026-12-24, in build with (a)). If the listed class at its own
       cover count already puts EV/EBIT at the limit or over it, the name fails whatever the other classes are
-      worth. At most 9 names. The class comes from the symbol's own tag or its title on the same cover page.
-    - (a) and (b) only move a name from quarantine to fail, so they cannot change the shortlist.
+      worth. About 7 names. The class comes from the symbol's own tag or its title on the same cover page.
+    - (a) and (b) only move a name from quarantine to fail, so they cannot change the shortlist. Measured on the
+      2026-12-10 copy as of 12-09: 123 quarantined become 92, 31 of them now fail, and no rank or issue changes.
     - (c) New companies: say what they wait for. 23 names have a 10-Q and no annual report in the stored facts,
       so no 12-month figure exists. The 22 that could be checked first filed in 2026. Show "waiting for the first
       annual report" in the note and the Dashboard, in a group of their own. No status changes: the first 10-K
@@ -1859,7 +1860,7 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-24):
       IFRS tags is not planned: 15 of the 45 have 2025 IFRS figures stored, but those are past the 200-day limit,
       and the SEC feed has no newer interim figures for any of the 45. Currency and depositary-share ratios
       would also need handling. Look again when the 2026 annual reports arrive, about April 2027.
-    - (e) Debt read by hand. Six names could still pass: AN, BBW, LOVE, IMMR, CAL and CRMD. Read each balance
+    - (e) Debt read by hand. Five names could still pass: AN, BBW, LOVE, CAL and CRMD. Read each balance
       sheet and debt note, and store the total with its filing and period, as M11 2d did for LPG's vessel
       spending. A value counts only for the filing it came from, so it is read again after every 10-Q and 10-K.
       This can add a name to the shortlist, and so to the forward record's picks: it needs a dated note, a live
