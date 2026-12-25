@@ -156,16 +156,17 @@ class RunLocked(RuntimeError):
 
 
 @contextmanager
-def run_lock(path: Path, wait: float = 0):
+def run_lock(path: Path, wait: float = 0, shared: bool = False):
     """An exclusive lock for the length of a run. The OS frees it if the process dies. A held lock
-    is tried again every second for up to `wait` seconds, then refused (RunLocked)."""
+    is tried again every second for up to `wait` seconds, then refused (RunLocked). `shared` is for a
+    read (src/reader.py): reads share it with each other, never with a run."""
     path.parent.mkdir(parents=True, exist_ok=True)
     f = open(path, "a")
     try:
         end = time.monotonic() + wait
         while True:
             try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(f, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
                 if time.monotonic() >= end:
