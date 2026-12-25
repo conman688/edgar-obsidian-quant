@@ -203,6 +203,14 @@ def test_two_symbols_of_the_same_name_on_two_classes_prove_nothing(con):
     assert held(classes(con, symbols=[(A, "ACME"), (B, "ACME")]))
 
 
+def test_a_symbol_on_two_classes_is_not_settled_by_the_one_usable_count(con):
+    """Class B's count disagrees with itself, so only class A's is usable; the symbol may still be B's."""
+    read(con, [(A, 2_000_000, "2024-07-25"), (B, 1_000_000, "2024-07-25"), (B, 1_000_001, "2024-07-26")],
+         [(A, "ACME"), (B, "ACME")])
+    r = row(con, no_cover_company(), 12.0)
+    assert r["ev_ebit_floor"] is None and held(r)
+
+
 def test_a_proved_single_class_keeps_its_market_cap_and_has_no_floor(con):
     cover_title(con)
     read(con, [(A, 1_000_000, "2024-07-25")], [(None, "ACME")])
