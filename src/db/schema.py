@@ -1071,6 +1071,19 @@ CONCEPT_SEED: list[tuple[str, str, str, str, int]] = [
     ("acquisitions_paid", "us-gaap", "PaymentsToAcquireBusinessesAndInterestInAffiliates", "USD", 3),
     ("buybacks_paid", "us-gaap", "PaymentsForRepurchaseOfCommonStock", "USD", 1),
     ("sbc", "us-gaap", "ShareBasedCompensation", "USD", 1),
+    # Shown in the company note only (src/research.py); no filter, EV or rank reads them.
+    ("interest_expense", "us-gaap", "InterestExpense", "USD", 1),
+    # One concept per interest line: some filers use one in the 10-K and another in the 10-Qs (LPG), and a
+    # ladder would mix them in the 12-month bridge.
+    ("interest_nonoperating", "us-gaap", "InterestExpenseNonoperating", "USD", 1),
+    ("interest_debt", "us-gaap", "InterestExpenseDebt", "USD", 1),
+    ("interest_and_debt", "us-gaap", "InterestAndDebtExpense", "USD", 1),
+    ("interest_paid", "us-gaap", "InterestPaidNet", "USD", 1),
+    ("lease_total", "us-gaap", "OperatingLeaseLiability", "USD", 1),
+    ("lease_current", "us-gaap", "OperatingLeaseLiabilityCurrent", "USD", 1),
+    ("lease_noncurrent", "us-gaap", "OperatingLeaseLiabilityNoncurrent", "USD", 1),
+    ("pension_liability", "us-gaap", "PensionAndOtherPostretirementDefinedBenefitPlansLiabilitiesNoncurrent", "USD", 1),
+    ("pension_liability", "us-gaap", "DefinedBenefitPensionPlanLiabilitiesNoncurrent", "USD", 2),
     # Maturity buckets are relative to the balance-sheet date: year N = fiscal year end + N.
     ("debt_due_y1", "us-gaap", "LongTermDebtMaturitiesRepaymentsOfPrincipalInNextTwelveMonths", "USD", 1),
     ("debt_due_y2", "us-gaap", "LongTermDebtMaturitiesRepaymentsOfPrincipalInYearTwo", "USD", 1),

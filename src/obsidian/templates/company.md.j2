@@ -28,6 +28,33 @@ From the stored facts on {{ c.as_of }} (informational: it changes no status).
 | Debt | {{ c.debt | usd }} |
 | Close on {{ c.price_date }} | {{ c.close_raw | num(2) }} |
 
+## Numbers for the shortlist questions
+
+For questions 1a, 1c, 3a, 4a and 5a of `SHORTLIST-QUESTIONS.md`. For reading only: they never change status or rank.
+
+{% if not rs.years %}No annual operating profit is stored for this company.
+{% else %}| Profit used | EBIT | EV/EBIT | Value a share | Against the price |
+|---|---|---|---|---|
+{% for b in rs.bases %}| {{ b.name }}{% if b.of is defined and b.years < b.of %} ({{ b.years }} of {{ b.of }} years stored){% endif %}{% if b.year_end is defined %} (to {{ b.year_end }}){% endif %} | {{ b.ebit | usd }} | {{ b.ev_ebit | num(1) }} | {{ b.value | num(2) }} | {{ b.vs_price | spct }} |
+{% endfor %}
+
+{% if rs.untrusted %}No multiple or value: EV rests on a doubtful input ({{ rs.untrusted | join(", ") }}).
+{% else %}Value a share is {{ rs.multiple }} x EBIT less net debt. The {{ rs.multiple }} is an assumption, the same for every company.
+{% endif %}{% if rs.above is not none %}The last 12 months' EBIT is {% if rs.vs_five is not none %}{{ rs.vs_five | num(1) }} times the 5-year average and {% endif %}higher than {{ rs.above }} of the {{ rs.years | length }} fiscal years stored.
+{% endif %}{% if rs.pretax_years %}Pre-tax income stands in for EBIT in {{ rs.pretax_years | join(", ") }}.
+{% endif %}
+
+| Fiscal year ending | EBIT |
+|---|---|
+{% for y in rs.years %}| {{ y.end }} | {{ y.value | usd }} |
+{% endfor %}{% endif %}
+
+- Interest{% if rs.interest_paid %} paid in cash{% endif %}, 12 months{% if rs.interest is not none %} to {{ rs.interest_end }}: {{ rs.interest | usd }}.{% if rs.half_cover is not none %} Half of the last 12 months' EBIT is {{ rs.half_cover | num(1) }} times that.{% endif %}{% else %}: not known (no current interest line tagged).{% endif %}
+
+- Left out of the debt above: operating leases {% if rs.leases is not none %}{{ rs.leases | usd }} on {{ rs.leases_end }}{% else %}not known{% endif %}; pensions {% if rs.pension is not none %}{{ rs.pension | usd }} on {{ rs.pension_end }}{% else %}none tagged{% endif %}.
+{% for b in rs.buyers %}- [[{{ people[b.owner_cik] }}]] bought {{ b.usd | usd }} in 12 months: {% if b.share_of_held is not none %}{{ b.share_of_held | pct }} of the shares now held{% else %}holding not known{% endif %}.
+{% endfor %}
+
 ## Insider stake
 
 {% if c.top_insider_name %}Largest officer or director stake (Form 4, newest filing {{ c.top_insider_filed }}): {{ c.top_insider_name }}, {{ c.top_insider_title }}, {% if c.top_insider_stake is not none %}{{ c.top_insider_stake | pct }} of shares{% if c.top_insider_stake_note == "above_100pct" %} (above 100%: check the holding and the share count){% endif %}{% else %}no share of shares ({% if c.top_insider_stake_note == "share_class" %}the holding is one share class{% else %}the share count is not trusted{% endif %}){% endif %}.
