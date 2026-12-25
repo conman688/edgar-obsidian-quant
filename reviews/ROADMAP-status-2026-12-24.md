@@ -30,7 +30,7 @@ Status: awaiting-review
 - Items 19 and 21 to 23: `fix-missing-data-2026-12-24/PART-1.md`, `PART-3.md`, `PART-4.md`, `PART-5.md`.
 - Item 20: `filing-language-2026-12-24/PLAN-draft-8.md`; LINE 2026-12-24 17:36 for the download approval.
 - Item 25: the counts come from the 12-24 company notes in the vault and the sealed 2026-12-10 copy; the scripts are
-  in `~/edgar-obsidian-quant-checks/quarantine-2026-12-24/`.
+  in `~/edgar-obsidian-quant-checks/quarantine-2026-12-24/`. BLBD: the balance sheet in its Q4 release (0001589526-26-000068).
 - Item 24: LINE 2026-12-23 14:24, 15:24 and 15:25.
 
 ### Where bugs are most likely

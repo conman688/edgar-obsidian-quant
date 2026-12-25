@@ -1865,7 +1865,7 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-24):
       This can add a name to the shortlist, and so to the forward record's picks: it needs a dated note, a live
       read-only diff and the user's yes before it is deployed.
     - (f) Shares the cover count leaves out (a shortlisted name, found 2026-12-24). BLBD's market cap uses the
-      31,320,675 shares on its cover. Its balance sheet also has 2,702,180 exchangeable shares issued for Micro
+      31,320,676 shares on its cover. Its balance sheet also has 2,702,180 exchangeable shares issued for Micro
       Bird. With them EV/EBIT is about 5.8, not 5.3: still under 6, but close. Before building: read the exchange
       terms, and count how many screened names have exchangeable shares or units outside the cover count. It
       changes the screen's market cap, so it needs the same note, diff and yes as (e).
