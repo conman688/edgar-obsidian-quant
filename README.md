@@ -66,7 +66,10 @@ the backtest found it worked only after 2020. Every input is point-in-time. Each
   fails only on a suspect input of its own (a stale share count under the debt filter, a mixed
   capex bridge under FCF) is not a verified failure: it is listed in `suspect_failed_filters`, and
   without another verified failure the row is quarantined. EBIT at or below zero fails EV/EBIT
-  whatever the market value, so only EBIT's own issues make that failure suspect.
+  whatever the market value, so only EBIT's own issues make that failure suspect. An unknown debt or
+  share class can also leave no way to pass: `ev_ebit_floor` is EV/EBIT with doubted debt at zero and,
+  when the classes are not verified, only the listed class's own count. At or over the limit there, the
+  row is a verified fail (LSTR: over 20 with no debt at all). Any other suspect input leaves no floor.
 
 Issues: `missing_*` / `stale_*` (shares, cash, debt, balance sheet, financials older than
 200 days or older than the newest balance-sheet item), `fcf_period_mismatch` (cash flow and
@@ -448,6 +451,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `tests/test_shortlist_security.py` | Cover-page security identity: title and symbol paired by context; preferred, notes or warrants priced as the company are an issue; unknown stays unknown |
 | `tests/test_shortlist_universe.py` | No-SIC investment companies (BDCs) leave the screen, point-in-time; a SIC code decides otherwise |
 | `tests/test_shortlist_gate_trust.py` | A failure resting on a suspect input quarantines; a verified failure stays a fail |
+| `tests/test_shortlist_decisive_bounds.py` | EV/EBIT at zero debt, or on the listed class alone, over the limit is a fail; anything less stays quarantined |
 | `tests/test_shortlist_debt.py` | Debt ladder tags (UPBD, SMID), no tag is missing not zero (CRMD), dropped lines stay stale (AN), no double count of paper (AR) |
 | `tests/test_shortlist_capex_fcf.py` | FCF deducts capitalized software; generic asset purchases and older capex legs are never used as current capex |
 | `tests/test_shortlist_share_ev.py` | Implausible share counts, one-class balance-sheet counts and EV at or below zero quarantine |

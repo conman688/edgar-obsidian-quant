@@ -86,6 +86,8 @@ _INSTANTS = {"sh": "shares_outstanding", "cash": "cash", "sti": "st_investments"
 _DEBT_INCL_SHORT_TERM = ("DebtLongtermAndShorttermCombinedAmount", "DebtCurrent")
 # Ladder tags added by shortlist fix 4 whose scope a filer may not match (UPBD: facilities only).
 _DEBT_SCOPE_UNPROVED = ("DebtAndCapitalLeaseObligations", "LongTermNotesPayable", "NotesPayableCurrent")
+# "Class A common stock, par value $0.01": the class a cover title names.
+_TITLE_CLASS_RE = r"\bCLASS\s+([A-Z])\b"
 _FLOWS = ("ebit", "cfo", "capex", "capsw", "capex_generic", "acquisitions_paid")
 # A capex total that can already include capitalized software: software is not deducted again.
 _CAPEX_INCL_SOFTWARE = "PaymentsToAcquireProductiveAssets"
@@ -244,6 +246,24 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS, px: str 
         SELECT cov.*, (sh.value IS NULL OR sh.tag IS DISTINCT FROM '{DEI_SHARES}'
                        OR cov.cover_dei_date >= sh.period_end) AS cover_current
         FROM cov LEFT JOIN sh USING (cik)
+    ),
+    lcls AS (
+        -- The priced ticker's own class, from the same read as the counts: the class its symbol is
+        -- tagged on, else the one class its title on that filing's cover names (ROAD: "Class A common
+        -- stock"). It is a lower bound on the market cap, never the market cap: another class is worth
+        -- zero or more. No single usable class, no row.
+        SELECT c.cik, c.shares * split_factor(c.cik, c.dei_date) / split_factor(c.cik, px.price_date) AS shares_adj
+        FROM ccls c JOIN cread r USING (cik) JOIN px USING (cik)
+        LEFT JOIN (SELECT cik, symbol, list(DISTINCT member) AS members FROM csym WHERE member IS NOT NULL
+                   GROUP BY ALL) own ON own.cik = c.cik AND own.symbol = upper(px.ticker)
+        LEFT JOIN (SELECT cik, accn, upper(symbol) AS symbol,
+                          list_distinct(regexp_extract_all(upper(title), '{_TITLE_CLASS_RE}', 1)) AS letters
+                   FROM security_covers WHERE kind = 'common') t
+               ON t.cik = c.cik AND t.accn = r.accn AND t.symbol = upper(px.ticker)
+        WHERE c.n_values = 1 AND c.dated_ok AND c.shares > 0
+          AND CASE WHEN own.members IS NOT NULL THEN own.members = [c.member]
+                   ELSE len(t.letters) = 1 AND ends_with(c.member, ':CommonClass' || t.letters[1] || 'Member') END
+        QUALIFY count(*) OVER (PARTITION BY c.cik) = 1
     ),
     hi AS (
         -- Prices move opposite to share counts: a 10-for-1 split divides old prices by 10.
@@ -424,6 +444,8 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS, px: str 
                -- Counted classes with no proved case: shown for manual review, never a market cap.
                coalesce(cu.cover_method IS NULL AND cu.cover_current, FALSE) AS cover_unverified,
                CASE WHEN cu.cover_current THEN cu.cover_classes END AS cover_classes,
+               CASE WHEN cu.cover_method IS NULL AND cu.cover_current
+                    THEN px.close_raw * lcls.shares_adj END AS listed_class_mcap,
                bs.bs_date,
                -- Investments only count at the cash date: an old figure may be long sold.
                cash.value + CASE WHEN sti.period_end = cash.period_end THEN sti.value ELSE 0 END AS cash_like,
@@ -530,6 +552,7 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS, px: str 
         CROSS JOIN feed
         LEFT JOIN cover ON cover.cik = px.cik
         LEFT JOIN cov_use cu ON cu.cik = px.cik
+        LEFT JOIN lcls ON lcls.cik = px.cik
     )
     SELECT * EXCLUDE (nci_stale),
         -- An older capex or software leg is never used as current (review S2, LPG): FCF unknown.
