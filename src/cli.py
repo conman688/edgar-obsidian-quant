@@ -172,6 +172,8 @@ PRICE_RETRY_WAITS = (10, 20, 30, 30)
 # Local time at which the retries stop, whatever they are doing. `run forward` waits for the daily's lock
 # until 23:30, and facts-daily and sync-vault still follow (185 s at most in December's runs).
 PRICE_RETRY_UNTIL = clock_time(23, 0)
+# The backup asks last, so it may finish a little later: two requests, 30 s each at most without a byte.
+BACKUP_UNTIL = clock_time(23, 10)
 
 
 def _retry_missing_closes(con, today: date, before: dict) -> None:
@@ -206,6 +208,28 @@ def _retry_missing_closes(con, today: date, before: dict) -> None:
             print(f"prices: retry {n} failed: {type(e).__name__}: {e}", flush=True)
 
 
+def _fill_missing_closes(con, today: date) -> None:
+    """Last, if more than ops.PRICE_GAP still lack the session's close: add the missing ones from the
+    backup source (src/ingestion/backup_close.py). Off without MASSIVE_API_KEY. Only for a session of
+    today that is over, so a missed day is never filled in later. Like the retries it can only add: any
+    problem leaves the night as Yahoo left it."""
+    from src.db.calendar import last_session, session_over
+    from src.ingestion import backup_close
+    if (not backup_close.enabled() or last_session(today) != today
+            or not session_over(today, datetime.fromtimestamp(time.time(), timezone.utc))):
+        return
+    try:
+        cover, missing = ops.closes(con, today)
+        if cover is None or not ops.thin(cover):
+            return
+        said = backup_close.fill(con, today, missing, datetime.combine(today, BACKUP_UNTIL).timestamp())
+        print(f"prices: backup: {said}", flush=True)
+    except backup_close.BackupError as e:
+        print(f"prices: backup not used: {e}", flush=True)
+    except Exception as e:                      # the type only: a message could hold the request
+        print(f"prices: backup not used: {type(e).__name__}", flush=True)
+
+
 def ingest_prices(con, args) -> None:
     exchanges = prices.EXCHANGES + (("OTC",) if args.include_otc else ())
 
@@ -230,6 +254,7 @@ def ingest_prices(con, args) -> None:
                  "(retried next run)")
     if before is not None:
         _retry_missing_closes(con, date.today(), before)
+        _fill_missing_closes(con, date.today())
 
 
 def _quarter_index(client, quarter: str) -> str:

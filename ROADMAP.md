@@ -1753,6 +1753,9 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
     many or most of them, with 0 errors, and `run forward` rightly refuses such a night, so one on a
     month-end loses that slot. The cause is not known, so a retry may not mend every such night.
     Built: `feat/price-same-night-retry` (`cli._retry_missing_closes`).
+19. Also before that record (user, 2026-12-24): a second source for closes still missing after the
+    retries. Built: `feat/price-backup-close` (`src/ingestion/backup_close.py`), off without a key. Not
+    merged unless its review is resolved and it has agreed with Yahoo on real sessions by 2026-12-30.
 
 Each needs the user's yes separately, at any point in the order:
 - deploying merged work (standing yes since 2026-12-03 for reviewed merges);
