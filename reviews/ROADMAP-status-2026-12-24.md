@@ -3,7 +3,7 @@ Status: awaiting-review
 
 ## Request (Claude)
 
-- Branch: `docs/roadmap-status-1224`  PR: PRURL
+- Branch: `docs/roadmap-status-1224`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/145
 - Diff: `git diff 00299d0bc50229076ee6274997bf9719ba4be87f..HEAD` (docs only)
 - Tests: none run; no code changed
 - Asked for by the user, 2026-12-24: "Update the roadmap to reflect the present state of things".

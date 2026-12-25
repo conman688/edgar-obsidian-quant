@@ -27,7 +27,7 @@ A missed month-end is never filled in later.
 
 **Closed.** The insider-buying test (2026-12-23, item 24): not to be reopened.
 
-**Open PRs.** #144 (item 19) and #52 (Codex's startup brief).
+**Open PRs.** #144 (item 19), #145 (this update) and #52 (Codex's startup brief).
 
 ## Outcome
 
@@ -1752,8 +1752,8 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-24):
       from an independent calculation; corrected = uncorrected + shadow in every sector; the shadow picks
       add Retail 18 and Wholesale 9 (`reports/m13-sectors-shadow-2026-12-20.md`).
 17. Planned (#142), not built. After the 2026-12-31 forward record (user, 2026-12-21): three data
-    fixes found while reading the 2026-12-19 quarantine list. No shortlisted name (DINO, LPG, BLBD) is wrong because of them: every
-    name below is quarantined. Each is its own test-first PR. (b) and (c) change the screen's method, so each
+    fixes found while reading the 2026-12-19 quarantine list. No shortlisted name (DINO, LPG, BLBD) is
+    wrong because of them: every name below is quarantined. Each is its own test-first PR. (b) and (c) change the screen's method, so each
     needs a dated note, a live read-only diff and the user's yes before it is deployed.
     - (a) Suspect debt shown as if it were sound (vault only). 24 quarantined names have
       `stale_debt` or `missing_debt` with `tag_candidates`; the notes of 11 still print net cash (9 of
