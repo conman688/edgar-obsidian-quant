@@ -1,5 +1,34 @@
 # Roadmap
 
+## Status (2026-12-24, Mountain time)
+
+**Running.** Main `00299d0` is deployed. The 12-24 daily was ok: 4,157 of 4,166 covered companies have that
+session's close. Milestones M0 to M12 are built except the parts marked deferred, and so are M13's three items.
+
+**No edge is proven.** The backtest's 12-month excess (E) is 16.8% (95% interval -0.1% to 44.1%), and 12.4%
+(-0.2% to 33.5%) after the survivorship correction (`## Order`, item 9). Both intervals include zero. A later
+diagnostic with real closes for 26 of 29 unpriced picks did not show one either (item 9, 2026-12-21). The picks
+stay a research list. Only the forward record can change that, and it is read no earlier than 2030-11-30.
+
+**Next date: Thursday 2026-12-31**, slot 1 of the 36 in the forward record. That night at most 41 covered
+companies may lack the session's close. Yahoo left out more than that on 4 of the 8 sessions from 12-15 to 12-24.
+A missed month-end is never filled in later.
+
+| Open work (`## Order` item) | State | Waits for |
+|---|---|---|
+| Same-night price retry (18) | Live since 12-24; not yet needed, so untried on a thin night | A thin night |
+| Second source for missing closes (19) | Draft #144, off | The user's Massive account and key, five sessions that agree, and Codex's review, all by 12-30; otherwise it stays out |
+| Two small Yahoo tests (18) | Approved, waiting | The nights of 12-28 to 12-30 |
+| Three screen data fixes (17) | Planned | The 12-31 record; (b) and (c) also need the user's yes before deploy |
+| Filing-language pilot (20) | Plan and scripts written, download approved | The 12-31 record, saved and checked |
+| Price history of companies that left (21) | Source chosen, not bought | Both filing-language tests passing |
+| Record of why a company left (22) | Plan only | The 12-31 record and the user's yes |
+| Standard for new tests (23) | Written | The next new test |
+
+**Closed.** The insider-buying test (2026-12-23, item 24): not to be reopened.
+
+**Open PRs.** #144 (item 19) and #52 (Codex's startup brief).
+
 ## Outcome
 
 One weekly command turns every US SEC filer into a short list of 2-3 cheap (user, 2026-12-08;
@@ -408,7 +437,7 @@ Not in scope:
 - Also out: executive pay, 10-Q footnotes, 10-K/A, 20-F/40-F (IFRS) filers, other text blocks,
   classifying language automatically, and events after the latest balance sheet.
 
-### M12 Data expansion (size: L, HIGH PRIORITY; next after M10's first live weekly run, ahead of M11)
+### M12 Data expansion (size: L; Phases A and B done, Phase C deferred)
 
 Progress (2026-12-01, Mountain time): the code of items 1-10 is in the scheduled checkout (f22e890
 since 2026-11-30 21:55). The first scheduled run with items 9 (NT notices, #51) and 10 (going
@@ -900,7 +929,8 @@ Avoid: Reddit, StockTwits, pytrends (terms restrict use, access ending or archiv
 
 Decision (user, 2026-11-25): no paid price data. G4 ($0/month) stands. The price layer stays the
 biggest limit (57% of filers have no price history; yfinance data is personal-use only), so
-backtests keep reporting the survivorship gap. The picks and the benchmark both lack the unpriced
+backtests keep reporting the survivorship gap. (2026-12-24: paid history is considered only if both
+filing-language tests pass; `## Order`, item 21.) The picks and the benchmark both lack the unpriced
 names, so the bias can go either way and the gap bounds no result (corrected 2026-12-20; M13 item 9,
 `reports/m13-survivorship-2026-12-19.md`).
 
@@ -1378,7 +1408,7 @@ M13 after shortlist fixes 2-6
 
 M1 and M3 can run in parallel. M5 (backtest) should finish before trusting M4's defaults.
 
-Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
+Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-24):
 
 1. Done: #69, #70 and #66 merged; all are in the deployed checkout (d788b6e on 2026-12-04).
 2. Done: M11 Phase 1 (#71).
@@ -1443,6 +1473,7 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
      2. Tiingo free tier: about 500 symbols a month (third-party figure), said to keep delisted
         names. A delisted symbol reportedly keeps returning a row each day at its last price with
         volume 0, so those rows are dropped. It needs a free account, made by the user.
+        Ruled out 2026-12-24: its free plan may not store the data (item 19).
      3. Kaggle "Arandkei Historical Delisted Assets Archive": daily prices for delisted names,
         CC BY 4.0. Its coverage and source are not documented.
      4. BlackFalconData `delisted-stocks-list` (GitHub): 36,000+ delisted names with ticker, CIK
@@ -1477,10 +1508,17 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
    - Next (user, 2026-12-10, continue that evening; a list for the 2026-12-09 run, which the
      2026-12-19 report of record superseded; the XOM quote ownership below is #132, merged 2026-12-20):
      1. Find why the price layer has no rows for listed names such as Exxon on those dates.
-     2. Tiingo free tier for the 47 picks after 2018-03 (user makes the account).
+     2. Tiingo free tier for the 47 picks after 2018-03 (user makes the account). Ruled out
+        2026-12-24 (item 19).
      3. Publix: its stock price is published in its own filings; read it from there.
      4. Check the hand-mapped tickers against filings.
    - Check: E and H with and without the correction on one copy, with the gap still reported.
+   - Diagnostic (2026-12-21; not a report of record): real closes replaced the assumed returns of 26 of 29
+     unpriced picks, under a rule locked before the download. Reading: "no edge in this backtest" without
+     Centrus, whose insider purchase came mostly from an offering, and "not shown" with it. Every interval
+     includes zero. Codex reproduced the figures, and noted that the rule was chosen after some of the returns
+     had been seen. The rule's next step: stop, and wait for the forward record. The price files were deleted
+     on 2026-12-24 (item 19), so it cannot be recomputed from them.
    - Deferred (user's OK, 2026-12-10; Codex build review C2): point-in-time quote ownership across
      lineage. Today's ticker map files a security's whole quote history under its current CIK: XOM's
      closes from 2010 sit under successor 2115436 (reorganised July 2026). Before the edge is in
@@ -1685,7 +1723,7 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
       - the publish-once record unchanged.
     - Check on a read-only copy: compare the chosen values against the eligible vintages, and give
       freshness and coverage per series.
-    - Built (`feat/m13-forward-macro`): `macro.forward_macro` adds `macro` to each record. Read-only
+    - Done (#134, merged 2026-12-17): `macro.forward_macro` adds `macro` to each record. Read-only
       on copy 12-10b, 187 month-ends 2011-05 to 2026-11: 0 differences from an independent pick
       from the raw vintages; T10Y2Y 155 ok, 32 missing (vintages start 2014-01-27), age at most 5
       days; NFCI 186 ok, 1 stale (2022-12-31: no release between 2022-12-14 and 2023-01-05).
@@ -1703,18 +1741,18 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
     - Not included: a revenue-trend or sector gate. That would need a preregistered hypothesis, a
       held-out period, multiple-comparison handling, both priced and shadow cohorts, and the user's
       yes.
-    - Built for the priced picks (`feat/m13-sector-counts`): `src/sectors.py` adds `sectors` to the `m13`
+    - Done for the priced picks (#136, merged 2026-12-20): `src/sectors.py` adds `sectors` to the `m13`
       result and report. SIC divisions, dated as_filed; two filings of the newest day that disagree are
       unknown. Read-only on copy 12-10b: 161 picks in 90 of 178 months, 0 unknown, 0 months different
       from an independent calculation; Manufacturing 71, Mining 31
       (`reports/m13-sectors-2026-12-20.md`).
-    - Built for the shadow picks (`feat/m13-sector-counts-shadow`): `sectors.corrected_mix` and
+    - Done for the shadow picks (#137, merged 2026-12-20): `sectors.corrected_mix` and
       `survivorship.sector_mix` add `sectors` to the survivorship result and note (uncorrected, corrected,
       of which shadow). Read-only on copy 12-10b: 69 shadow picks in 49 months, 0 unknown, 0 months different
       from an independent calculation; corrected = uncorrected + shadow in every sector; the shadow picks
       add Retail 18 and Wholesale 9 (`reports/m13-sectors-shadow-2026-12-20.md`).
-17. After the 2026-12-31 forward record (user, 2026-12-21): three data fixes found while reading the
-    2026-12-19 quarantine list. No shortlisted name (DINO, LPG, BLBD) is wrong because of them: every
+17. Planned (#142), not built. After the 2026-12-31 forward record (user, 2026-12-21): three data
+    fixes found while reading the 2026-12-19 quarantine list. No shortlisted name (DINO, LPG, BLBD) is wrong because of them: every
     name below is quarantined. Each is its own test-first PR. (b) and (c) change the screen's method, so each
     needs a dated note, a live read-only diff and the user's yes before it is deployed.
     - (a) Suspect debt shown as if it were sound (vault only). 24 quarantined names have
@@ -1752,7 +1790,55 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-07):
     provider left out. On 4 of the 7 sessions from 2026-12-15 to 12-23 the daily came back without
     many or most of them, with 0 errors, and `run forward` rightly refuses such a night, so one on a
     month-end loses that slot. The cause is not known, so a retry may not mend every such night.
-    Built: `feat/price-same-night-retry` (`cli._retry_missing_closes`).
+    Done (#143, merged and deployed 2026-12-24; `cli._retry_missing_closes`): up to four more tries,
+    stopping at 23:00. Its first night (12-24) had 9 closes missing, so it was not needed. It is untried
+    on a thin night.
+    - Likely cause (2026-12-24, moderate confidence): Yahoo's daily bars become available in groups, and
+      some groups are incomplete at 21:00. The same companies recur: all 2,395 inferred missing on 12-17
+      whose company number and ticker had not changed were missing again on 12-23. No raw reply was saved,
+      so this is not proven (`~/edgar-obsidian-quant-checks/price-thin-cause-2026-12-24/REPORT.md`).
+    - Two small Yahoo tests are approved for 12-28 to 12-30. One saves raw replies for two companies (at
+      most 24 requests). The other asks for the last day only, for ten companies on the first thin night
+      (at most 12), because users report that this returns closes the longer request leaves empty. Neither
+      changes the nightly job.
+19. Before that record (user, 2026-12-24): a second source for closes still missing after the retries.
+    Built in draft #144 (`feat/price-backup-close`), off without a key. It only fills a missing close, marks
+    its source and never overwrites a Yahoo close. No request to Massive, the source it uses, has been sent.
+    - Merged only if, by 2026-12-30, the user has made the account and key, five past sessions agree with
+      Yahoo, and Codex's review is resolved. Otherwise it stays out.
+    - For the user to weigh: Massive's terms bar using its data to create a benchmark without a licence,
+      and the forward record writes a private benchmark file.
+    - Tiingo is ruled out: its free plan may not store the data, and its terms prohibit using it to
+      validate another dataset. Its saved prices were deleted on 2026-12-24.
+20. After the 2026-12-31 record is saved and checked: the filing-language pilot. Question: when a company
+    rewrites its Risk Factors more than others do, is its operating profit more likely to fall the next year
+    than its financial statements predict? No stock price or return is used.
+    - Plan draft 8 and its scripts are written. Codex reviewed drafts 1 to 4; Claude reviewed 5 to 7, which is
+      not independent. The user approved the download (2026-12-24): SEC files only, to the external drive.
+    - 300 random pairs come first. It stops if 5,000 pairs in all or 1,000 a year look out of reach.
+    - Joining the text with outcomes needs a separate yes. 10-Ks filed 2021 to 2025 stay unread: they are for
+      the repeat, under a new frozen plan, only after a pass.
+    - Source: `~/edgar-obsidian-quant-checks/filing-language-2026-12-24/`.
+21. Price history of companies that left (source chosen 2026-12-24; nothing bought). Sharadar, $299 a year,
+    lists prices for 96 of 100 randomly drawn missing companies and 2,117 of all 2,286. These are the vendor's
+    stated date ranges; the prices themselves are untested.
+    - Buy only if the filing-language pilot and its repeat both pass, and with the user's yes. It would change
+      the 2026-11-25 decision (no paid price data) and G4.
+    - The 57% gap overstates the problem. Of the company-years without a price, 2012 to 2026, 22% are the real
+      gap: a public value of $10 million or more and an exchange listing.
+22. A record of why a company left (plan only, 2026-12-24). The closes are kept, but the reason, the last day
+    and the payout are not stored, and a stock that moves to over-the-counter trading is no longer followed.
+    Proposed: one `exits` table that is only added to, filled by the weekly job from Forms 25 and 15 and 8-Ks.
+    Not before the 2026-12-31 record. It needs the user's yes to build and again to write to live.
+23. A standard for new tests (written 2026-12-24). It applies to new tests only; the old backtest is not
+    filtered or re-run. Test a business result before prices; state the smallest detectable effect first;
+    match on industry, size, cheapness and past price swings; fix the cap on any single stock beforehand;
+    log every test before it runs. The match on past price swings is Claude's addition to the user's rule.
+    - Source for items 21 to 23: `~/edgar-obsidian-quant-checks/fix-missing-data-2026-12-24/` (PART-3 to 5).
+24. Closed (2026-12-23): a test of insider buying alone. A price check found too many missing companies, and
+    the one pilot of a 2014 start, with its rules frozen first, failed. No return for insider buyers was
+    computed, so it says nothing for or against insider buying. It is not to be reopened, even with a
+    source that covers the missing companies.
 
 Each needs the user's yes separately, at any point in the order:
 - deploying merged work (standing yes since 2026-12-03 for reviewed merges);
@@ -1779,12 +1865,13 @@ ran 1,438 tests in 34m40s; #15 took 37m37s.
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| yfinance is unofficial and can break or rate-limit | No prices, no screen | Wrap behind one loader; Stooq or Tiingo free tier as fallback |
+| yfinance is unofficial and can break or rate-limit | No prices, no screen | One loader; a same-night retry (#143); a second source in draft (#144) |
 | Survivorship bias from missing delisted prices | Backtest can look better or worse than reality: picks and benchmark both lack delisted names (M13 run) | Report the gap. Correction (item 9, report of record 2026-12-19): survives as an issuer-level sensitivity; E 16.8% becomes 12.4% (central, -0.2% to 33.5%) and 9.8% (low, -3.4% to 31.8%); 0 of 69 shadow picks have timely common-class proof |
 | 10b5-1 XML element unconfirmed | Plan trades counted as conviction | Verify on real filings in M3; footnote check stays as backup |
 | Multi-class share counts unreliable in companyfacts | Wrong market cap | Flag multi-class filers; manual check for shortlisted ones |
 | Filer tagging errors | Silent bad ratios | Quarantine rules plus accession-level traceability |
 | SEC blocks traffic | Ingestion stops | Real contact in User-Agent, 8 req/s, backoff on 403 |
-| yfinance / Yahoo data is personal-use only | Licence limits sharing results | Keep personal; no paid prices (M12 decision) |
+| Yahoo leaves out many closes on a month-end night | That forward slot is lost for good | Order items 18 and 19; the 1% limit and the schedule do not change |
+| yfinance / Yahoo data is personal-use only | Licence limits sharing results | Keep personal; no paid prices unless Order item 21's condition is met |
 | New sources leak future data (13F quarter end, FINRA settlement date, recomputed factor files) | Backtest looks better than reality | M12 known-at date rule; snapshots for recomputed files |
 | Licence-restricted series (ICE HY OAS, FINRA non-commercial) | Cannot store or redistribute | Live display only; licence recorded per source |
