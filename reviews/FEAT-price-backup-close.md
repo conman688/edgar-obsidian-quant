@@ -21,6 +21,8 @@ Status: awaiting-review
 - `src/ingestion/prices.py` `stored`: a backup close does not count as something Yahoo's retry answer must contain.
   Without this, a filled night followed by another thin one would make the retries refuse good answers.
 - The 1% limit, the forward rules and the schedule are unchanged.
+- The roadmap text for this work moved to https://github.com/conman688/edgar-obsidian-quant/pull/145 on 2026-12-24, so that the two do not conflict. The diff
+  above still shows it; the branch no longer changes `ROADMAP.md`. No code changed after a41abee.
 
 ### How to verify
 - The tests use fakes and a local HTTP server. 21 deliberate breaks of the code: 20 are noticed. The other, committing
