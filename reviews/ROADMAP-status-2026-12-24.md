@@ -17,6 +17,8 @@ Status: awaiting-review
   closed insider-buying test).
 - Item 9: the 2026-12-21 diagnostic is recorded, and Tiingo is marked ruled out.
 - M12's heading and price-data decision, and the risks table, follow the same facts.
+- Item 25, added later on 2026-12-24 at the user's request ("Add the rest of the fixes to the roadmap"): the plan for
+  the quarantine list. Parts (a) and (b) are being built on `fix/quarantine-decisive-bounds`.
 - Item 19 was first written in #144. It is removed there so that the two PRs do not conflict.
 
 ### How to verify
@@ -27,6 +29,8 @@ Status: awaiting-review
 - Item 18's cause: `price-thin-cause-2026-12-24/REPORT.md` in the same folder, and LINE 2026-12-24 13:50.
 - Items 19 and 21 to 23: `fix-missing-data-2026-12-24/PART-1.md`, `PART-3.md`, `PART-4.md`, `PART-5.md`.
 - Item 20: `filing-language-2026-12-24/PLAN-draft-8.md`; LINE 2026-12-24 17:36 for the download approval.
+- Item 25: the counts come from the 12-24 company notes in the vault and the sealed 2026-12-10 copy; the scripts are
+  in `~/edgar-obsidian-quant-checks/quarantine-2026-12-24/`.
 - Item 24: LINE 2026-12-23 14:24, 15:24 and 15:25.
 
 ### Where bugs are most likely

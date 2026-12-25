@@ -24,6 +24,7 @@ A missed month-end is never filled in later.
 | Price history of companies that left (21) | Source chosen, not bought | Both filing-language tests passing |
 | Record of why a company left (22) | Plan only | The 12-31 record and the user's yes |
 | Standard for new tests (23) | Written | The next new test |
+| Fewer names in quarantine (25) | (a) and (b) in build; (c) to (f) planned | The 12-31 record; (e) and (f) also need the user's yes before deploy |
 
 **Closed.** The insider-buying test (2026-12-23, item 24): not to be reopened.
 
@@ -1839,6 +1840,36 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-24):
     the one pilot of a 2014 start, with its rules frozen first, failed. No return for insider buyers was
     computed, so it says nothing for or against insider buying. It is not to be reopened, even with a
     source that covers the missing companies.
+25. Fewer names in quarantine (user, 2026-12-24). 129 names were quarantined on 2026-12-24. For many the missing
+    number cannot change the answer, or no source has it yet. Nothing here is merged before the 2026-12-31 record is
+    saved and checked. Counts are from the 12-24 vault and the 2026-12-10 copy, and are estimates until each part's
+    own before-and-after diff. Each part is its own test-first PR.
+    - (a) Debt at zero (approved 2026-12-24, in build). Debt is never below zero. If EV/EBIT is at the limit or
+      over it with no debt at all, the name fails whatever its debt is. About 21 names (LSTR is 21.8 with no debt).
+    - (b) The listed share class alone (approved 2026-12-24, in build with (a)). If the listed class at its own
+      cover count already puts EV/EBIT at the limit or over it, the name fails whatever the other classes are
+      worth. At most 9 names. The class comes from the symbol's own tag or its title on the same cover page.
+    - (a) and (b) only move a name from quarantine to fail, so they cannot change the shortlist.
+    - (c) New companies: say what they wait for. 23 names have a 10-Q and no annual report in the stored facts,
+      so no 12-month figure exists. The 22 that could be checked first filed in 2026. Show "waiting for the first
+      annual report" in the note and the Dashboard, in a group of their own. No status changes: the first 10-K
+      clears the issue by itself, for most of them by spring 2027.
+    - (d) Foreign companies: a separate list, "annual reports only". 45 names are flagged `foreign_filer`; GRAB,
+      JBS and AUNA have the same gaps without the flag, so check their forms first. No status changes. Reading
+      IFRS tags is not planned: 15 of the 45 have 2025 IFRS figures stored, but those are past the 200-day limit,
+      and the SEC feed has no newer interim figures for any of the 45. Currency and depositary-share ratios
+      would also need handling. Look again when the 2026 annual reports arrive, about April 2027.
+    - (e) Debt read by hand. Six names could still pass: AN, BBW, LOVE, IMMR, CAL and CRMD. Read each balance
+      sheet and debt note, and store the total with its filing and period, as M11 2d did for LPG's vessel
+      spending. A value counts only for the filing it came from, so it is read again after every 10-Q and 10-K.
+      This can add a name to the shortlist, and so to the forward record's picks: it needs a dated note, a live
+      read-only diff and the user's yes before it is deployed.
+    - (f) Shares the cover count leaves out (a shortlisted name, found 2026-12-24). BLBD's market cap uses the
+      31,320,675 shares on its cover. Its balance sheet also has 2,702,180 exchangeable shares issued for Micro
+      Bird. With them EV/EBIT is about 5.8, not 5.3: still under 6, but close. Before building: read the exchange
+      terms, and count how many screened names have exchangeable shares or units outside the cover count. It
+      changes the screen's market cap, so it needs the same note, diff and yes as (e).
+    - About 28 names have several unrelated problems and stay in quarantine.
 
 Each needs the user's yes separately, at any point in the order:
 - deploying merged work (standing yes since 2026-12-03 for reviewed merges);
