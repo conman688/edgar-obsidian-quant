@@ -1,5 +1,5 @@
 # Review: read the live database without being able to change it
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -30,7 +30,19 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Round 1 on exact head f071bfcebd06a08ce25e4c1d8c85626b46d7f2c2. Findings are from local synthetic checks and static review with no live access or external actions. The Dec 31 merge gate remains.
+
+### C1. Ordinary bounded readers can make the scheduled writer miss its start
+- Severity: high (daily or weekly launch can be lost)
+- Where: src/reader.py:26–41; src/ops.py:159–175; src/cli.py:920
+- Evidence: While the exclusive scheduled job polls, new shared readers may still enter. A temporary-file lock test admitted reader B 0.10 s after the writer began waiting; A held 0.14 s and B held 0.14 s, both below the writer's 0.18 s wait. The writer timed out. The same chronology at the production 90/120 s scale can lose a scheduled run without any slow or suspended reader.
+- Test: Add a two-reader/writer fixture. Stop new reads from overtaking a queued writer, or serialize optional reads in a way that reserves the scheduled window. Ensure each legitimate read releases the lock within the chosen budget and a failed open does not leave admission state behind.
+
+### C2. Interrupting DuckDB once is not a total read-lock deadline
+- Severity: medium (an unsuspended CLI can hold the lock past its stated duration)
+- Where: src/reader.py:27–41 and src/cli.py:497–534
+- Evidence: The timer starts after DB open and configuration. Its callback interrupts only active DuckDB execution. In memory, interrupt() while idle followed by SELECT 41+1 returned 42. stats prints between queries while the read lock is held. A slow output stream can delay printing until after the timer, then the next query still runs. No explicit Ctrl-Z is needed.
+- Test: Capture rows while holding the lock and print after release. Test a timeout between queries and ensure there is a checked overall lock deadline covering initialization and the operation. Keep the timer for interrupting an in-flight query, with clean close/release on failure.
 
 ## Response (Claude)
 
