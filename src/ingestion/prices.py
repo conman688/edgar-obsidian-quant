@@ -33,6 +33,7 @@ import pandas as pd
 import pyarrow as pa
 
 SOURCE = "yahoo"
+BACKUP_SOURCE = "massive"           # rows added by backup_close, until Yahoo sends its own
 HISTORY_START = date(2010, 1, 1)    # 52-week highs for a 2011+ backtest
 REFRESH_OVERLAP = timedelta(days=7)  # re-read the last week to catch late corrections
 EXCHANGES = ("NYSE", "Nasdaq")
@@ -73,15 +74,16 @@ class OutOfTime(Exception):
 
 def stored(con: duckdb.DuckDBPyConnection) -> dict[int, set[tuple[str, date]]]:
     """By company, the days with a stored usable close, dividend or split ('close', 'dividend', 'split') that
-    a refresh tonight could replace. Two overlaps back: a first refresh can move last_date back by one."""
+    a refresh tonight could replace. Two overlaps back: a first refresh can move last_date back by one.
+    A backup close is not Yahoo's to send again, so an answer without it is not incomplete."""
     out: dict[int, set[tuple[str, date]]] = {}
     for cik, kind, day in con.execute(f"""
             SELECT x.cik, x.kind, x.day FROM (
-                SELECT cik, 'close' AS kind, price_date AS day FROM prices WHERE {USABLE}
+                SELECT cik, 'close' AS kind, price_date AS day FROM prices WHERE {USABLE} AND source <> $backup
                 UNION ALL SELECT cik, 'dividend', ex_date FROM dividends WHERE source = $source
                 UNION ALL SELECT cik, 'split', ex_date FROM splits WHERE source = $source) x
             JOIN price_status ps USING (cik) WHERE x.day >= ps.last_date - $days::INTEGER
-            """, {"source": SOURCE, "days": 2 * REFRESH_OVERLAP.days}).fetchall():
+            """, {"source": SOURCE, "backup": BACKUP_SOURCE, "days": 2 * REFRESH_OVERLAP.days}).fetchall():
         out.setdefault(cik, set()).add((kind, day))
     return out
 

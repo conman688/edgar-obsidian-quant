@@ -342,6 +342,15 @@ is stored only if it has the session's close and every stored day, dividend and 
 no close that is zero, negative or infinite. One that fails does not fail the step, and Health counts what
 is still missing; a stored close like that counts as missing there and for the month-end record. A run that starts before the
 session's 16:00 New York close does not wait.
+If more than 1% are still missing after that and `MASSIVE_API_KEY` is set, the step asks a second source once:
+Massive's daily market summary, two requests, given up at 23:10 (`src/ingestion/backup_close.py`). Its closes are
+used only if they agree with Yahoo's for the previous session (at least 3,000 companies compared, at most 0.5%
+different, at most 0.1% by more than 2%) and with the closes Yahoo did send that night (at least 20), and only if
+Massive has 90% or more of the companies Yahoo has for each. A night on which Yahoo sends fewer than 20 closes is
+therefore not filled. A company is filled only if it has no row for the session, its own previous close (same CIK
+and ticker) agrees, no other company reads as the same Massive symbol, it has no split that day and the new close
+is within 1.5 times the previous one. Those rows have source `massive`, Health counts them, and Yahoo's own close
+replaces them at the next refresh. A past session is never filled, and no problem here fails the step.
 Only after both are complete does it run `sync-vault`, which recomputes the screen. A failed step
 stops the run, so the vault keeps the previous dashboard. On a market holiday the provider has no
 new close and the dashboard uses the last one. Without `EOQ_VAULT_DIR` the daily is what it
@@ -425,6 +434,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/ingestion/companyfacts.py` | Loads SEC `companyfacts.zip` into `xbrl_facts`, per-filing idempotent |
 | `src/ingestion/reference.py` | Ticker map and company profiles (SIC, fiscal year end) |
 | `src/ingestion/prices.py` | Yahoo daily prices, splits, dividends; raw-price rebuild, coverage tracking |
+| `src/ingestion/backup_close.py` | Closes Yahoo leaves out on a thin night, from Massive; off without a key |
 | `src/ingestion/form4_insider.py` | Form 4 XML parser |
 | `src/ingestion/form4_sources.py` | Form 4 bulk data sets, form index, per-filing XML fetch, shared ledger |
 | `src/llm/schemas.py` | Optional quote-anchored extraction guard (only if an LLM is added) |

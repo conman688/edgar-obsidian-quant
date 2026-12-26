@@ -194,19 +194,21 @@ def _refreshed_prices(steps: list[dict]) -> bool:
 def closes(con, today: date) -> tuple[dict | None, list[str]]:
     """The companies a price refresh covers (prices.universe: company and primary ticker) that have a
     stored close, and how many have a usable close (prices.USABLE) under that ticker for the expected
-    session (calendar.last_session); and the tickers of those that do not. None without any such company."""
+    session (calendar.last_session); and the tickers of those that do not. None without any such company.
+    `backup`, when there are any: how many of the closes came from backup_close, not Yahoo."""
     from src.db.calendar import last_session
-    from src.ingestion.prices import USABLE, universe
+    from src.ingestion.prices import BACKUP_SOURCE, USABLE, universe
     session, targets = last_session(today), universe(con)
     rows = con.execute(
-        f"SELECT u.ticker, bool_or(p.price_date = $d AND p.ticker = u.ticker AND {USABLE}) AS fresh "
+        f"SELECT u.ticker, bool_or(p.price_date = $d AND p.ticker = u.ticker AND {USABLE}) AS fresh, "
+        "bool_or(p.price_date = $d AND p.ticker = u.ticker AND p.source = $backup) AS backup "
         "FROM (SELECT unnest($ciks) AS cik, unnest($tickers) AS ticker) u JOIN prices p ON p.cik = u.cik "
         "GROUP BY u.cik, u.ticker ORDER BY u.ticker",
-        {"d": session, "ciks": [c for c, _, _ in targets], "tickers": [t for _, t, _ in targets]}).fetchall()
-    missing = [t for t, fresh in rows if not fresh]
-    n = len(rows)
-    return ({"session": str(session), "companies": n, "fresh": n - len(missing), "missing": len(missing)}
-            if n else None), missing
+        {"d": session, "backup": BACKUP_SOURCE, "ciks": [c for c, _, _ in targets], "tickers": [t for _, t, _ in targets]}).fetchall()
+    missing = [t for t, fresh, _ in rows if not fresh]
+    n, backup = len(rows), sum(b for *_, b in rows)
+    return ({"session": str(session), "companies": n, "fresh": n - len(missing), "missing": len(missing),
+             **({"backup": backup} if backup else {})} if n else None), missing
 
 
 def price_coverage(con, today: date) -> dict | None:
@@ -230,7 +232,7 @@ def _coverage_text(c: dict) -> str:
     if "error" in c:
         return f"not measured, {c['error']}"
     return (f"{c['fresh']:,} of {c['companies']:,} companies have a close for the {c['session']} session, "
-            f"{c['missing']:,} missing")
+            f"{c['missing']:,} missing" + (f", {c['backup']:,} of them from the backup (massive)" if c.get("backup") else ""))
 
 
 def facts_daily_warnings(con, today: date, started: datetime | None) -> list[str]:
