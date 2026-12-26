@@ -1,0 +1,37 @@
+{% macro names(xs) %}{% for x in xs %}[[{{ link[x.cik] }}]]{{ ", " if not loop.last }}{% endfor %}{% endmacro -%}
+# Quarantine: what to read by hand
+
+{% if not n %}No company is quarantined on {{ as_of }}.
+{% else %}{{ n }} companies are quarantined on {{ as_of }}: a number is missing or in doubt. Nothing read here changes the screen, and passing its limits is not a reason to buy.
+{% endif %}{% if h.one %}
+
+## One number settles it ({{ h.one | length }})
+
+Open the filing, find the number, compare. "Passes with" is what keeps EV/EBIT under {{ f.max_ev_ebit }} and net debt at or under {{ f.max_net_debt_to_mcap | pct }} of market cap. Debt is loans, notes and bonds, short and long term together, without operating leases. Shares are all classes added up, at the last close; adjust for a split after the filing.
+
+| Company | Read | Passes with | On file | Filing |
+|---|---|---|---|---|
+{% for x in h.one %}| [[{{ link[x.cik] }}]] | {% if x.kind == "debt" %}total debt: balance sheet and debt note | under {{ x.high | usd }}{% else %}shares of every class: cover page and equity note | {% if x.low %}{{ "{:,.0f}".format(x.low) }} to {{ "{:,.0f}".format(x.high) }}{% else %}under {{ "{:,.0f}".format(x.high) }}{% endif %} shares{% endif %} | {% for tag, v, day in x.on_file %}{{ tag ~ " " if tag }}{% if x.kind == "debt" %}{{ v | usd }}{% else %}{{ "{:,.0f}".format(v) }}{% endif %} on {{ day }}{{ "; " if not loop.last }}{% else %}nothing{% endfor %} | [open]({{ x.url }}) |
+{% endfor %}{% endif %}{% if h.fails %}
+
+## Fails whatever the number is ({{ h.fails | length }})
+
+No debt figure, or no share count, would pass both limits: {{ names(h.fails) }}.
+{% endif %}{% if h.several %}
+
+## Several numbers, or another doubt ({{ h.several | length }})
+
+| Company | Read | Other doubts | Filing |
+|---|---|---|---|
+{% for x in h.several %}| [[{{ link[x.cik] }}]] | {{ x.read | join("; ") or "-" }} | {{ x.other | join(", ") or "-" }} | [open]({{ x.url }}) |
+{% endfor %}{% endif %}{% if h.new %}
+
+## Waiting for the first annual report ({{ h.new | length }})
+
+No 12-month figure exists yet: {{ names(h.new) }}.
+{% endif %}{% if h.foreign %}
+
+## Foreign companies, annual reports only ({{ h.foreign | length }})
+
+The SEC's data has no recent interim figures for them: {{ names(h.foreign) }}.
+{% endif %}

@@ -150,8 +150,11 @@ Writes the screen into the vault: `Companies/` (shortlisted and quarantined name
 company that already has a note), `Executives/` (one note per insider, by SEC owner CIK, other
 spellings as aliases), `Events/` (one note per Form 4 purchase), `Filings/` (every filing a
 number came from, with an EDGAR link), `Journal/` (decision notes, below; never written by a
-sync), and `Dashboard.md` with Dataview tables (shortlist, quarantine, new insider buys, reviews
-due; needs the Dataview plugin) and a then-vs-now table of decisions. Each company note also
+sync), `Dashboard.md` with Dataview tables (shortlist, quarantine, new insider buys, reviews
+due; needs the Dataview plugin) and a then-vs-now table of decisions, and `Quarantine.md`: for each
+quarantined company the number to read by hand and the filing that should have it. Where one number
+is all that is missing it also gives the values that would pass the screen, or says that none would
+(`src/settle.py`). Reading one there changes nothing in the screen. Each company note also
 lists a year of officer and director sales (10b5-1 plan, discretionary or routine, with EDGAR
 links), the window's net insider flow, and `signals` (`cluster_sell`: two or more discretionary
 sellers; `buy_while_peers_sell`: a cluster buy while another insider sells). These are for
@@ -415,6 +418,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/screen.py` | `screen`: joins the screens into one ranked, traceable table; Parquet snapshot |
 | `src/backtest.py` | Monthly point-in-time backtest, snapshot cache, forward returns, leak check, report |
 | `src/sectors.py` | Sector mix of the M13 picks per month, by the SIC dated at each rebalance, and beside the survivorship shadow picks (diagnostic only) |
+| `src/settle.py` | The vault's `Quarantine.md`: the number to read by hand per quarantined company, and the values that would pass |
 | `reviews/` | Milestone reviews: Claude Code builds, Codex reviews (`reviews/PROTOCOL.md`) |
 | `AGENTS.md`, `CLAUDE.md` | Standing instructions each agent reads on start |
 | `SHORTLIST-QUESTIONS.md` | What to ask about a shortlisted company, and how an LLM answers |
@@ -448,6 +452,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `tests/test_m2_review.py` | Price refresh windows, corporate actions, failure status, filing replacement |
 | `tests/test_form4_sources.py` | Data set vs XML parity on a real filing, ledger, amendments, identical lots |
 | `tests/test_m4_screen.py` | Debt source by date, stale items, EBIT/capex ladders, typo dates, screen status and trace |
+| `tests/test_settle.py` | Quarantine helper: limits for one missing number, groups, filing links, the vault page |
 | `tests/test_shortlist_coverage.py` | Form 4 coverage makes a no-buy insider failure verified or unknown; a stopped price feed is told apart from one quiet stock |
 | `tests/test_shortlist_security.py` | Cover-page security identity: title and symbol paired by context; preferred, notes or warrants priced as the company are an issue; unknown stays unknown |
 | `tests/test_shortlist_universe.py` | No-SIC investment companies (BDCs) leave the screen, point-in-time; a SIC code decides otherwise |
