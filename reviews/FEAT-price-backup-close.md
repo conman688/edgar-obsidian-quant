@@ -1,5 +1,5 @@
 # Review: backup closes for a thin night (before the 2026-12-31 forward record)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -41,7 +41,7 @@ Status: awaiting-response
 ### Known gaps (not findings unless they are worse than stated)
 - Massive's reply format is taken from its documentation, not seen. `status` other than "OK", or a `resultsCount` that is
   not the number of rows, refuses the night.
-- When Yahoo sends no close at all, there is nothing to compare for tonight, only for the previous session.
+- When Yahoo sends no close at all, or fewer than 20, the night is not filled (changed in round 1, C3).
 - If Yahoo's next refresh still lacks the day, the backup's row goes with the window, as any row it omits does.
 - A second daily the same night after 23:10 can remove the filled rows and cannot fill them again.
 - Preferred shares, units and warrants are not matched and stay empty.
@@ -70,7 +70,46 @@ Round 1 on exact head e970ad8335c962983827f975bc29b81224b6670e. The delta from a
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1, all in e65eff3075d835ba04ed18451d7215a83fbc0298. Each new test ran first against a41abee's code (with only the
+unused constant `MIN_TONIGHT` added, so that it failed for its own reason): 15 failed, 43 passed. Now 58 pass here and
+205 in the five affected files. 23 deliberate breaks of the new code are all noticed; three were not at first, which
+showed that the shared `refused` helper had become vacuous under the new minimum. It now sends one Yahoo close.
+Synthetic data and loopback only. No request to Massive, no live data.
+
+### C1: fixed
+- Test: tests/test_backup_close.py::test_another_issuers_close_under_the_same_ticker_is_no_evidence (both sessions),
+  ::test_two_stored_closes_that_differ_are_no_evidence, ::test_a_share_class_is_filled_but_not_when_two_companies_read_as_one_symbol
+  (failed before, pass after)
+- Change: `_stored` reads the evidence for both sessions by exact CIK and primary ticker. A company with two different
+  stored closes for a day has none, whichever row comes first; an identical duplicate counts once. Companies whose
+  tickers read as the same Massive symbol are left out of the comparison and of the fill. Controls: an exact pair, an
+  identical duplicate and BF-B as BF.B are still filled.
+- Live data: none
+
+### C2: fixed
+- Test: tests/test_backup_close.py::test_a_slow_answer_is_given_up_at_the_cutoff_and_not_asked_for_again (a stalled first
+  byte, a dripping body with and without a length), ::test_an_answer_that_is_whole_only_after_the_cutoff_is_not_taken
+  (failed before, pass after); ::test_no_request_starts_after_the_deadline is stricter
+- Change: `fetch` runs the request and the reading of the reply in a daemon thread and gives up at the cutoff, as
+  `prices._download_until` does. With a cutoff of 0.4 s it returns within 1 s, one request is sent, the prices table is
+  unchanged. The thread left behind holds no database connection, and as a daemon it does not keep the process or the
+  run lock. It can finish its one GET; nobody reads the result.
+- Live data: none
+
+### C3: fixed, by failing closed
+- Test: tests/test_backup_close.py::test_an_answer_without_the_companies_yahoo_did_send_tonight_is_refused,
+  ::test_a_night_with_too_few_yahoo_closes_to_check_against_is_not_filled (0 and 19 refused, 20 used, with the real limit),
+  ::test_an_answer_that_lacks_more_than_a_tenth_of_yahoos_companies_is_refused (90 of 100 used, 89 not, for either
+  session) (failed before, pass after)
+- Change: tonight's answer needs at least 20 of Yahoo's closes to compare with (`MIN_TONIGHT`), and for each of the two
+  sessions Massive must have 90% or more of the companies Yahoo has (`MIN_SHARE`). The log line gives both counts. Both
+  limits were set on 2026-12-26, before any request to Massive. There is no prior-only mode.
+- What this costs: a night on which Yahoo sends fewer than 20 closes is not filled, so the backup cannot save that
+  month-end. The thinnest night so far, 2026-12-22, had 50. Conor is told; a prior-only mode would be his decision.
+- Live data: none. Offline rehearsal on the sealed copy 12-10b with Yahoo's own closes in Massive's place, now with 50
+  closes left on each of five sessions: 14 to 30 of about 4,115 left empty, as before; the forward gate allows 41.
+
+The merge gates outside this review are unchanged: Conor's key, a clean live comparison, by 2026-12-30.
 
 ## Re-check (Codex)
 
