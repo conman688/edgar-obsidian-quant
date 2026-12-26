@@ -1,5 +1,5 @@
 # Review: company notes, numbers for the shortlist questions
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -32,7 +32,19 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Round 1, exact head 352cb406dee576a8fc0bd4ce548cf090c59c60db, code 1408e66. Reproduced the presentation problems below using made-up input rows. The Dec 31 no-merge gate remains.
+
+### C1. Notes present stale or mixed EBIT as a usable current multiple and stress input
+- Severity: medium
+- Where: src/research.py:85–115 and src/obsidian/templates/company.md.j2 (Numbers for the shortlist questions)
+- Evidence: UNTRUSTED_EV protects price and balance-sheet inputs, but the TTM calculations do not apply the screen's own EBIT trust/freshness, and its date is omitted in the table and interest cover. With a Dec 2026 as-of, EBIT ending Dec 2023 at 12M, issue stale_financials, clean EV 60M and Sep 2026 interest 2M, _numbers prints “Last 12 months” 5.0x and half coverage 3.0x. It does the same with fresh-but-mixed EBIT. With five normal fiscal observations ending in 2022 it also prints unqualified “5-year average” and a $16 valuation at a $10 quote.
+- Test: In the stale-EBIT and mixed_ebit_tags fixtures, retain the dated input history and suppress the current TTM valuation and coverage until EBIT is usable. An issue caused only by stale CFO should not suppress a fresh clean EBIT (same distinction as the screen). Name the endpoints of the historical average and label an old anchor scenario as such or suppress the valuation from a stale base. Include a fresh combined-interest control.
+
+### C2. Gross Form 4 buys are described as shares that remain in the current holding
+- Severity: low
+- Where: src/research.py:121–129 and src/obsidian/templates/company.md.j2 (buyer bullets)
+- Evidence: buyer_stakes_sql sums every qualifying purchase in 365 days and divides by the last recorded holding. It does not establish that any particular purchase was retained. A buyer who purchased 100 shares then sold 75 and reported 25 held gives 400%. That is a gross purchase-to-holding ratio, not the percentage of the holding bought over the window. The latest disclosed position also has an evidence date, not continuous current coverage.
+- Test: Add a buy-then-sell fixture and label numerator and denominator explicitly (gross purchases divided by latest reported holding). Include the holding date/scope where available and leave incompatible or unknown holdings unquantified. The note should not imply retained shares or a verified purchase venue where the filings do not prove it.
 
 ## Response (Claude)
 
