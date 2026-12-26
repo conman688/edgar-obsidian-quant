@@ -1,5 +1,5 @@
 # Review: ROADMAP status (2026-12-24)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -42,7 +42,25 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Round 1 on exact head 789c153ccf3b6b067e9a997e097344c5a914143d. Reviewed the complete docs-only diff against 00299d0. The reported E/intervals, diagnostic scope/limitations, dates and Dec 24 coverage match the cited evidence. No runtime tests or real data calls.
+
+### C1. The status table makes the backup look enableable without resolving benchmark usage
+- Severity: medium
+- Where: ROADMAP.md:19,1805–1811 and src/m13.py:588–601
+- Evidence: The listed merge gates are a key, comparison and review. The next bullet leaves the licence as something to weigh. The licensed use is a separate prerequisite: Market Data Terms section 5(d), https://massive.com/legal/market-data-terms-of-service, includes creation or calculation of a benchmark, not just publication. forward_benchmark serializes prices from the screen membership without excluding backup-source rows. The proposed deployment can therefore feed the benchmark, even if the file is private.
+- Test: Make the top table and item 19 agree: check that the applicable terms or written permission allow actual use in this forward benchmark in addition to the technical gates, or the backup stays disabled for that record. Explicitly retain the approved forward method and quote/reference the applicable provider terms. If confirmed by the provider, distinguish that from mere access to the endpoint.
+
+### C2. A missing stored annual is described as proof the company has never filed one
+- Severity: medium
+- Where: ROADMAP.md:1854–1857; prior resolved finding in reviews/M11-quarantine-checks.md:237–243
+- Evidence: One stored 10-Q plus no usable stored annual facts can also be an issuer with a filed annual that lacked usable inputs or was not loaded. The proposed Dashboard text would say it is waiting for the first annual report and imply issuance of a 10-K will clear the issue, neither established by the facts check. The prior M11 review explicitly resolved this distinction.
+- Test: Say the stored annual inputs needed for TTM are unavailable. Show a first-report expectation only with dated filing-inventory evidence, and explain the issue clears when usable inputs arrive. Keep the annual-ledger-only fixture and no status/rank changes.
+
+### C3. The forward coverage limit is tied to the universe size
+- Severity: low
+- Where: ROADMAP.md:13–15
+- Evidence: The gate is at most 1% missing of that session's covered companies. 41 is the allowance at 4,166; 40 at 4,099 and 42 at 4,200. Today's count is not fixed for Dec 31.
+- Test: State the 1% limit and label 41 as the allowance on the example universe, preserving the registered method.
 
 ## Response (Claude)
 
