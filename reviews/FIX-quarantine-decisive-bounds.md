@@ -1,5 +1,5 @@
 # Review: FIX quarantined rows that already fail EV/EBIT
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -54,7 +54,13 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Round 1 on exact head 1f63af44120ee9048c38127e1ca3aa5aff243025 (code 3bd3ccb). The one-way gate and zero-debt arithmetic are coherent given verified inputs. The issue below is reproducible in the existing in-memory fixture and does not require the live database.
+
+### C1. A contradictory cover title can still clear the new listed-class proof
+- Severity: medium (a quarantined company becomes a verified fail on an unproved bound)
+- Where: src/db/queries/fundamentals.py:250–266 and src/screen.py:184–191
+- Evidence: With tests/test_shortlist_decisive_bounds.py's classes(), add same-accession cover_title(..., title="Class B common stock, par value $0.001") for ACME but use symbols=[(A, "ACME"), (B, "ACMEB")]. Both clues are in q2. The CASE picks the tagged class A and ignores positive conflicting class B evidence. At the supplied price of 12, A has 2M shares and B has 1M. The result is listed_class_mcap=24M, EV/EBIT floor 6.333 and status fail. With only the B title inference the same counts give 12M, 2.333 and quarantine. The exact accession and ticker do not resolve incompatible evidence about the class.
+- Test: Add the conflicting direct-tag + same-cover title fixture. A known incompatible or ambiguous class title must block this new proof, while an absent title remains allowed for an otherwise sound direct tag. Keep the mutually agreeing class A case, and never use a stale or unreadable title as corroboration.
 
 ## Response (Claude)
 
