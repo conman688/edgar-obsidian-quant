@@ -1,5 +1,5 @@
 # Review: phone alerts after a scheduled run
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -29,7 +29,13 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Round 1 on exact head 3f914cd47d912ff48fcf5e0f292fd3f779c7e17f. Findings are from local synthetic checks and static review with no live access or external actions. The Dec 31 merge gate remains.
+
+### C1. The phone alert can keep a company the published Dashboard has dropped
+- Severity: medium
+- Where: src/alerts.py:41–51; src/obsidian/sync.py:265–269,479
+- Evidence: _shortlist scans the frontmatter of every saved Companies note, even though sync only updates rows present in the screen. A prior shortlist note can remain when an issuer drops out of the priced universe. On a temporary vault with an empty Dec 26 Dashboard shortlist and a Dec 24 OLD company note marked shortlist, _shortlist returned {'1': 'OLD'}. The alert omits the exit and its snapshot disagrees with the Dashboard.
+- Test: Derive membership from the latest published Dashboard's shortlist_ciks and resolve display names by CIK. Test a stale/orphan note and an intentionally empty Dashboard. Treat absent or unreadable Dashboard as unknown, not empty, so it cannot announce false exits. Use fake sends only.
 
 ## Response (Claude)
 
