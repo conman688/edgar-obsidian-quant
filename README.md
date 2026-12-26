@@ -61,6 +61,16 @@ Before trusting a query of your own:
 - For what the screen concluded, read the company's note in the vault. `screen` works it all out again, in about 40 s.
 - `filing_sections` (10-K text) is refused: text filed from 2021 to 2025 is held back for the filing-language test.
 
+Do two of your holdings fall for the same reason? Type what you own; nothing is stored, and no broker is asked:
+
+```bash
+uv run python -m src.cli overlap DINO LPG BLBD GIII
+```
+
+It links holdings by the industry code the SEC has on file and by a hand-made list of what each industry depends on
+(`DRIVERS` in `src/overlap.py`), which covers 81% of listed companies. It reads no prices, and funds are not looked into.
+No link found does not mean independent.
+
 ## Screen
 
 ```bash
@@ -435,6 +445,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/db/queries.py` | Screens: share-count trend, valuation, cluster buys, insider holdings |
 | `src/screen.py` | `screen`: joins the screens into one ranked, traceable table; Parquet snapshot |
 | `src/backtest.py` | Monthly point-in-time backtest, snapshot cache, forward returns, leak check, report |
+| `src/overlap.py` | `overlap`: which of the user's holdings share an industry or depend on the same thing |
 | `src/sectors.py` | Sector mix of the M13 picks per month, by the SIC dated at each rebalance, and beside the survivorship shadow picks (diagnostic only) |
 | `reviews/` | Milestone reviews: Claude Code builds, Codex reviews (`reviews/PROTOCOL.md`) |
 | `AGENTS.md`, `CLAUDE.md` | Standing instructions each agent reads on start |
@@ -462,6 +473,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/ops.py` | `run`, `backup`, `schedule`: run lock, steps, `run_log`, health report, backup and retention, launchd files |
 | `src/journal.py` | Decision journal: frozen screen snapshot, journal notes read back, return since the decision |
 | `tests/test_failure_modes.py` | One test per audited failure mode |
+| `tests/test_overlap.py` | Overlap check: links by industry and by shared dependence, and what it could not check |
 | `tests/test_reader.py` | Read-only access: nothing can be changed or reached outside, the time limit, sharing the lock with runs |
 | `tests/test_ingest.py` | Bulk load idempotency, crash resume, reference data, conditional download |
 | `tests/test_ingest_recovery.py` | 304 after failed or filtered loads, M0 upgrade, facts added to known filings |

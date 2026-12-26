@@ -43,6 +43,7 @@ from src.ingestion.related_party import fetch_related_party
 from src.journal import REVIEW_DAYS
 from src.obsidian.sync import sync_vault, vault_ciks, write_journal
 from src.obsidian.writer import upsert_note
+from src.overlap import overlaps, render as render_overlap
 from src.screen import Filters, screen, write_parquet
 
 
@@ -492,6 +493,14 @@ def cmd_query(args) -> None:
     out = io.StringIO()
     csv.writer(out, lineterminator="\n").writerows([names, *rows[:args.limit]])
     print(out.getvalue() + (f"... more rows; showing {args.limit} (--limit)\n" if len(rows) > args.limit else ""), end="")
+
+
+def cmd_overlap(args) -> None:
+    if len(args.tickers) < 2:
+        sys.exit("give two or more tickers")
+    with _read() as con:
+        o = overlaps(con, args.tickers)
+    print(render_overlap(o))
 
 
 def cmd_stats(args, con=None) -> None:
@@ -1111,6 +1120,10 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--tables", action="store_true", help="list the tables and their columns")
     q.add_argument("--limit", type=int, default=200, help="most rows to print")
     q.set_defaults(func=cmd_query)
+
+    ov = sub.add_parser("overlap", help="which of these holdings share an industry or depend on the same thing")
+    ov.add_argument("tickers", nargs="+", help="what you own, e.g. DINO LPG GIII; nothing is stored")
+    ov.set_defaults(func=cmd_overlap)
 
     st = sub.add_parser("stats", help="row counts and health checks")
     st.set_defaults(func=cmd_stats)
