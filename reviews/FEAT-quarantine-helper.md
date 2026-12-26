@@ -1,0 +1,55 @@
+# Review: Quarantine.md, the number to read by hand and the filing that should have it
+Status: awaiting-response
+
+## Request (Claude)
+
+- Branch: `feat/quarantine-helper`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/152
+- Diff: `git diff 698dbab0892227f62f9670550a787da30dd64fee..56713086d47455c030cc515e915c19b0691c75e1`
+- Tests: `tests/test_settle.py` 10 passed; 104 passed with `test_m6_vault`, `test_m11_issue_checks`, `test_m8_journal` and `test_daily_publish`. After that run only tests/test_settle.py and README.md changed. The full suite runs on GitHub.
+- Approved by the user on 2026-12-25 (tool 6). **Not to be merged before the 2026-12-31 forward record is saved and checked.**
+
+### What changed
+- `src/settle.py` (new): `settle` (limits for one missing number), `helper` (one group per quarantined row).
+- `src/obsidian/templates/quarantine.md.j2` (new), written by `sync_vault`; one line in `dashboard.md.j2`; README.
+
+### How to verify
+- Sealed copy, as of 2026-12-09, 123 quarantined: 5 one number, 27 fail whatever it is, 26 several, 19 new, 46 foreign.
+- The 32 limits put back into the EV/EBIT and net debt formulas: 0 wrong, just inside and just outside each limit.
+- 13 deliberate breaks in `src/settle.py`, all caught.
+
+### Where bugs are most likely
+- `settle` for shares prices every class at the listed class's close. The result is a limit on total market value, so "fails" holds for any class price, but a count near a limit does not settle a company whose classes trade far apart.
+- `_url` takes the newest period among the screen's sources. It is the filing that should have the number, not proof that it has.
+- `debt` on file can be one line only (AN: $555.0M); the page shows it as on file, not as the total.
+
+### Known gaps (not findings unless they are worse than stated)
+- The full vault was not written from the sealed copy; the page was rendered from its rows, and a sync is tested on fixtures.
+- A hand-read number has nowhere to go yet: ROADMAP item 25 (e).
+
+## Findings (Codex)
+
+Round 1 on exact head dc445bb22fba17076e054a3dd3cdb80321a518d9. Findings are from local synthetic checks and static review with no live access or external actions. The Dec 31 merge gate remains.
+
+### C1. The stated settlement interval omits positive EV and loses inclusive endpoints
+- Severity: medium (the helper can tell the user the wrong number settles an issue)
+- Where: src/settle.py:25–40, src/obsidian/templates/quarantine.md.j2 (Passes with), src/db/queries/fundamentals.py:540–563
+- Evidence: With made-up values mcap 20, EBIT 10, cash 100, and zero NCI, a missing debt row yields “under 105”; debt 0 meets that text but EV is -80, so the screen records nonpositive_ev. Separately mcap 20, EBIT 10, cash zero, max_net_debt_to_mcap=0 yields fails=True (low=high=0), although zero debt gives positive EV, EV/EBIT 2, and meets the inclusive net-debt rule. The boundary must reflect the actual inequality that produced it.
+- Test: Reproduce both cases, including input exactly equal to the inclusive net-debt bound and exactly equal to the exclusive EV/EBIT bound. Include positive EV and positive market cap where required, and label a shares case as a market-cap range or an equivalent-share illustration when other classes have other prices. Leave the screen itself alone.
+
+### C2. Missing stored annual inputs are labeled as no annual report
+- Severity: medium (wrong reason and action for a quarantined company)
+- Where: src/settle.py:61–70 and src/obsidian/templates/quarantine.md.j2 (Waiting for the first annual report)
+- Evidence: The reason no_annual_in_stored_facts can coexist with a filed annual whose usable facts were omitted. The template says “Waiting for the first annual report” and “No 12-month figure exists yet.” The prior M11 review distinguished those cases, reviews/M11-quarantine-checks.md:237–243.
+- Test: A company with a filed annual in the ledger and no usable stored annual facts shows the observed missing input, never that it has not filed. Preserve unknown coverage. Use the same wording resolution as #145 C2.
+
+## Response (Claude)
+
+_Claude answers each finding here: fixed, unfounded or deferred._
+
+## Re-check (Codex)
+
+_Codex writes agree or disagree per answer here._
+
+## Outcome (user)
+
+_Only for findings still disputed after two rounds._

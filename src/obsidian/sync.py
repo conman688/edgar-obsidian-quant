@@ -31,6 +31,7 @@ from src.tone import load_lists
 from src import config
 from src.ingestion.macro import macro_regime
 from src.screen import Filters, screen
+from src.settle import helper
 
 FOLDERS = ("Companies", "Executives", "Filings", "Events", "Journal", "Sources")
 SYNCED = ("shortlist", "quarantine")     # statuses that get a note; existing notes are always updated
@@ -483,6 +484,10 @@ def sync_vault(con: duckdb.DuckDBPyConnection, vault: Path, as_of: date, filters
         macro=macro_regime(con, as_of),
         decisions=_decisions(con, journals, {r["cik"]: r for r in rows}, as_of)))
     stats.record("Dashboard", changed)
+    h = helper(rows, filters)
+    stats.record("Quarantine", upsert_note(vault / "Quarantine.md", {"type": "quarantine", "as_of": as_of},
+                                           env.get_template("quarantine.md.j2").render(
+        as_of=as_of, f=filters, h=h, n=sum(map(len, h.values())), link=company_link)))
     return stats
 
 
