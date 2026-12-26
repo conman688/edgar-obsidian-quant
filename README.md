@@ -40,6 +40,27 @@ Default range is two years back (`--since 2024q4` to change). The backtest needs
 about 10 minutes). Data sets before 2023 have no 10b5-1 checkbox; only plan footnotes mark those.
 Amendments (4/A) replace the filing they amend only from the day they were filed.
 
+## Read the data
+
+For a person or any LLM with a terminal, from the main project folder. Nothing here can change the database:
+
+```bash
+uv run python -m src.cli query --tables                    # every table and its columns
+uv run python -m src.cli query "SELECT ..." --limit 50     # one DuckDB statement, answered as CSV
+uv run python -m src.cli facts LPG ebit                    # one figure over time, with its filing
+```
+
+`query`, `facts`, `stats` and `screen` open the database read-only (`src/reader.py`), with no way to files, the network or
+settings, for at most 90 seconds. While a scheduled run is going they answer "try again later"; a run that starts during a
+read waits for it. Use these, never `duckdb.connect` on `data/edgar.duckdb`: DuckDB's own lock would make the nightly run fail.
+
+Before trusting a query of your own:
+- `xbrl_facts` holds every version of every figure ever filed. Use `facts`, which picks the one known on a date.
+- `prices.close_raw` is as printed that day. Divide by `split_factor(cik, price_date)` for today's share basis.
+- `form4_transactions` holds superseded filings too. Use `form4_effective(DATE '2026-12-24')`, and `txn_code = 'P'` for purchases.
+- For what the screen concluded, read the company's note in the vault. `screen` works it all out again, in about 40 s.
+- `filing_sections` (10-K text) is refused: text filed from 2021 to 2025 is held back for the filing-language test.
+
 ## Screen
 
 ```bash
@@ -419,7 +440,8 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `AGENTS.md`, `CLAUDE.md` | Standing instructions each agent reads on start |
 | `SHORTLIST-QUESTIONS.md` | What to ask about a shortlisted company, and how an LLM answers |
 | `src/config.py` | Data paths, SEC URLs, `SEC_USER_AGENT` |
-| `src/cli.py` | `ingest`, `facts`, `stats` commands |
+| `src/cli.py` | `ingest`, `facts`, `stats`, `query` commands |
+| `src/reader.py` | The live database opened for reading only, without costing a scheduled run its night |
 | `src/db/ledger.py` | Run ledger: skip finished work, resume after crashes |
 | `src/ingestion/sec.py` | Rate-limited SEC client, streaming conditional download |
 | `src/ingestion/companyfacts.py` | Loads SEC `companyfacts.zip` into `xbrl_facts`, per-filing idempotent |
@@ -440,6 +462,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/ops.py` | `run`, `backup`, `schedule`: run lock, steps, `run_log`, health report, backup and retention, launchd files |
 | `src/journal.py` | Decision journal: frozen screen snapshot, journal notes read back, return since the decision |
 | `tests/test_failure_modes.py` | One test per audited failure mode |
+| `tests/test_reader.py` | Read-only access: nothing can be changed or reached outside, the time limit, sharing the lock with runs |
 | `tests/test_ingest.py` | Bulk load idempotency, crash resume, reference data, conditional download |
 | `tests/test_ingest_recovery.py` | 304 after failed or filtered loads, M0 upgrade, facts added to known filings |
 | `tests/test_schema.py` | Migrations: fresh, legacy adoption, new, failing, newer-than-code |

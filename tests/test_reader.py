@@ -1,0 +1,145 @@
+"""Reading the live database without being able to change it, or to cost a scheduled run its night."""
+import builtins
+import hashlib
+import threading
+import time
+
+import pytest
+
+from src import cli, config, ops, reader
+from src.db.schema import connect
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    path = tmp_path / "data" / "edgar.duckdb"
+    path.parent.mkdir()
+    con = connect(str(path))
+    con.executemany("INSERT INTO companies (cik, name, is_financial, is_shell) VALUES (?, ?, false, false)",
+                    [(i, f"Co {i}") for i in range(5)])
+    con.close()
+    monkeypatch.setattr(config, "DATA_DIR", path.parent)
+    monkeypatch.setattr(config, "DB_PATH", path)
+    return path
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def query(capsys, *argv):
+    cli.main(["query", *argv])
+    return capsys.readouterr().out
+
+
+def test_a_query_prints_a_header_and_its_rows(db, capsys):
+    assert query(capsys, "SELECT cik, name FROM companies WHERE cik < 2 ORDER BY cik") == "cik,name\n0,Co 0\n1,Co 1\n"
+
+
+def test_a_long_answer_is_cut_and_says_so(db, capsys):
+    out = query(capsys, "SELECT cik FROM companies ORDER BY cik", "--limit", "2").splitlines()
+    assert out[:3] == ["cik", "0", "1"] and "more rows" in out[3]
+    assert "more rows" not in query(capsys, "SELECT cik FROM companies", "--limit", "5")
+
+
+def test_the_tables_and_their_columns_are_listed(db, capsys):
+    out = query(capsys, "--tables")
+    assert "companies: cik INTEGER, " in out and "prices: " in out
+
+
+@pytest.mark.parametrize("sql", ["INSERT INTO companies (cik, name) VALUES (9, 'x')", "DELETE FROM companies", "DROP TABLE prices",
+                                 "SELECT * FROM read_csv('{dir}/secret.csv')", "COPY companies TO '{dir}/out.csv'",
+                                 "ATTACH '{dir}/new.duckdb'", "SET enable_external_access = true",
+                                 "SET memory_limit = '64GB'"])
+def test_nothing_can_be_changed_or_reached_outside_the_database(db, capsys, sql):
+    (db.parent / "secret.csv").write_text("a\nSECRET\n")
+    before, files = digest(db), sorted(p.name for p in db.parent.iterdir())
+    with pytest.raises(SystemExit, match="query refused"):
+        query(capsys, sql.format(dir=db.parent))
+    assert digest(db) == before and "SECRET" not in capsys.readouterr().out
+    assert set(p.name for p in db.parent.iterdir()) - set(files) <= {".run.lock"}
+
+
+@pytest.mark.parametrize("sql", ["SELECT text FROM filing_sections", 'SELECT * FROM main."Filing_Sections"'])
+def test_the_held_back_10k_text_is_refused(db, capsys, sql):
+    with pytest.raises(SystemExit, match="held back"):
+        query(capsys, sql)
+
+
+@pytest.mark.parametrize("argv", [["stats"], ["query", "SELECT 1"], ["screen", "--as-of", "2024-09-03"]])
+def test_a_reading_command_never_writes_the_database(db, tmp_path, argv):
+    before = digest(db)
+    cli.main(argv + (["--out", str(tmp_path / "screens")] if argv[0] == "screen" else []))
+    assert digest(db) == before
+
+
+def test_a_query_that_runs_too_long_is_stopped(db, capsys, monkeypatch):
+    monkeypatch.setattr(reader, "LIMIT", 0.5)
+    t = time.monotonic()
+    with pytest.raises(SystemExit, match="stopped after 0.5 s"):
+        query(capsys, "SELECT count(*) FROM range(10000000) a, range(10000000) b WHERE a.range + b.range = 7")
+    assert time.monotonic() - t < 10
+
+
+def test_a_read_is_refused_while_a_run_holds_the_lock(db, capsys):
+    with ops.run_lock(db.parent / ".run.lock"), pytest.raises(SystemExit, match="try again later"):
+        query(capsys, "SELECT 1")
+
+
+def test_two_reads_can_share_the_lock(db, capsys):
+    with ops.run_lock(db.parent / ".run.lock", shared=True):          # another process reading
+        assert query(capsys, "SELECT 1 AS one") == "one\n1\n"
+
+
+def test_a_scheduled_run_waits_for_a_read_to_end(db, monkeypatch):
+    monkeypatch.setattr(config, "VAULT_DIR", None)
+    monkeypatch.setitem(cli.RUN_STEPS, "daily", [["stats"]])
+    inside, done = threading.Event(), []
+
+    def read():
+        with reader.reading():
+            inside.set()
+            time.sleep(1.5)
+            done.append("read")
+    t = threading.Thread(target=read)
+    t.start()
+    inside.wait()
+    cli.main(["run", "daily"])
+    assert done == ["read"]
+    t.join()
+    con = connect(str(db))
+    assert con.execute("SELECT status FROM run_log").fetchall() == [("ok",)]
+
+
+def test_a_run_waits_longer_than_any_read_can_last():
+    assert cli.READ_WAIT > reader.LIMIT + 10
+
+
+def test_the_answer_is_printed_after_the_lock_is_free(db, monkeypatch):
+    real, free = builtins.print, []
+
+    def spy(*a, **k):                       # a reader that stops reading its pipe must not hold the lock
+        with ops.run_lock(db.parent / ".run.lock"):
+            free.append(True)
+        real(*a, **k)
+    monkeypatch.setattr(builtins, "print", spy)
+    cli.main(["query", "SELECT 1"])
+    assert free
+
+
+def test_a_database_older_than_the_code_is_named_not_migrated(db, capsys):
+    con = connect(str(db))
+    con.execute("DELETE FROM schema_migrations WHERE version = (SELECT max(version) FROM schema_migrations)")
+    con.close()
+    before = digest(db)
+    with pytest.raises(SystemExit, match="next scheduled run"):
+        query(capsys, "SELECT 1")
+    assert digest(db) == before
+
+
+def test_no_database_is_said_and_none_is_made(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "edgar.duckdb")
+    with pytest.raises(SystemExit, match="no database"):
+        query(capsys, "SELECT 1")
+    assert not (tmp_path / "edgar.duckdb").exists()
