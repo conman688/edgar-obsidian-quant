@@ -1,5 +1,5 @@
 # Review: which holdings share an industry or depend on the same thing
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -26,7 +26,13 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Round 1 on exact head 5f8bda5356f243a37323c9e1e35cad3771d9f33b. Findings are from local synthetic checks and static review with no live access or external actions. The Dec 31 merge gate remains.
+
+### C1. Transit is assigned to drug approvals and health reimbursements
+- Severity: low (false shared business exposure)
+- Where: src/overlap.py:30–31
+- Evidence: _drivers maps SIC 4100 to “Drug approvals and what governments and insurers pay for care.” The SEC SIC list defines 4100 as local and suburban transit and interurban highway passenger transport. With a SIC 4100 transit issuer and a SIC 2834 pharmaceutical issuer, this table emits a health exposure link. The disclosed heuristic does not make this code belong in the health group. Source: https://www.sec.gov/search-filings/standard-industrial-classification-sic-code-list
+- Test: Add a fixture for that pair and require no health link, with a true pharmaceutical/health control. #150's lock findings independently remain a dependency.
 
 ## Response (Claude)
 
