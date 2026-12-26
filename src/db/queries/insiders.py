@@ -222,24 +222,9 @@ NOT_SHARES_RE = (r"PREFERRED|RESTRICTED STOCK UNIT|\bRSUS?\b|\bUNITS?\b.*\b(PERF
                  r"\bNOTES?\b|DEBENTURE|\bRIGHTS?\b")
 
 
-def insider_stake_sql() -> str:
-    """Per issuer, the officer or director holding the most non-derivative shares known at $as_of.
-    Binds $as_of. Informational only (AGENTS.md, M12 signals).
-
-    A holding is read from the owner's newest filing for the issuer (by period of report, so a
-    late 4/A for an old trade is not "newest"; filings sharing that period all count), never from
-    older filings: a Form 4 lists the accounts it reports, and an account closed since (a GRAT that
-    paid out) never files a final zero row. Within that day, the last row per account (direct,
-    or each indirect nature, per security title) is summed. Live check (2026-12-05): a last row
-    per account over all history put G-III's CEO at 82% (12% on the newest filing) and doubled
-    Bezos when the title's spacing changed.
-
-    `shares_today` is on today's split basis (split_factor after the holding's date), so holders
-    filed before and after a split compare. `share_class`: a title naming a class (Class A, CL B).
-    Rows whose title is not shares (NOT_SHARES_RE: units, preferred, options) are left out.
-    Holders with no filing in STAKE_RECENT_DAYS are left out; 10%-owners that are neither officer
-    nor director are left out. Ties go to the lower owner_cik.
-    """
+def _owner_holdings_ctes() -> str:
+    """Per issuer and owner, the shares held after the owner's newest filing (CTE `owner`; the rules are
+    insider_stake_sql's). Binds $as_of."""
     return f"""
     WITH f AS (
         SELECT *, least(coalesce(txn_date, filed), filed) AS held_on   -- a later trade date is a typo
@@ -266,11 +251,48 @@ def insider_stake_sql() -> str:
                sum(shares_owned_following * split_factor(issuer_cik, held_on)) AS shares_today,
                bool_or(regexp_matches(upper(coalesce(security_title, '')), '{SHARE_CLASS_RE}')) AS share_class
         FROM acct GROUP BY issuer_cik, owner_cik
-    )
+    )"""
+
+
+def insider_stake_sql() -> str:
+    """Per issuer, the officer or director holding the most non-derivative shares known at $as_of.
+    Binds $as_of. Informational only (AGENTS.md, M12 signals).
+
+    A holding is read from the owner's newest filing for the issuer (by period of report, so a
+    late 4/A for an old trade is not "newest"; filings sharing that period all count), never from
+    older filings: a Form 4 lists the accounts it reports, and an account closed since (a GRAT that
+    paid out) never files a final zero row. Within that day, the last row per account (direct,
+    or each indirect nature, per security title) is summed. Live check (2026-12-05): a last row
+    per account over all history put G-III's CEO at 82% (12% on the newest filing) and doubled
+    Bezos when the title's spacing changed.
+
+    `shares_today` is on today's split basis (split_factor after the holding's date), so holders
+    filed before and after a split compare. `share_class`: a title naming a class (Class A, CL B).
+    Rows whose title is not shares (NOT_SHARES_RE: units, preferred, options) are left out.
+    Holders with no filing in STAKE_RECENT_DAYS are left out; 10%-owners that are neither officer
+    nor director are left out. Ties go to the lower owner_cik.
+    """
+    return f"""{_owner_holdings_ctes()}
     SELECT issuer_cik, owner_cik, owner_name, filed, shares_today, share_class,
            CASE WHEN officer THEN coalesce(nullif(trim(officer_title), ''), 'Officer') ELSE 'Director' END AS title
     FROM owner WHERE officer OR director
     QUALIFY row_number() OVER (PARTITION BY issuer_cik ORDER BY shares_today DESC, owner_cik) = 1
+    """
+
+
+def buyer_stakes_sql(window_days: int) -> str:
+    """Per issuer in $ciks and buyer: open-market purchases of the window (conviction_buys_sql) beside the
+    shares held after the buyer's newest filing. `shares` and `held` are on today's split basis. `held` is
+    NULL when no holding is known. Binds $as_of and $ciks. Informational only."""
+    return f"""{_owner_holdings_ctes()},
+    b AS (
+        SELECT issuer_cik, owner_cik, sum(usd) AS usd, sum(shares * split_factor(issuer_cik, txn_date)) AS shares
+        FROM ({conviction_buys_sql(window_days)}) WHERE list_contains($ciks, issuer_cik)
+        GROUP BY issuer_cik, owner_cik
+    )
+    SELECT b.issuer_cik AS cik, b.owner_cik, b.usd, b.shares, owner.shares_today AS held
+    FROM b LEFT JOIN owner USING (issuer_cik, owner_cik)
+    ORDER BY b.issuer_cik, b.usd DESC, b.owner_cik
     """
 
 

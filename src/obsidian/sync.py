@@ -27,6 +27,7 @@ from src.forensics import STALE_FY_DAYS, assess, forensics
 from src.journal import REVIEW_DAYS, read_journals, since, snapshot, to_date
 from src.obsidian.writer import PersonRegistry, create_note, slug, split_note, upsert_note
 from src.redline import related_party_redline, risk_factor_redline
+from src.research import research
 from src.tone import load_lists
 from src import config
 from src.ingestion.macro import macro_regime
@@ -338,6 +339,7 @@ def sync_vault(con: duckdb.DuckDBPyConnection, vault: Path, as_of: date, filters
     related = related_party_redline(con, sorted(by_cik), as_of)
     rp_tenks = {a: cik for cik, x in related.items() for a in (x["accn"], x["prior_accn"]) if a}
     forensic = forensics(con, sorted(by_cik), as_of, policy)
+    numbers = research(con, list(by_cik.values()), as_of, policy)
     accns = ({a for r in by_cik.values() for s in r["sources"] or [] for a in s["accns"]} | {a for a, _ in lots}
              | set(tenks) | set(rp_tenks) | {a for f in forensic.values() for a in f["accns"]})
     filing_link = {a: _note_path(filings_idx, vault / "Filings", a, a, "filing").stem for a in sorted(accns)}
@@ -464,6 +466,7 @@ def sync_vault(con: duckdb.DuckDBPyConnection, vault: Path, as_of: date, filters
             env.get_template("company.md.j2").render(c={**r, "as_of": as_of}, buys=mine, sells=sold, events_8k=events_8k.get(cik, []),
                                                        window=filters.insider_window_days, filing_link=filing_link,
                                                        rl=rl, fx=fx, fa=fa, rp=rp, stale_days=STALE_FY_DAYS,
+                                                       rs=numbers[cik], people=person_link,
                                                        tone_installed=lists is not None,
                                                        new_shown=NEW_SHOWN,
                                                        removed_shown=REMOVED_SHOWN))

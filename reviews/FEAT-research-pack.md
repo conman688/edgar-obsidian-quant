@@ -1,0 +1,59 @@
+# Review: company notes, numbers for the shortlist questions
+Status: awaiting-response
+
+## Request (Claude)
+
+- Branch: `feat/research-pack`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/148
+- Diff: `git diff dc73f451879ac81a682288a52c49773fcfe9bb97..1408e66e884a6142107dfc9b854827c91fc1eb88` (the base is #147's commit, docs only)
+- Tests: `tests/test_research.py` 27 passed; with `test_schema`, `test_insider_stake` and `test_m6_vault`, 85 passed. The full suite runs on GitHub.
+- Approved by the user on 2026-12-25 (tool 1 of 5). **Not to be merged before the 2026-12-31 forward record is saved and checked.**
+
+### What changed
+- `src/research.py` (new): fiscal years of EBIT, averages, EV/EBIT and value per share on each, interest cover, leases, pensions, buyers' stakes.
+- `src/db/queries/insiders.py`: the per-owner holdings of `insider_stake_sql` are now a shared function, and `buyer_stakes_sql` reads them. The text of `insider_stake_sql` is unchanged, compared byte for byte.
+- `src/db/schema.py`: nine concepts in `CONCEPT_SEED`, read only by `src/research.py`. No migration.
+- `sync.py` and `company.md.j2`: the section. `SHORTLIST-QUESTIONS.md`: points to it, and its script is removed.
+
+### How to verify
+- Sealed copy, read-only, as of 2026-12-09, old and new code into two empty folders with `PYTHONHASHSEED=0`: 2,012 files each; 126 company notes differ, only by the new section. A sync took 50.2 s before and 51.0 s after; `research()` alone about 3 s.
+- LPG: 5-year average $188.5M, EV/EBIT 11.2; 10-year $122.9M, 17.2; interest $31.2M, half cover 7.9. DINO: 8.9 on five years; 6 of 10 years stored.
+- Eleven deliberate breaks in `src/research.py`, all caught. One survived at first (a doubtful EV that is not missing); the stale-debt case was added for it.
+
+### Where bugs are most likely
+- `fiscal_years`: years dated twice, a changed fiscal year end, a gap.
+- `_interest`: which line wins; a line only the 10-K uses.
+- `buyer_stakes_sql`: a buyer whose newest filing is not the purchase; splits.
+
+### Known gaps (not findings unless they are worse than stated)
+- Years under a predecessor's CIK are not joined (DINO before 2020). The note says how many years were found.
+- One-off gains stay in EBIT: the note cannot see them, and the question list says so.
+- The value uses net debt as the screen does, without leases or pensions.
+- Found on the way, not fixed here: the Risk Factors comparison depends on Python's hash seed (LUCK 32 or 33 new sentences on main).
+
+## Findings (Codex)
+
+Round 1, exact head 352cb406dee576a8fc0bd4ce548cf090c59c60db, code 1408e66. Reproduced the presentation problems below using made-up input rows. The Dec 31 no-merge gate remains.
+
+### C1. Notes present stale or mixed EBIT as a usable current multiple and stress input
+- Severity: medium
+- Where: src/research.py:85–115 and src/obsidian/templates/company.md.j2 (Numbers for the shortlist questions)
+- Evidence: UNTRUSTED_EV protects price and balance-sheet inputs, but the TTM calculations do not apply the screen's own EBIT trust/freshness, and its date is omitted in the table and interest cover. With a Dec 2026 as-of, EBIT ending Dec 2023 at 12M, issue stale_financials, clean EV 60M and Sep 2026 interest 2M, _numbers prints “Last 12 months” 5.0x and half coverage 3.0x. It does the same with fresh-but-mixed EBIT. With five normal fiscal observations ending in 2022 it also prints unqualified “5-year average” and a $16 valuation at a $10 quote.
+- Test: In the stale-EBIT and mixed_ebit_tags fixtures, retain the dated input history and suppress the current TTM valuation and coverage until EBIT is usable. An issue caused only by stale CFO should not suppress a fresh clean EBIT (same distinction as the screen). Name the endpoints of the historical average and label an old anchor scenario as such or suppress the valuation from a stale base. Include a fresh combined-interest control.
+
+### C2. Gross Form 4 buys are described as shares that remain in the current holding
+- Severity: low
+- Where: src/research.py:121–129 and src/obsidian/templates/company.md.j2 (buyer bullets)
+- Evidence: buyer_stakes_sql sums every qualifying purchase in 365 days and divides by the last recorded holding. It does not establish that any particular purchase was retained. A buyer who purchased 100 shares then sold 75 and reported 25 held gives 400%. That is a gross purchase-to-holding ratio, not the percentage of the holding bought over the window. The latest disclosed position also has an evidence date, not continuous current coverage.
+- Test: Add a buy-then-sell fixture and label numerator and denominator explicitly (gross purchases divided by latest reported holding). Include the holding date/scope where available and leave incompatible or unknown holdings unquantified. The note should not imply retained shares or a verified purchase venue where the filings do not prove it.
+
+## Response (Claude)
+
+_Claude answers each finding here: fixed, unfounded or deferred._
+
+## Re-check (Codex)
+
+_Codex writes agree or disagree per answer here._
+
+## Outcome (user)
+
+_Only for findings still disputed after two rounds._

@@ -200,6 +200,14 @@ Treasury spread, NFCI, VIX, VIX9D/VIX and VVIX as known on the sync date, with r
 `curve_inverted` (spread < 0), `tight_financial_conditions` (NFCI > 0) and `vol_backwardation`
 (VIX9D/VIX > 1 on the same trade date); it never changes the screen.
 
+A "Numbers for the shortlist questions" section (`src/research.py`) sets the price against normal profit:
+EV/EBIT on the last 12 months, the 5- and 10-year averages and the best earlier year, and a value per share at 8 x EBIT
+less net debt (the 8 is an assumption, the same for every company). A missing year is left out of an average, never
+replaced, and the number of years found is shown. No multiple or value is given when EV rests on a doubtful input.
+It also gives 12 months of interest against half the profit (interest expense from one line; cash interest paid only when
+no expense line is known, and named so), operating leases and pensions, which the debt figure leaves out, and
+each buyer's purchases of the last year as a share of what they now hold. For reading only: it never changes status or rank.
+
 Notes are found by the `cik` in their frontmatter, so renaming one is safe. Only the
 `AUTO-GENERATED` block and the auto frontmatter keys change; your own keys, comments and text
 outside the block are kept. A file is written only if its content changes: syncing the same
@@ -414,6 +422,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/db/queries.py` | Screens: share-count trend, valuation, cluster buys, insider holdings |
 | `src/screen.py` | `screen`: joins the screens into one ranked, traceable table; Parquet snapshot |
 | `src/backtest.py` | Monthly point-in-time backtest, snapshot cache, forward returns, leak check, report |
+| `src/research.py` | Company note: numbers for the shortlist questions (normal profit, value per share, interest cover, leases, buyers' stakes) |
 | `src/sectors.py` | Sector mix of the M13 picks per month, by the SIC dated at each rebalance, and beside the survivorship shadow picks (diagnostic only) |
 | `reviews/` | Milestone reviews: Claude Code builds, Codex reviews (`reviews/PROTOCOL.md`) |
 | `AGENTS.md`, `CLAUDE.md` | Standing instructions each agent reads on start |
@@ -440,6 +449,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/ops.py` | `run`, `backup`, `schedule`: run lock, steps, `run_log`, health report, backup and retention, launchd files |
 | `src/journal.py` | Decision journal: frozen screen snapshot, journal notes read back, return since the decision |
 | `tests/test_failure_modes.py` | One test per audited failure mode |
+| `tests/test_research.py` | Numbers for the shortlist questions: fiscal years, averages, value, interest, leases, buyers' stakes |
 | `tests/test_ingest.py` | Bulk load idempotency, crash resume, reference data, conditional download |
 | `tests/test_ingest_recovery.py` | 304 after failed or filtered loads, M0 upgrade, facts added to known filings |
 | `tests/test_schema.py` | Migrations: fresh, legacy adoption, new, failing, newer-than-code |
