@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import csv
 import email.utils
 import functools
+import io
 import json
 import shutil
 import sys
@@ -27,7 +29,9 @@ from datetime import time as clock_time
 from pathlib import Path
 from typing import Callable
 
-from src import backtest, config, ops
+import duckdb
+
+from src import backtest, config, ops, reader
 from src.db.pit import concept_sql
 from src.db.schema import connect
 from src.ingestion import (companyfacts, events_8k, factors, form4_sources, form13f, form144, form_index,
@@ -39,6 +43,7 @@ from src.ingestion.related_party import fetch_related_party
 from src.journal import REVIEW_DAYS
 from src.obsidian.sync import sync_vault, vault_ciks, write_journal
 from src.obsidian.writer import upsert_note
+from src.overlap import overlaps, render as render_overlap
 from src.screen import Filters, screen, write_parquet
 
 
@@ -50,6 +55,11 @@ def _client() -> SecClient:
 
 def _db(con=None):
     return connect(str(config.DB_PATH)) if con is None else con
+
+
+def _read(con=None):
+    """The connection a run passes on, or the live database opened for reading only."""
+    return reader.reading() if con is None else contextlib.nullcontext(con)
 
 
 def _fetch_zip(url: str, name: str, local: str | None,
@@ -446,22 +456,59 @@ def _resolve_cik(con, ident: str) -> int:
 
 
 def cmd_facts(args, con=None) -> None:
-    con = _db(con)
-    cik = _resolve_cik(con, args.ident)
-    rows = con.sql(
-        f"SELECT period_kind, period_start, period_end, value, tag, form, filed, accn "
-        f"FROM ({concept_sql(args.policy)}) WHERE cik = $cik "
-        f"ORDER BY period_end DESC, period_kind LIMIT $limit",
-        params={"as_of": args.as_of, "concept": args.concept, "cik": cik, "limit": args.limit},
-    ).fetchall()
+    with _read(con) as con:
+        cik = _resolve_cik(con, args.ident)
+        rows = con.sql(
+            f"SELECT period_kind, period_start, period_end, value, tag, form, filed, accn "
+            f"FROM ({concept_sql(args.policy)}) WHERE cik = $cik "
+            f"ORDER BY period_end DESC, period_kind LIMIT $limit",
+            params={"as_of": args.as_of, "concept": args.concept, "cik": cik, "limit": args.limit},
+        ).fetchall()
     if not rows:
         print("no facts")
     for kind, start, end, value, tag, form, filed, accn in rows:
         print(f"{kind:<10} {start} {end} {value:>20,.0f}  {form:<7} filed {filed}  {tag}  {accn}")
 
 
+def cmd_query(args) -> None:
+    """One SQL question to the live database, answered as CSV (src/reader.py)."""
+    if args.tables == bool(args.sql):
+        sys.exit("give one SQL statement, or --tables")
+    if args.sql and "filing_sections" in args.sql.lower():
+        sys.exit("filing_sections is held back: 10-K text filed from 2021 to 2025 is kept unread for the "
+                 "filing-language test. Risk Factors changes are in the company's note.")
+    sql = args.sql or ("SELECT table_name || ': ' || string_agg(column_name || ' ' || data_type, ', ' ORDER BY column_index) "
+                       "FROM duckdb_columns() WHERE NOT internal GROUP BY table_name ORDER BY table_name")
+    with _read() as con:
+        try:
+            cur = con.execute(sql)
+            names, rows = [c[0] for c in cur.description or []], cur.fetchmany(args.limit + 1)
+        except duckdb.InterruptException:
+            raise
+        except duckdb.Error as e:
+            sys.exit(f"query refused: {e}")
+    if args.tables:
+        print("\n".join(r[0] for r in rows))
+        return
+    out = io.StringIO()
+    csv.writer(out, lineterminator="\n").writerows([names, *rows[:args.limit]])
+    print(out.getvalue() + (f"... more rows; showing {args.limit} (--limit)\n" if len(rows) > args.limit else ""), end="")
+
+
+def cmd_overlap(args) -> None:
+    if len(args.tickers) < 2:
+        sys.exit("give two or more tickers")
+    with _read() as con:
+        o = overlaps(con, args.tickers)
+    print(render_overlap(o))
+
+
 def cmd_stats(args, con=None) -> None:
-    con = _db(con)
+    with _read(con) as con:
+        _print_stats(con)
+
+
+def _print_stats(con) -> None:
     for label, sql in [
         ("facts", "SELECT count(*) FROM xbrl_facts"),
         ("companies with facts", "SELECT count(DISTINCT cik) FROM xbrl_facts"),
@@ -509,11 +556,11 @@ def _usd(v) -> str:
 
 
 def cmd_screen(args, con=None) -> None:
-    con = _db(con)
     filters = Filters(min_drawdown=args.min_drawdown, max_ev_ebit=args.max_ev_ebit,
                       max_net_debt_to_mcap=args.max_net_debt, insider_window_days=args.insider_days)
     t0 = time.perf_counter()
-    table = screen(con, args.as_of, filters, args.policy).to_arrow_table()
+    with _read(con) as con:
+        table = screen(con, args.as_of, filters, args.policy).to_arrow_table()
     seconds = time.perf_counter() - t0
     path = write_parquet(table, args.as_of, filters, Path(args.out), args.policy)
     rows = table.to_pylist()
@@ -760,6 +807,9 @@ FORWARD_REPORTS = "reports"
 # How long `run forward` (22:30) waits for a run that holds the lock, such as a daily still running:
 # a month-end not recorded on the day is lost, and the wait still leaves the copy and record to 23:30.
 FORWARD_LOCK_WAIT = 60 * 60
+# How long the weekly and daily wait for the lock: longer than any read of the database (reader.LIMIT), so a
+# question asked at 20:59 delays the daily and never costs its night.
+READ_WAIT = 120
 
 
 def _forward_not_ready(con, today: date) -> str | None:
@@ -876,7 +926,7 @@ def cmd_run(args) -> None:
     today = date.today()
     ops.raise_open_files()
     try:
-        with ops.run_lock(config.DATA_DIR / ".run.lock"):
+        with ops.run_lock(config.DATA_DIR / ".run.lock", wait=READ_WAIT):
             b = None
             if args.job == "weekly":
                 b = ops.backup(config.DB_PATH, Path(args.backup_dir) if args.backup_dir else config.BACKUP_DIR, today)
@@ -1064,6 +1114,16 @@ def build_parser() -> argparse.ArgumentParser:
     j.add_argument("--review-days", type=int, default=REVIEW_DAYS, help="days until the review")
     j.add_argument("--vault", help="vault folder (default: EOQ_VAULT_DIR)")
     j.set_defaults(func=cmd_journal)
+
+    q = sub.add_parser("query", help="one read-only SQL question to the live database, answered as CSV")
+    q.add_argument("sql", nargs="?", help="one SQL statement (DuckDB)")
+    q.add_argument("--tables", action="store_true", help="list the tables and their columns")
+    q.add_argument("--limit", type=int, default=200, help="most rows to print")
+    q.set_defaults(func=cmd_query)
+
+    ov = sub.add_parser("overlap", help="which of these holdings share an industry or depend on the same thing")
+    ov.add_argument("tickers", nargs="+", help="what you own, e.g. DINO LPG GIII; nothing is stored")
+    ov.set_defaults(func=cmd_overlap)
 
     st = sub.add_parser("stats", help="row counts and health checks")
     st.set_defaults(func=cmd_stats)
