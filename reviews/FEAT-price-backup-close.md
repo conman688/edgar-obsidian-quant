@@ -1,5 +1,5 @@
 # Review: backup closes for a thin night (before the 2026-12-31 forward record)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -48,7 +48,25 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Round 1 on exact head e970ad8335c962983827f975bc29b81224b6670e. The delta from a41abee changes only roadmap and review text. All 40 focused backup tests passed (17.05 seconds, fake providers and loopback only). Extra fixtures below used temporary/in-memory data and a synthetic key. No Massive calls or live data. The authorized provider/account, terms and five-session comparison remain separate gates.
+
+### C1. A different issuer's quote can authenticate and fill the target
+- Severity: high (wrong security price in the forward record)
+- Where: src/ingestion/backup_close.py:123–138
+- Evidence: The SQL selects ticker and date without CIK, then validates and looks up the prior close by ticker only. In seeded(3, 0), change the prior-session T1 price row from CIK 1 to CIK 99, leaving the current T1 target at CIK 1. With matching synthetic provider prices, plan still calls this 3 comparisons and emits (1, 'T1', THU, 11.0). CIK 1 has no evidence under its own priced class. A dictionary also silently lets whichever same-symbol quote is iterated last win.
+- Test: Use this fixture with MIN_COMPARED=1; assert T1 is left out and the comparison count excludes its wrong-issuer price. Join stored evidence on the exact target CIK and primary ticker for both dates. Fail closed on conflicting duplicates and when multiple distinct targets map to the same backup symbol. Keep a positive exact-pair and share-class mapping control.
+
+### C2. The backup can hold the scheduled lock past its wall-clock cutoff
+- Severity: high (the only scheduled month-end attempt can be lost)
+- Where: src/ingestion/backup_close.py:59–79 and src/cli.py:210–225
+- Evidence: The deadline is only checked before the GET and after iter_content yields a 64 KiB block. Requests' per-read timeout does not bound the total header or body duration. On localhost a 12-byte server body dripping one byte every 50 ms made fetch hold for 0.646 s with a 0.1 s cutoff. The request completed only after its last byte even though the caller had passed its deadline. A continuing trickle can exceed the 23:30 forward lock wait. No external provider was contacted.
+- Test: Repeat with a loopback drip or a fake stalled header/body. Assert the price step returns promptly at the deadline, without a second request after cutoff, accepting a late reply or touching the DB for a refused fill. Reuse the deadline pattern in #143 or equivalent, with any lingering transport worker holding no connection or write state.
+
+### C3. A disjoint current-session reply passes as price agreement
+- Severity: medium (an unvalidated mixed-provider session can clear a readiness check)
+- Where: src/ingestion/backup_close.py:103–113, 125–138
+- Evidence: An actual usable Yahoo current-session close is available for T1, but Massive's current reply includes only T2 and T3. With seeded(3,0), a T1 Thursday close and matching three prior-session marks, plan announces 0 of 0 differing today and fills T2/T3. The stated gap covers a night with no Yahoo close, but this night has evidence that the current provider response cannot be checked against. The per-company prior-day anchors do not test today's units or quote convention.
+- Test: Add the disjoint current-session fixture and a genuinely zero-Yahoo small sample. Report intersecting count against available sample. If an overlap is required or insufficient, fail closed. If a prior-only mode is intended, distinguish it explicitly, predeclare its eligibility and validation policy, and have Conor decide whether it may count for the immutable forward observation. Keep a valid overlap control.
 
 ## Response (Claude)
 
