@@ -353,6 +353,23 @@ company note keeps its own close date (`price_date`) and sources. The screen's f
 apply as on any day: a close more than 7 days old quarantines the company (`stale_price`).
 Journal notes are never rewritten.
 
+Phone alerts (`src/alerts.py`) are off until `.env` has `EOQ_ALERT_LIST="Quant alerts"`. After a scheduled run
+the Mac then adds one reminder to that list in its Reminders app, and iCloud shows it on the phone; the Mac and
+the phone must share an iCloud account with Reminders on. An alert says when a run failed, crashed or did not
+start, when more than 1% of the companies have no close for the session, when the published shortlist changes,
+and when 3 or more insiders of a screened company have bought $1M or more in 30 days. The weekly always sends
+one, so a Saturday without an alert means the alerts or the runs have stopped: a Mac that is off cannot say so.
+An alert never changes a run or its exit code. One that could not be sent is printed in the log, and its
+news goes out with the next run (`data/alerts.json` holds what was last told). To set it up, add the line to
+`.env`, then start the forward job on any day that is not a month-end, and allow access to Reminders when the
+Mac asks:
+
+```bash
+launchctl kickstart gui/$(id -u)/com.edgar-obsidian-quant.forward
+```
+
+The phone should show "Phone alerts are on." within a few minutes; if not, read `data/logs/forward.log`.
+
 Backups: set `EOQ_BACKUP_DIR` to a folder on another disk, for example
 `/Volumes/External/edgar-obsidian-quant-backups`. The weekly run copies the database there as
 `edgar-YYYY-MM-DD.duckdb` and checks the copy (it opens and has the same number of loaded
@@ -413,6 +430,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/db/pit.py` | Point-in-time resolution (`filed <= as_of`), tag fallback ladder, TTM |
 | `src/db/queries.py` | Screens: share-count trend, valuation, cluster buys, insider holdings |
 | `src/screen.py` | `screen`: joins the screens into one ranked, traceable table; Parquet snapshot |
+| `src/alerts.py` | Phone alerts after a scheduled run, through the Mac's Reminders app (off by default) |
 | `src/backtest.py` | Monthly point-in-time backtest, snapshot cache, forward returns, leak check, report |
 | `src/sectors.py` | Sector mix of the M13 picks per month, by the SIC dated at each rebalance, and beside the survivorship shadow picks (diagnostic only) |
 | `reviews/` | Milestone reviews: Claude Code builds, Codex reviews (`reviews/PROTOCOL.md`) |
@@ -440,6 +458,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/ops.py` | `run`, `backup`, `schedule`: run lock, steps, `run_log`, health report, backup and retention, launchd files |
 | `src/journal.py` | Decision journal: frozen screen snapshot, journal notes read back, return since the decision |
 | `tests/test_failure_modes.py` | One test per audited failure mode |
+| `tests/test_alerts.py` | Phone alerts: what each run says, when it stays quiet, resending, and that an alert never breaks a run |
 | `tests/test_ingest.py` | Bulk load idempotency, crash resume, reference data, conditional download |
 | `tests/test_ingest_recovery.py` | 304 after failed or filtered loads, M0 upgrade, facts added to known filings |
 | `tests/test_schema.py` | Migrations: fresh, legacy adoption, new, failing, newer-than-code |
