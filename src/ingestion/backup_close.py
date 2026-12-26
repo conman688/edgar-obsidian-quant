@@ -4,7 +4,8 @@ Source (docs read 2026-12-24): GET /v2/aggs/grouped/locale/us/market/stocks/{dat
 every US stock for one session in one answer; a free key allows 5 requests a minute. Massive says its
 close "usually equals the official close but is calculated separately and can differ", so nothing is
 taken on trust. Each night's answer is used only if it agrees with the closes Yahoo did send, and each
-company's only if its own previous close agrees and tonight's is a plausible next one.
+company's only if its own previous close agrees and tonight's is a plausible next one. A night on which
+Yahoo sent fewer than MIN_TONIGHT closes cannot be checked, so it is not filled.
 
 It adds a close where a company has no row for the session. It never changes a row, never fills a past
 session, and leaves price_status alone, so the next normal refresh asks Yahoo for the same days and
@@ -16,6 +17,7 @@ import json
 import math
 import os
 import re
+import threading
 import time
 from collections import Counter
 from datetime import date, datetime, timedelta
@@ -25,14 +27,17 @@ import duckdb
 import requests
 
 from src.db.calendar import last_session
-from src.ingestion.prices import BACKUP_SOURCE, USABLE, universe
+from src.ingestion.prices import BACKUP_SOURCE, universe
 
 API = "https://api.massive.com/v2/aggs/grouped/locale/us/market/stocks/"
 USER_AGENT = "edgar-obsidian-quant research script"        # generic: never the SEC User-Agent
 MAX_BYTES = 20_000_000                                     # an answer is about 1.5 MB
 
-# Fixed before the first request to Massive (2026-12-24). Two closes agree within a cent or 0.1%.
+# Fixed before the first request to Massive (2026-12-24; MIN_TONIGHT and MIN_SHARE 2026-12-26, still
+# before it). Two closes agree within a cent or 0.1%.
 MIN_COMPARED = 3000        # companies with both closes for the previous session
+MIN_TONIGHT = 20           # and for tonight's: on the thinnest night so far (2026-12-22) Yahoo sent 50
+MIN_SHARE = 0.9            # and of the companies with a Yahoo close for a session, the share Massive must also have
 MAX_OFF = 0.005            # of those compared, at most this share may disagree (one company is always allowed)
 MAX_FAR = 0.001            # and at most this share by more than FAR
 FAR = 0.02
@@ -57,13 +62,34 @@ def symbol(ticker: str) -> str:
 
 
 def fetch(session: date, adjusted: bool, until: float) -> dict[str, float]:
-    """{symbol: close} for one session, in one request that is given up at `until` (time.time())."""
-    what, body = f"Massive {session}", bytearray()
+    """{symbol: close} for one session, in one request that is given up at `until` (time.time()), as
+    prices._download_until does: requests bounds the wait for each byte, not the answer. A thread left
+    behind only finishes its request; it holds no database connection and nobody reads what it finds."""
+    what, out = f"Massive {session}", {}
+    if time.time() >= until:
+        raise BackupError(f"{what}: no time to ask")
+
+    def work():
+        try:
+            out["closes"] = _read(_get(session, adjusted, until, what), session, adjusted, what)
+        except Exception as e:
+            out["error"] = e
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    while t.is_alive() and (left := until - time.time()) > 0:
+        t.join(min(1, left))        # short: the wall clock can jump
+    if time.time() >= until:
+        raise BackupError(f"{what}: no complete answer in time")
+    if "error" in out:
+        raise out["error"]
+    return out["closes"]
+
+
+def _get(session: date, adjusted: bool, until: float, what: str) -> bytes:
+    body = bytearray()
     try:
         with requests.Session() as s:
             s.trust_env = False                            # a ~/.netrc entry would replace the key's header
-            if time.time() >= until:
-                raise BackupError(f"{what}: no time to ask")
             with s.get(API + session.isoformat(), timeout=(10, 30), allow_redirects=False, stream=True,
                        params={"adjusted": str(adjusted).lower(), "include_otc": "false"},
                        headers={"Authorization": f"Bearer {os.environ['MASSIVE_API_KEY'].strip()}",
@@ -76,7 +102,7 @@ def fetch(session: date, adjusted: bool, until: float) -> dict[str, float]:
                         raise BackupError(f"{what}: no complete answer in time, or too large")
     except requests.RequestException as e:
         raise BackupError(f"{what}: {type(e).__name__}") from None
-    return _read(bytes(body), session, adjusted, what)
+    return bytes(body)
 
 
 def _read(body: bytes, session: date, adjusted: bool, what: str) -> dict[str, float]:
@@ -101,16 +127,29 @@ def _agree(ours: float, theirs: float) -> bool:
 
 
 def _check(ours: dict[str, float], theirs: dict[str, float], session: date, at_least: int) -> str:
-    """What the comparison of a session's closes says, or BackupError if they do not agree well enough."""
-    both = [(p, theirs[symbol(t)]) for t, p in ours.items() if symbol(t) in theirs]
+    """What the comparison of a session's closes says, or BackupError if there is too little to compare
+    or they do not agree well enough. `ours`: Yahoo's, by Massive's symbol."""
+    both = [(p, theirs[s]) for s, p in ours.items() if s in theirs]
     off = sum(not _agree(a, b) for a, b in both)
     far = sum(abs(a - b) > FAR * a for a, b in both)
-    said = f"{off:,} of {len(both):,} companies differ on {session}, {far:,} by over {FAR:.0%}"
-    if len(both) < at_least:
-        raise BackupError(f"only {len(both):,} companies to compare on {session}")
+    if len(both) < max(at_least, MIN_SHARE * len(ours)):
+        raise BackupError(f"only {len(both):,} of {len(ours):,} companies to compare on {session}")
+    said = (f"{off:,} of {len(both):,} companies differ on {session}, {far:,} by over {FAR:.0%} "
+            f"({len(ours):,} had a Yahoo close)")
     if off > max(1, MAX_OFF * len(both)) or far > MAX_FAR * len(both):
         raise BackupError(said)
     return said
+
+
+def _stored(con: duckdb.DuckDBPyConnection, day: date, names: dict[int, str]) -> dict[str, float]:
+    """{Massive's symbol: Yahoo's stored close} for `day`, of the companies in `names` ({cik: ticker}), each
+    under its own CIK and that ticker. `prices` has no key: one with two different closes has none."""
+    found: dict[int, set[float]] = {}
+    for cik, ticker, close in con.execute(
+            "SELECT cik, ticker, close_raw FROM prices WHERE price_date = ? AND source <> ?", [day, BACKUP_SOURCE]).fetchall():
+        if names.get(cik) == ticker:
+            found.setdefault(cik, set()).add(close)
+    return {symbol(names[cik]): c for cik, (c, *other) in found.items() if not other and math.isfinite(c) and c > 0}
 
 
 def plan(con: duckdb.DuckDBPyConnection, session: date, missing: list[str],
@@ -120,22 +159,19 @@ def plan(con: duckdb.DuckDBPyConnection, session: date, missing: list[str],
     makes the company's previous close disagree, and it is left out."""
     prev = last_session(session - timedelta(days=1))
     before, now = fetch(prev, True, until), fetch(session, False, until)
-    targets = {t: cik for cik, t, _ in universe(con)}
-    ours: dict[date, dict[str, float]] = {prev: {}, session: {}}
-    for t, day, close in con.execute(
-            f"SELECT ticker, price_date, close_raw FROM prices WHERE price_date IN (?, ?) AND source <> ? AND {USABLE}",
-            [prev, session, BACKUP_SOURCE]).fetchall():
-        if t in targets:
-            ours[day][t] = close
-    said = _check(ours[prev], before, prev, MIN_COMPARED) + "; " + _check(ours[session], now, session, 0)
+    covered = universe(con)
+    shared = Counter(symbol(t) for _, t, _ in covered)      # two companies under one symbol: which is meant is unknown
+    names = {cik: t for cik, t, _ in covered if shared[symbol(t)] == 1}
+    ours, tonight = _stored(con, prev, names), _stored(con, session, names)
+    said = _check(ours, before, prev, MIN_COMPARED) + "; " + _check(tonight, now, session, MIN_TONIGHT)
     taken = {c for (c,) in con.execute("SELECT cik FROM prices WHERE price_date = ? UNION "
                                        "SELECT cik FROM splits WHERE ex_date = ?", [session, session]).fetchall()}
-    rows = []
-    for t in missing:
-        s, last = symbol(t), ours[prev].get(t)
-        if (t in targets and targets[t] not in taken and last and s in now and s in before
-                and _agree(last, before[s]) and 1 / MAX_MOVE <= now[s] / last <= MAX_MOVE):
-            rows.append((targets[t], t, session, now[s]))
+    rows, wanted = [], set(missing)
+    for cik, t in names.items():
+        s = symbol(t)
+        if (t in wanted and cik not in taken and s in ours and s in now and s in before
+                and _agree(ours[s], before[s]) and 1 / MAX_MOVE <= now[s] / ours[s] <= MAX_MOVE):
+            rows.append((cik, t, session, now[s]))
     return rows, said
 
 

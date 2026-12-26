@@ -39,7 +39,8 @@ locks the database.
   10-K text: a redline compares the latest two 10-Ks with `filed <= as_of`.
 - Prices are stored raw. Shares are multiplied by `split_factor`, prices divided.
 - A backup close (`prices.source = 'massive'`) only ever fills a company with no row for today's session,
-  never changes a Yahoo row or a past session, and is used only after that night's agreement check. The
+  never changes a Yahoo row or a past session, and is used only after that night's agreement check, which
+  needs Yahoo closes of that night (`MIN_TONIGHT`) and compares by CIK and ticker. The
   Massive key goes only to api.massive.com, in a header, and never into an error or log.
 - Missing or stale inputs are named in `issues` and quarantined; they never pass as good values.
 - The SEC User-Agent (it names the user) goes only to SEC hosts. Other sources (FINRA, FRED, Cboe,

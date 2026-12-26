@@ -342,9 +342,11 @@ session's 16:00 New York close does not wait.
 If more than 1% are still missing after that and `MASSIVE_API_KEY` is set, the step asks a second source once:
 Massive's daily market summary, two requests, given up at 23:10 (`src/ingestion/backup_close.py`). Its closes are
 used only if they agree with Yahoo's for the previous session (at least 3,000 companies compared, at most 0.5%
-different, at most 0.1% by more than 2%) and with the closes Yahoo did send that night. A company is filled only
-if it has no row for the session, its own previous close agrees, it has no split that day and the new close is
-within 1.5 times the previous one. Those rows have source `massive`, Health counts them, and Yahoo's own close
+different, at most 0.1% by more than 2%) and with the closes Yahoo did send that night (at least 20), and only if
+Massive has 90% or more of the companies Yahoo has for each. A night on which Yahoo sends fewer than 20 closes is
+therefore not filled. A company is filled only if it has no row for the session, its own previous close (same CIK
+and ticker) agrees, no other company reads as the same Massive symbol, it has no split that day and the new close
+is within 1.5 times the previous one. Those rows have source `massive`, Health counts them, and Yahoo's own close
 replaces them at the next refresh. A past session is never filled, and no problem here fails the step.
 Only after both are complete does it run `sync-vault`, which recomputes the screen. A failed step
 stops the run, so the vault keeps the previous dashboard. On a market holiday the provider has no

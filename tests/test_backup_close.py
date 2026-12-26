@@ -2,8 +2,9 @@
 a night like 12-22 (4,116 of 4,166 missing) would lose the first forward month-end for good."""
 import json
 import threading
+import time
 from datetime import date, datetime, timedelta
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -32,12 +33,13 @@ class Massive:
 
 @pytest.fixture
 def massive(monkeypatch, clock):  # noqa: F811
-    """Turns the backup on with the given answers; three companies are enough to compare."""
+    """Turns the backup on with the given answers; three companies, and one tonight, are enough to compare."""
     def use(answers):
         m = Massive(answers, clock)
         monkeypatch.setenv("MASSIVE_API_KEY", KEY)
         monkeypatch.setattr(backup_close, "time", clock)
         monkeypatch.setattr(backup_close, "MIN_COMPARED", 3)
+        monkeypatch.setattr(backup_close, "MIN_TONIGHT", 1)
         monkeypatch.setattr(backup_close, "fetch", m)
         return m
     return use
@@ -120,8 +122,8 @@ def test_only_the_whole_strict_refresh_uses_the_backup(night, massive):  # noqa:
 def refused(night, massive, capsys, answers, n=3):  # noqa: F811
     con = seeded(n, 0)
     massive(answers)
-    r, _ = night(con, Provider(set()))
-    assert session_rows(con) == [] and r["status"] == "ok" and len(gap(r)) == 1
+    r, _ = night(con, Provider({f"T{n}"}))                            # one close to check tonight's answer against
+    assert session_rows(con) == [(f"T{n}", 11.0, "yahoo")] and r["status"] == "ok" and len(gap(r)) == 1
     out = capsys.readouterr().out
     assert KEY not in out
     return [x for x in out.splitlines() if "backup" in x][-1]
@@ -130,7 +132,7 @@ def refused(night, massive, capsys, answers, n=3):  # noqa: F811
 def test_too_few_companies_to_compare(night, massive, capsys):  # noqa: F811
     a = good()
     del a[WED]["T3"]
-    assert "2 companies" in refused(night, massive, capsys, a)
+    assert "2 of 3 companies" in refused(night, massive, capsys, a)
 
 
 def test_a_previous_session_that_disagrees_stops_it(night, massive, capsys):  # noqa: F811
@@ -143,7 +145,7 @@ def test_a_previous_session_that_disagrees_stops_it(night, massive, capsys):  # 
 def test_one_far_off_close_stops_it_when_that_is_over_a_thousandth(night, massive, capsys):  # noqa: F811
     a = good(400)
     a[WED]["T1"] = 10.3                                               # over 2%
-    refused(night, massive, capsys, a, 400)
+    assert "1 of 400 companies differ on 2026-12-16, 1 by over 2%" in refused(night, massive, capsys, a, 400)
 
 
 def test_tonights_own_closes_must_agree_too(night, massive):  # noqa: F811
@@ -152,6 +154,53 @@ def test_tonights_own_closes_must_agree_too(night, massive):  # noqa: F811
     massive(good(100, close=11.5))                                    # Yahoo says 11.0
     night(con, Provider({"T1", "T2", "T3"}))
     assert [t for t, *_ in session_rows(con)] == ["T1", "T2", "T3"]
+
+
+def yahoo_tonight(con, *ciks, close=11.0):
+    """Yahoo's own close for tonight, for these companies."""
+    for c in ciks:
+        con.execute("INSERT INTO prices VALUES (?, ?, ?, ?, NULL, 'yahoo')", [c, f"T{c}", THU, close])
+    return con
+
+
+def test_an_answer_without_the_companies_yahoo_did_send_tonight_is_refused(massive, clock):  # noqa: F811
+    """Codex C3, #144: T1 is all Yahoo sent; an answer with only T2 and T3 cannot be checked, and is not agreement."""
+    con, a = yahoo_tonight(seeded(3, 0), 1), good()
+    del a[THU]["T1"]
+    massive(a)
+    with pytest.raises(backup_close.BackupError, match="0 of 1 companies to compare on 2026-12-17"):
+        backup_close.plan(con, THU, ["T2", "T3"], clock.now + 60)
+
+
+@pytest.mark.parametrize("sent, used", [(0, False), (19, False), (20, True)])
+def test_a_night_with_too_few_yahoo_closes_to_check_against_is_not_filled(massive, monkeypatch, clock, sent, used):  # noqa: F811
+    """The real limit. Zero is a night on which Yahoo sent nothing at all: yesterday's agreement does not vouch for tonight."""
+    con = yahoo_tonight(seeded(100, 0), *range(1, sent + 1))
+    real = backup_close.MIN_TONIGHT
+    massive(good(100))
+    monkeypatch.setattr(backup_close, "MIN_TONIGHT", real)
+    missing = [f"T{i}" for i in range(sent + 1, 101)]
+    if used:
+        rows_, said = backup_close.plan(con, THU, missing, clock.now + 60)
+        assert len(rows_) == 80 and "0 of 20 companies differ on 2026-12-17" in said
+    else:
+        with pytest.raises(backup_close.BackupError, match=f"only {sent} of {sent} companies to compare"):
+            backup_close.plan(con, THU, missing, clock.now + 60)
+
+
+@pytest.mark.parametrize("day", [WED, THU])
+@pytest.mark.parametrize("held, used", [(90, True), (89, False)])
+def test_an_answer_that_lacks_more_than_a_tenth_of_yahoos_companies_is_refused(massive, clock, day, held, used):  # noqa: F811
+    con, a = yahoo_tonight(seeded(101, 0), *range(1, 101)), good(101)
+    con.execute("DELETE FROM prices WHERE cik = 101 AND price_date = ?", [WED])
+    for i in range(held + 1, 101):
+        del a[day][f"T{i}"]
+    massive(a)
+    if used:
+        assert f"0 of 90 companies differ on {day}" in backup_close.plan(con, THU, ["T101"], clock.now + 60)[1]
+    else:
+        with pytest.raises(backup_close.BackupError, match=f"only 89 of 100 companies to compare on {day}"):
+            backup_close.plan(con, THU, ["T101"], clock.now + 60)
 
 
 @pytest.mark.parametrize("error", [backup_close.BackupError("Massive 2026-12-17: HTTP 429"), ValueError(KEY),
@@ -169,8 +218,8 @@ def test_a_write_that_fails_stores_nothing_and_the_night_goes_on(night, massive,
         found, text = real(*a, **k)
         return found + [(3, "T3", THU, None)], text                   # the last row cannot be stored
     monkeypatch.setattr(backup_close, "plan", twice)
-    r, _ = night(con, Provider(set()))
-    assert session_rows(con) == [] and r["status"] == "ok" and len(gap(r)) == 1
+    r, _ = night(con, Provider({"T1"}))
+    assert [t for t, *_ in session_rows(con)] == ["T1"] and r["status"] == "ok" and len(gap(r)) == 1
 
 
 # --- which companies ---------------------------------------------------------------------------------
@@ -184,17 +233,61 @@ def test_a_company_is_left_empty_unless_its_own_closes_fit(night, massive):  # n
     del a[THU]["T5"], a[WED]["T6"]
     a[THU]["T8"], a[THU]["T9"] = 14.9, 6.7                            # a large move that is allowed
     massive(a)
-    night(con, Provider(set()))
+    night(con, Provider({"T400"}))
     assert {f"T{i}" for i in range(1, 401)} - {t for t, *_ in session_rows(con)} == {"T1", "T2", "T3", "T4", "T5", "T6"}
 
 
 def test_a_company_without_yesterdays_yahoo_close_is_left_empty(massive, clock):  # noqa: F811
-    con = seeded(5, 0)
+    con = yahoo_tonight(seeded(6, 0), 6)
     con.execute("DELETE FROM prices WHERE cik = 4")
     con.execute("UPDATE prices SET source = 'massive' WHERE cik = 5")  # last night's backup is no check on itself
-    massive(good(5))
+    massive(good(6))
     found, _ = backup_close.plan(con, THU, ["T1", "T4", "T5"], clock.now + 60)
     assert [r[1] for r in found] == ["T1"]
+
+
+@pytest.mark.parametrize("day", [WED, THU])
+def test_another_issuers_close_under_the_same_ticker_is_no_evidence(massive, clock, day):  # noqa: F811
+    """Codex C1, #144: the stored T1 close belongs to CIK 99, so CIK 1 has none of its own."""
+    con = yahoo_tonight(seeded(4, 0), 1, 4)
+    con.execute("UPDATE prices SET cik = 99 WHERE ticker = 'T1' AND price_date = ?", [day])
+    if day == WED:
+        con.execute("DELETE FROM prices WHERE ticker = 'T1' AND price_date = ?", [THU])
+    massive(good(4))
+    found, said = backup_close.plan(con, THU, ["T1", "T2", "T3"], clock.now + 60)
+    assert [r[:2] for r in found] == ([(2, "T2"), (3, "T3")] if day == WED else [(1, "T1"), (2, "T2"), (3, "T3")])
+    assert f"0 of {3 if day == WED else 4} companies differ on 2026-12-16" in said
+    assert "0 of 1 companies differ on 2026-12-17" in said            # only T4 is Yahoo's close of a covered company
+
+
+@pytest.mark.parametrize("second, filled", [(10.0, True), (10.005, False), (0.0, False)])
+def test_two_stored_closes_that_differ_are_no_evidence(massive, clock, second, filled):  # noqa: F811
+    """`prices` has no key: a second row for a company and day is possible, and neither may win by luck."""
+    con = yahoo_tonight(seeded(5, 0), 5)
+    con.execute("INSERT INTO prices VALUES (1, 'T1', ?, ?, NULL, 'yahoo')", [WED, second])
+    massive(good(5))
+    found, said = backup_close.plan(con, THU, ["T1", "T2"], clock.now + 60)
+    assert [r[1] for r in found] == (["T1", "T2"] if filled else ["T2"])
+    assert f"0 of {5 if filled else 4} companies differ on 2026-12-16" in said
+
+
+def rename(con, cik, ticker):
+    con.execute("UPDATE tickers SET ticker = ? WHERE cik = ?", [ticker, cik])
+    con.execute("UPDATE companies SET tickers = ? WHERE cik = ?", [[ticker], cik])
+    con.execute("UPDATE prices SET ticker = ? WHERE cik = ?", [ticker, cik])
+
+
+def test_a_share_class_is_filled_but_not_when_two_companies_read_as_one_symbol(massive, clock):  # noqa: F811
+    con, a = yahoo_tonight(seeded(6, 0), 6), good(6)
+    rename(con, 1, "BF-B")
+    for day in a:
+        a[day]["BF.B"] = a[day].pop("T1")
+    massive(a)
+    ask = lambda missing: backup_close.plan(con, THU, missing, clock.now + 60)
+    assert [r[:2] for r in ask(["BF-B", "T2"])[0]] == [(1, "BF-B"), (2, "T2")]
+    rename(con, 2, "BF.B")                                            # now both are BF.B to Massive
+    found, said = ask(["BF-B", "BF.B", "T3"])
+    assert [r[:2] for r in found] == [(3, "T3")] and "0 of 4 companies differ on 2026-12-16" in said
 
 
 @pytest.mark.parametrize("ours, theirs", [("BF-B", "BF.B"), ("AAPL", "AAPL"), ("KIM-PL", "KIM-PL"), ("ABC-UN", "ABC-UN"),
@@ -206,17 +299,17 @@ def test_only_a_one_letter_share_class_is_rewritten(ours, theirs):
 
 def test_a_company_is_filled_once(night, massive):  # noqa: F811
     """The prices table has no key of its own: a second run the same night must not add a second row."""
-    con = seeded(3, 0)
-    massive(good())
+    con = yahoo_tonight(seeded(4, 0), 4)
+    massive(good(4))
     for _ in range(2):
         backup_close.fill(con, THU, ["T1", "T2", "T3"], cli.time.time() + 60)
-    assert len(session_rows(con)) == 3
+    assert len(session_rows(con)) == 4
 
 
 def test_a_row_yahoo_already_has_for_the_session_is_never_touched(night, massive):  # noqa: F811
-    con = seeded(3, 0)
+    con = yahoo_tonight(seeded(4, 0), 4)
     con.execute("INSERT INTO prices VALUES (1, 'OLD', ?, 9, NULL, 'yahoo'), (2, 'T2', ?, 0, NULL, 'yahoo')", [THU, THU])
-    massive(good())
+    massive(good(4))
     found, _ = backup_close.plan(con, THU, ["T1", "T2", "T3"], cli.time.time() + 60)
     assert [r[1] for r in found] == ["T3"]
 
@@ -226,10 +319,10 @@ def test_a_row_yahoo_already_has_for_the_session_is_never_touched(night, massive
 def test_yahoos_own_close_replaces_the_backups_the_next_night(night, massive, clock):  # noqa: F811
     con, fri = seeded(3, 0), date(2026, 12, 18)
     massive(good())
-    night(con, Provider(set()))
-    assert {s for *_, s in session_rows(con)} == {"massive"}
+    night(con, Provider({"T1"}))
+    assert [s for *_, s in session_rows(con)] == ["yahoo", "massive", "massive"]
     status = con.execute("SELECT last_date FROM price_status").fetchall()
-    assert status == [(WED,)] * 3                                     # the next refresh still starts from Yahoo's last day
+    assert sorted(status) == [(WED,), (WED,), (THU,)]                 # the next refresh still starts from Yahoo's last day
     clock.set(fri, 21)
 
     def yahoo_has_both(tickers, start, until=None):
@@ -282,23 +375,32 @@ def server(monkeypatch):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             seen.append((self.path, dict(self.headers)))
+            time.sleep(reply["stall"])
             self.send_response(reply["status"])
             for k, v in reply["headers"].items():
                 self.send_header(k, v)
             if "Content-Length" not in reply["headers"]:
                 self.send_header("Content-Length", str(len(reply["body"])))
             self.end_headers()
-            self.wfile.write(reply["body"])
+            for part in ([reply["body"]] if not reply["drip"] else [reply["body"][i:i + 1] for i in range(len(reply["body"]))]):
+                try:
+                    self.wfile.write(part)
+                except OSError:                                       # the other side has given up
+                    return
+                time.sleep(reply["drip"])
 
         def log_message(self, *a):
             pass
-    s = HTTPServer(("127.0.0.1", 0), Handler)
+    s = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    s.daemon_threads, s.block_on_close = True, False
     threading.Thread(target=s.serve_forever, daemon=True).start()
     monkeypatch.setenv("MASSIVE_API_KEY", KEY)
     monkeypatch.setattr(backup_close, "API", f"http://127.0.0.1:{s.server_port}/day/")
 
-    def serve(body, status=200, headers=None):
-        reply.update(body=body if isinstance(body, bytes) else json.dumps(body).encode(), status=status, headers=headers or {})
+    def serve(body, status=200, headers=None, stall=0, drip=0):
+        """stall: seconds before the first byte. drip: seconds after each byte of the body."""
+        reply.update(body=body if isinstance(body, bytes) else json.dumps(body).encode(), status=status, headers=headers or {},
+                     stall=stall, drip=drip)
         return seen
     yield serve
     s.shutdown()
@@ -352,4 +454,31 @@ def test_no_request_starts_after_the_deadline(server):
     seen = server(answer())
     with pytest.raises(backup_close.BackupError):
         backup_close.fetch(THU, False, datetime.now().timestamp() - 1)
+    time.sleep(0.3)                                                   # a request from a thread left behind would be in by now
     assert seen == []
+
+
+@pytest.mark.parametrize("slow", [{"drip": 0.02}, {"stall": 3}, {"drip": 0.02, "headers": {"Transfer-Encoding": "identity", "Connection": "close"}}],
+                         ids=["body", "first byte", "body of unknown length"])
+def test_a_slow_answer_is_given_up_at_the_cutoff_and_not_asked_for_again(server, monkeypatch, slow):
+    """Codex C2, #144: requests bounds the wait for each byte, not the whole answer. The scheduled lock must not be held for it."""
+    con = yahoo_tonight(seeded(3, 0), 1)
+    monkeypatch.setattr(backup_close, "MIN_COMPARED", 1)
+    before, seen = con.execute("SELECT * FROM prices ORDER BY ALL").fetchall(), server(answer(), **slow)
+    threads, began = set(threading.enumerate()), time.time()
+    with pytest.raises(backup_close.BackupError):
+        backup_close.fill(con, THU, ["T2", "T3"], began + 0.4)
+    assert time.time() - began < 1 and len(seen) == 1
+    assert all(t.daemon for t in set(threading.enumerate()) - threads)          # one left behind does not keep the process, and its lock
+    assert con.execute("SELECT * FROM prices ORDER BY ALL").fetchall() == before
+
+
+def test_an_answer_that_is_whole_only_after_the_cutoff_is_not_taken(server, monkeypatch):
+    """The Mac slept while waiting: the thread has the answer, but it is past the time."""
+    server(answer())
+    real, late = time.time, []
+    monkeypatch.setattr(backup_close, "time", type("T", (), {"time": staticmethod(lambda: real() + (100 if late else 0))}))
+    read = backup_close._read
+    monkeypatch.setattr(backup_close, "_read", lambda *a: (late.append(1), read(*a))[1])
+    with pytest.raises(backup_close.BackupError, match="in time"):
+        backup_close.fetch(THU, False, real() + 30)
