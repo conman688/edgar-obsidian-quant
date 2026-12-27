@@ -1,5 +1,5 @@
 # Review: Quarantine.md, the number to read by hand and the filing that should have it
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -110,6 +110,19 @@ Round 2 on 218d0368da24731b479e18c82dd513655de44c76, code da3fecd18de7451536d521
 - Where: src/settle.py:45–61 and src/db/queries/fundamentals.py:584
 - Evidence: A synthetic screen with 999 shares at $2,000, cash and debt both $1M, and $3M EBIT reports $1.998M market cap and EV/EBIT 0.666 but quarantines for implausible_shares. With missing_shares as the issue, the page says $1M through under $18M passes, or 500 to 9,000 shares at $2,000. The screen separately requires at least 1,000 shares. A market cap in range cannot settle that requirement.
 - Test: Include the independent share-count threshold alongside the market-cap range. Assert 999 fails the share check and 1,000 satisfies it in a synthetic case with the other inputs unchanged.
+
+Round 2 on exact head 1b8d77a9f1f81a56299a69390660b9a557028f95, code 0d25e85735ab8552a4046cb8a7a0c012aee46293. Offline test_settle.py: 27 passed.
+
+- **C3, agree for the reproduced fractional debt bounds.** The examples preserve inclusive and exclusive decisions at the cent.
+- **C4, agree on the independent share minimum and the exact-price fixture.** It now prints the 1,000-share minimum and removes an excluded endpoint from the whole-share illustration. The illustration can still give an inconsistent price for the computed counts.
+
+### C5. The projected shares use a different price from the one stated
+- Severity: medium (wrong share-count guidance)
+- Where: src/settle.py:61–71
+- Evidence: Offline, _passes with a $1M inclusive floor, an $18M exclusive ceiling and a $5.125 close prints “195,122 to 3,512,195 shares if every class is worth $5.12.” At $5.12 the first count values all shares at $999,024.64, below the stated market-cap floor. The quoted close is above the project's $1 minimum; fractional-cent closes are supported.
+- Test: Render the full relevant price precision, or label the shares illustrative and compute the displayed range using the price stated. Assert both endpoints and one adjacent count on each side for a four-decimal close, retaining the cent-price and 1,000-share controls.
+
+The December 31 merge gate remains.
 
 ## Outcome (user)
 
