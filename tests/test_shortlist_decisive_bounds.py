@@ -160,6 +160,25 @@ def test_a_tagged_symbol_whose_own_cover_title_names_another_class_proves_nothin
     assert r["ev_ebit_floor"] is None and held(r)
 
 
+@pytest.mark.parametrize("title", ["Class AA common stock, par value $0.001", "Class A-1 common stock", "Class 1 common stock",
+                                   "Classes A and B common stock", "Class A and B common stock", "Class A/B common stock"])
+def test_a_title_naming_a_class_that_is_not_the_tagged_one_letter_proves_nothing(con, title):
+    """Codex C2: each names a class, and it is not plainly class A, the class the symbol is tagged on."""
+    cover_title(con, title)
+    r = classes(con, symbols=TAGGED)
+    assert r["ev_ebit_floor"] is None and held(r)
+
+
+@pytest.mark.parametrize("member, title, status", [
+    ("acme:ClassAACommonStockMember", "Class AA common stock", "fail"), ("acme:ClassAACommonStockMember", TITLE, "quarantine"),
+    ("acme:ClassAAMember", TITLE, "quarantine"), ("acme:OrdinaryMember", TITLE, "quarantine"),
+    ("acme:OrdinaryMember", "Common stock, the only listed class", "quarantine")])
+def test_the_whole_class_name_is_compared_on_both_sides(con, member, title, status):
+    cover_title(con, title)
+    read(con, [(member, 2_000_000, "2024-07-25"), (B, 1_000_000, "2024-07-25")], [(member, "ACME"), (B, "ACMEB")])
+    assert row(con, no_cover_company(), 12.0)["status"] == status
+
+
 def test_the_contradiction_is_seen_through_the_symbols_punctuation(con):
     cover_title(con, "Class B common stock, par value $0.001", symbol="AC.ME")
     r = classes(con, symbols=TAGGED)

@@ -86,10 +86,12 @@ _INSTANTS = {"sh": "shares_outstanding", "cash": "cash", "sti": "st_investments"
 _DEBT_INCL_SHORT_TERM = ("DebtLongtermAndShorttermCombinedAmount", "DebtCurrent")
 # Ladder tags added by shortlist fix 4 whose scope a filer may not match (UPBD: facilities only).
 _DEBT_SCOPE_UNPROVED = ("DebtAndCapitalLeaseObligations", "LongTermNotesPayable", "NotesPayableCurrent")
-# "Class A common stock, par value $0.01": the class a cover title names.
-_TITLE_CLASS_RE = r"\bCLASS\s+([A-Z])\b"
-# us-gaap:CommonClassAMember, x:ClassACommonStockMember: the class letter in a tagged member's name.
-_MEMBER_CLASS_RE = r"Class([A-Z])(?:[A-Z]|$)"
+# "Class A common stock, par value $0.01": the class a cover title names, whole: AA, A-1, 1, "A AND B". The plural
+# gives "ES" and a "class" with no name gives "": neither is any class, so such a title proves nothing.
+_TITLE_CLASS_RE = r"\bCLASS(?:\b\W*)?([A-Z0-9-]*(?:\s*(?:AND\b|OR\b|&|/)\s*[A-Z0-9-]{1,2}\b)*)"
+# us-gaap:CommonClassAMember, x:ClassACommonStockMember: the class in a tagged member's name,
+# whole (x:ClassAACommonStockMember is AA).
+_MEMBER_CLASS_RE = r"Class([A-Z0-9]+?)(?:[A-Z][a-z]|$)"
 _FLOWS = ("ebit", "cfo", "capex", "capsw", "capex_generic", "acquisitions_paid")
 # A capex total that can already include capitalized software: software is not deducted again.
 _CAPEX_INCL_SOFTWARE = "PaymentsToAcquireProductiveAssets"
@@ -271,7 +273,7 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS, px: str 
         WHERE c.n_values = 1 AND c.dated_ok AND c.shares > 0 AND coalesce(t.common, TRUE)
           AND CASE WHEN own.members IS NOT NULL
                    THEN own.members = [c.member] AND (coalesce(len(t.letters), 0) = 0
-                        OR t.letters = [regexp_extract(c.member, '{_MEMBER_CLASS_RE}', 1)])
+                        OR t.letters = [nullif(regexp_extract(c.member, '{_MEMBER_CLASS_RE}', 1), '')])
                    ELSE t.exact AND len(t.letters) = 1
                         AND ends_with(c.member, ':CommonClass' || t.letters[1] || 'Member') END
         QUALIFY count(*) OVER (PARTITION BY c.cik) = 1
