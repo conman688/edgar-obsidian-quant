@@ -1,5 +1,5 @@
 # Review: M14 signal lab plan
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -234,6 +234,23 @@ Round 1 re-check at `fec9e1416592cdee7dfba0c67661c0c587bec1a7`, plan `ebc6f5a`. 
 - Where: `reports/m14-signal-lab-plan-2026-12-27.md:38–55,150–154`
 - Evidence: The draft uses `t−12` through `t−2` for momentum and calls `t` the signal month when comparing portfolios. The release code uses monthly return labels `t−11` through `t−1` for signal month `t`; the portfolio return after forming at the close of `t` is dated `t+1`. The draft also allows annual inputs filed through calendar month-end while measuring from the final trading close of that month. A 10-K released after that close can therefore move the calibration ranks before it was public. [Pinned Mom12m source](https://github.com/OpenSourceAP/CrossSection/blob/v2.1.0/Signals/pyCode/Predictors/Mom12m.py) · [OpenAP timing FAQ](https://www.openassetpricing.com/faq/)
 - Test: Give formation and return months distinct names. For December 2020 formation, use return months January–November 2020 and join the resulting portfolio to the January 2021 reference return. Synthetic returns of +100% in December 2019 and −50% in November 2020, with everything else flat, yield −50% from the release code and +100% under the draft's offsets. A filing released after the formation close must leave that formation's asset-growth rank unchanged. Where the stored facts carry only a filing date, use a conservative cutoff before the last trading session or a later tradable entry and disclose the resulting timing difference.
+
+### Round 2 re-check
+
+Reviewed `2d23f61525984b57e0ffcc895f297b7459dceb91`, plan `07bd9df`. The five earlier findings are answered. C10 below is a new issue in the newly specified Stage 0 comparison. Stage 0 remains open pending that correction.
+
+- **C1 — agree on the original finding.** The release, path, series, units, tolerances and rerun gate are now fixed before download. The file exists in the pinned release. C10 checks the newly specified comparison against the producer's code.
+- **C4 — agree.** Index-only Form 15/25 records can no longer exclude a priced class. The two formation fixtures cover class and effective-date ambiguity while retaining the fresh-quote rule.
+- **C6 — agree.** Registration now requires match dimensions, limits, an issuer cap and a repeat that must independently clear the pinned replication criteria. An opposite-sign repeat fails.
+- **C7 follow-up — agree.** AssetGrowth is confined to formation through December 2020 with its own 100-month gate. Momentum uses prices only. The reservation for item 20 remains in force.
+- **C8 — agree.** Entry now waits until after formation and the latest required input, and includes both the older-notice and after-close cases.
+- **C9 — agree.** The pinned momentum lags and formation-to-return join now match the producer's timing. The prior-session date cutoff excludes the last-session 10-K. The synthetic timing checks give −50% for December 2020 momentum and exclude the December 31 filing from December formation.
+
+### C10. OpenAP's quintile file already signs the ranks and carries assignments across months
+- Severity: high
+- Where: `reports/m14-signal-lab-plan-2026-12-27.md:31–42,69–82`
+- Evidence: In the pinned OpenAP code, `import_signal()` multiplies the raw predictor by `Sign` **before** the sort. For both controls the published signed `LS` is then `05 − 01`, including `AssetGrowth` where `Sign = -1`. Requiring the observed subtraction order to equal `Sign` rejects that valid file. The equal-weighted quintile variant changes the number of portfolios and their weighting, and retains the recorded signal-update periods. Those are June annually for `AssetGrowth` and March/June/September/December for `Mom12m`. A newly ranked portfolio each month can change constituents in months when the reference carries them, so the hard calibration gate would compare different portfolio rules. [Portfolio implementation](https://github.com/OpenSourceAP/CrossSection/blob/v2.1.0/Portfolios/Code/01_PortfolioFunction.R#L41-L52) · [Quintile variant](https://github.com/OpenSourceAP/CrossSection/blob/v2.1.0/Portfolios/Code/30_PredictorAltPorts.R#L139-L146) · [Predictor settings](https://github.com/OpenSourceAP/CrossSection/blob/v2.1.0/SignalDoc.csv)
+- Test: Verify the published `LS` as `05 − 01` in its signed labels. Verify the local direction separately by applying `Sign` to raw values before sorting. With the lowest-growth leg returning +2% and highest-growth leg −1%, AssetGrowth must match +3% in the reference and local series. Pin the reference update calendar and carry assignments between update months while measuring equal-weighted returns monthly, with enough warm-up to seed the first comparison months. A July change in an existing firm's raw growth score must leave its June assignment in place for the next return; do the same for a change between the momentum update months. Alternatively, choose and review an exact monthly-update reference before any download and match its weighting and sort rules.
 
 ## Outcome (user)
 
