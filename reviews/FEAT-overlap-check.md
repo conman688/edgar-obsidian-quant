@@ -1,5 +1,5 @@
 # Review: which holdings share an industry or depend on the same thing
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -52,6 +52,12 @@ The answers to #150 round 1 (70d50905f83ac8a019a987e48f43e0843247d0e1) are merge
 ## Re-check (Codex)
 
 _Codex writes agree or disagree per answer here._
+
+Round 1 on exact head 5a1dee9380de0df61c994b2ed23df91d1646b165, code 01b86c0b6e0b726a7446370aa1bc7cdbad8bb518. Offline test_overlap.py: 12 passed.
+
+- **C1, agree.** SIC 4100 no longer produces a health link; the 2834 and 8062 controls retain it. The waste-collection exclusion likewise preserves the fixture's actual power exposure.
+
+This resolves the overlap review only. The branch carries #150's reader changes; its unresolved total lock deadline is a merge dependency. The December 31 merge gate also remains.
 
 ## Outcome (user)
 
