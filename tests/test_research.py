@@ -4,7 +4,7 @@ interest cover, lease and pension debt, and what the buyers already held.
 The fixture company: market cap $12M (1,000,000 shares at $12), cash $6M, debt $1M, so EV is $7M;
 EBIT is $3M for fiscal 2023 and for the 12 months to June 2024.
 """
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -194,7 +194,7 @@ def test_a_purchase_is_set_against_what_the_buyer_holds_now(con):
     buy(con, "b2", 501, 1_000, 100_000)
     buy(con, "b3", 502, 5_000, 5_000)
     r = research(con, [screen_rows(con)["ACME"]], AS_OF)[CIK]
-    got = {b["owner_cik"]: (b["usd"], b["shares"], b["held"], b["share_of_held"]) for b in r["buyers"]}
+    got = {b["owner_cik"]: (b["usd"], b["shares"], b["held"], b["bought_to_held"]) for b in r["buyers"]}
     assert got == {501: (24_000, 2_000, 100_000, pytest.approx(0.02)), 502: (60_000, 5_000, 5_000, pytest.approx(1.0))}
     assert [b["owner_cik"] for b in r["buyers"]] == [502, 501]            # largest first
 
@@ -205,8 +205,107 @@ def test_a_split_after_the_purchase_does_not_change_its_share_of_the_holding(con
     before = research(con, [screen_rows(con)["ACME"]], AS_OF)[CIK]["buyers"][0]
     con.execute("INSERT INTO splits VALUES (?, DATE '2024-06-01', 2.0, 't')", [CIK])
     after = research(con, [screen_rows(con)["ACME"]], AS_OF)[CIK]["buyers"][0]
-    assert before["share_of_held"] == after["share_of_held"] == pytest.approx(0.1)
+    assert before["bought_to_held"] == after["bought_to_held"] == pytest.approx(0.1)
     assert (after["shares"], after["held"]) == (2_000, 20_000)
+
+
+def test_shares_bought_and_sold_again_are_a_ratio_of_gross_purchases(con, tmp_path):
+    """Codex C2: 100 bought, 75 sold, 25 held is 400%, which is no share of the holding."""
+    add_company(con, CIK, "ACME", company())
+    buy(con, "b1", 501, 100, 100, "2024-08-15")
+    store(con, parse_form4(form4_xml(501, "OWNER 501", "Director", [("2024-08-20", "S", 75, 12.0, "D", 25, "D", "", False)],
+                                     doc_flag=0), "s1", date(2024, 8, 21)))
+    add_buy(con, CIK, "0001234-24-000001")                            # another buyer, large enough for a shortlist note
+    b = next(b for b in research(con, [screen_rows(con)["ACME"]], AS_OF)[CIK]["buyers"] if b["owner_cik"] == 501)
+    assert (b["shares"], b["held"], b["held_on"], b["bought_to_held"]) == (100, 25, date(2024, 8, 20), 4.0)
+    text = note(con, tmp_path)
+    assert ("reported purchases of 100 shares ($1k) in 12 months, sales not taken off: 400.0% of the 25 shares in the newest "
+            "report, as of 2024-08-20.") in text
+    assert "of the shares now held" not in text
+
+
+def titled(con, accn, title, code, shares, after, day):
+    xml = form4_xml(501, "OWNER 501", "Director", [(day, code, shares, 12.0, "A" if code == "P" else "D", after, "D", "", False)], doc_flag=0)
+    store(con, parse_form4(xml.replace(b">Common Stock<", f">{title}<".encode()), accn, date.fromisoformat(day)))
+
+
+@pytest.mark.parametrize("bought, reported, ratio", [("Class A Common Stock", "Class A Common Stock", 0.1),
+                                                     ("Class A Common Stock", "Class B Common Stock", None)])
+def test_a_holding_of_another_class_is_not_set_against_the_purchase(con, bought, reported, ratio):
+    add_company(con, CIK, "ACME", company())
+    titled(con, "b1", bought, "P", 1_000, 11_000, "2024-08-15")
+    titled(con, "s1", reported, "S", 1_000, 10_000, "2024-08-20")
+    [b] = research(con, [screen_rows(con)["ACME"]], AS_OF)[CIK]["buyers"]
+    assert b["shares"] == 1_000 and b["bought_to_held"] == ratio
+
+
+def test_a_holding_from_before_the_purchase_is_not_set_against_it(con):
+    """The newest filing gives no holding, so the newest known one is older than the purchase."""
+    add_company(con, CIK, "ACME", company())
+    buy(con, "b1", 501, 1_000, 10_000, "2024-05-10")
+    buy(con, "b2", 501, 50_000, 60_000, "2024-08-15")
+    con.execute("UPDATE form4_transactions SET shares_owned_following = NULL WHERE accn = 'b2'")
+    [b] = research(con, [screen_rows(con)["ACME"]], AS_OF)[CIK]["buyers"]
+    assert b["shares"] == 51_000 and b["held"] is None and b["bought_to_held"] is None
+
+
+# --- profit the screen does not trust, or that is old ------------------------
+
+LOAN = dict(InterestExpense=flow(300_000))
+
+
+def changed(con, tags, **row):
+    add_company(con, CIK, "ACME", tags)
+    add_buy(con, CIK, "0001234-24-000001")
+    return research(con, [screen_rows(con)["ACME"] | row], AS_OF)[CIK]
+
+
+@pytest.mark.parametrize("row", [{"ebit_period_end": date(2023, 12, 31), "issues": ["stale_financials"]},
+                                 {"issues": ["mixed_ebit_tags"]}, {"ebit_period_end": None}], ids=["stale", "mixed", "undated"])
+def test_a_doubtful_12_month_profit_is_shown_and_not_used(con, row):
+    """Codex C1: no current multiple, comparison or interest cover on it. The fiscal years are not in doubt."""
+    r = changed(con, company(NINE_MORE, **LOAN), **row)
+    last = basis(r, "Last 12 months")
+    assert last["ebit"] == 3_000_000 and last["ev_ebit"] is None
+    assert r["ebit_doubt"] and r["half_cover"] is None and r["vs_five"] is None and r["above"] is None
+    assert r["interest"] == 300_000 and basis(r, "5-year average")["ev_ebit"] == pytest.approx(5.0)
+
+
+@pytest.mark.parametrize("days, used", [(200, True), (201, False)])
+def test_a_profit_is_old_when_the_screen_says_so(con, days, used):
+    r = changed(con, company(**LOAN), ebit_period_end=AS_OF - timedelta(days=days))
+    assert (basis(r, "Last 12 months")["ev_ebit"] is not None) is used and (r["half_cover"] is not None) is used
+
+
+def test_an_old_cash_flow_does_not_discredit_a_fresh_profit(con):
+    r = changed(con, company(NINE_MORE, **LOAN), cfo_period_end=date(2023, 6, 30), issues=["stale_financials"])
+    assert r["ebit_doubt"] == [] and basis(r, "Last 12 months")["ev_ebit"] == pytest.approx(7 / 3)
+    assert r["half_cover"] == pytest.approx(5.0) and r["vs_five"] is not None
+
+
+def test_averages_that_end_too_long_ago_are_shown_and_not_priced(con):
+    tags = company()
+    tags[EBIT] = [year(y, 1_000_000) for y in range(2018, 2023)]
+    r = changed(con, tags, ebit_ttm=3e6, ebit_period_end=date(2024, 6, 30), issues=[])
+    five = basis(r, "5-year average")
+    assert five["ebit"] == 1_000_000 and (five["first"], five["last"]) == (date(2018, 12, 31), date(2022, 12, 31))
+    assert r["years_old"] and all(b["ev_ebit"] is None and b["value"] is None for b in r["bases"][1:]) and r["vs_five"] is None
+    assert basis(r, "Last 12 months")["ev_ebit"] == pytest.approx(7 / 3)
+
+
+def test_the_note_dates_every_profit_and_names_the_doubt(con, tmp_path):
+    tags = company(NINE_MORE, **LOAN)
+    add_company(con, CIK, "ACME", tags)
+    add_buy(con, CIK, "0001234-24-000001")
+    text = note(con, tmp_path)
+    assert "| Last 12 months (to 2024-06-30) | $3.0M | 2.3 |" in text
+    assert "| 5-year average (years ending 2019-12-31 to 2023-12-31) | $1.4M | 5.0 | 16.20 | +35.0% |" in text
+    assert "Half of the EBIT of the 12 months to 2024-06-30 is 5.0 times that." in text
+    later = tmp_path / "later"
+    sync_vault(con, later, date(2025, 2, 1))                              # EBIT ended 216 days ago, fiscal 2023 398 days ago
+    old = (later / "Companies" / "ACME.md").read_text()
+    assert "No multiple, comparison or interest cover on the last 12 months" in old and "times that" not in old
+    assert "| Last 12 months (to 2024-06-30) | $3.0M | - |" in old
 
 
 # --- in the vault ------------------------------------------------------------
@@ -221,8 +320,8 @@ def test_the_company_note_carries_the_numbers_and_a_second_sync_writes_nothing(c
     add_buy(con, CIK, "0001234-24-000001")
     text = note(con, tmp_path)
     section = text.split("## Numbers for the shortlist questions")[1].split("\n## ")[0]
-    assert "| 5-year average | $1.4M | 5.0 | 16.20 | +35.0% |" in section
-    assert "| 10-year average | $1.0M | 7.0 | 13.00 | +8.3% |" in section
+    assert "| 5-year average (years ending 2019-12-31 to 2023-12-31) | $1.4M | 5.0 | 16.20 | +35.0% |" in section
+    assert "| 10-year average (years ending 2014-12-31 to 2023-12-31) | $1.0M | 7.0 | 13.00 | +8.3% |" in section
     assert "\n\n| Fiscal year ending | EBIT |\n|---|---|\n" in section          # a table needs a blank line above it
     assert "5.0 times" in section and "| 2023-12-31 | $3.0M |" in section
     assert sum(sync_vault(con, tmp_path, AS_OF).written.values()) == 0

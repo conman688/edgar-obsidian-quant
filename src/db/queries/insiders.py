@@ -281,17 +281,28 @@ def insider_stake_sql() -> str:
 
 
 def buyer_stakes_sql(window_days: int) -> str:
-    """Per issuer in $ciks and buyer: open-market purchases of the window (conviction_buys_sql) beside the
-    shares held after the buyer's newest filing. `shares` and `held` are on today's split basis. `held` is
-    NULL when no holding is known. Binds $as_of and $ciks. Informational only."""
+    """Per issuer in $ciks and buyer: the reported purchases of the window (conviction_buys_sql) added up, sales
+    not taken off, beside the shares held after the buyer's newest filing and that holding's date. `shares` and
+    `held` are on today's split basis. `held` is NULL when no holding is known, when the known one is older than
+    the last purchase, and when the two are not of one share class. Binds $as_of and $ciks. Informational only."""
+    letter = r"regexp_extract(upper(coalesce(security_title, '')), '\bCL(?:ASS)?\.?\s*([A-Z])\b', 1)"      # SHARE_CLASS_RE's class
     return f"""{_owner_holdings_ctes()},
     b AS (
-        SELECT issuer_cik, owner_cik, sum(usd) AS usd, sum(shares * split_factor(issuer_cik, txn_date)) AS shares
-        FROM ({conviction_buys_sql(window_days)}) WHERE list_contains($ciks, issuer_cik)
-        GROUP BY issuer_cik, owner_cik
+        SELECT c.issuer_cik, c.owner_cik, sum(c.usd) AS usd, sum(c.shares * split_factor(c.issuer_cik, c.txn_date)) AS shares,
+               max(c.txn_date) AS last_bought, list(DISTINCT {letter}) AS classes
+        FROM ({conviction_buys_sql(window_days)}) c
+        JOIN (SELECT accn, line_no, owner_cik, security_title FROM form4_transactions) t USING (accn, line_no, owner_cik)
+        WHERE list_contains($ciks, c.issuer_cik)
+        GROUP BY c.issuer_cik, c.owner_cik
+    ),
+    h AS (
+        SELECT issuer_cik, owner_cik, max(held_on) AS held_on, list(DISTINCT {letter}) AS classes
+        FROM acct GROUP BY issuer_cik, owner_cik
     )
-    SELECT b.issuer_cik AS cik, b.owner_cik, b.usd, b.shares, owner.shares_today AS held
-    FROM b LEFT JOIN owner USING (issuer_cik, owner_cik)
+    SELECT b.issuer_cik AS cik, b.owner_cik, b.usd, b.shares, owner.shares_today AS held, h.held_on
+    FROM b LEFT JOIN h ON h.issuer_cik = b.issuer_cik AND h.owner_cik = b.owner_cik
+                      AND h.held_on >= b.last_bought AND len(h.classes) = 1 AND h.classes = b.classes
+    LEFT JOIN owner ON owner.issuer_cik = h.issuer_cik AND owner.owner_cik = h.owner_cik
     ORDER BY b.issuer_cik, b.usd DESC, b.owner_cik
     """
 

@@ -1,7 +1,7 @@
 """Numbers for the shortlist questions (SHORTLIST-QUESTIONS.md 1a, 1c, 3a, 4a and 5a), for the company note.
 
 What a normal year's profit makes of the price, whether half the profit still pays the interest, the lease and
-pension debt the screen's debt leaves out, and how much of a buyer's holding was bought in the last year. Facts
+pension debt the screen's debt leaves out, and a buyer's purchases of the last year against the holding. Facts
 as known on the date, like the screen. For reading only: no filter, status or rank reads any of it.
 """
 from __future__ import annotations
@@ -10,6 +10,7 @@ from datetime import date
 
 import duckdb
 
+from src.db.queries import STALE_DAYS
 from src.db.pit import Policy, concepts_sql, ttm_flow_sql
 from src.db.queries.insiders import buyer_stakes_sql
 from src.forensics import STALE_FY_DAYS
@@ -70,7 +71,8 @@ def _average(years: list[dict], n: int) -> dict:
     """Mean EBIT of the last n fiscal years. A year that is not stored is left out, never replaced by an older
     one; `years` says how many were found."""
     vals = [y["value"] for y in years if (years[0]["end"] - y["end"]).days < (n - 0.5) * 365.25]
-    return {"name": f"{n}-year average", "ebit": sum(vals) / len(vals), "years": len(vals), "of": n}
+    return {"name": f"{n}-year average", "ebit": sum(vals) / len(vals), "years": len(vals), "of": n,
+            "first": years[len(vals) - 1]["end"], "last": years[0]["end"]}
 
 
 def _leases(facts: dict[str, list[dict]], as_of: date) -> tuple[float | None, date | None]:
@@ -88,31 +90,38 @@ def _numbers(row: dict, facts: dict[str, list[dict]], interest: tuple[float, dat
     untrusted = [i for i in row["issues"] or [] if i in UNTRUSTED_EV]
     priced = not untrusted and bool(ev and ev > 0 and mcap and close)
     years = fiscal_years(facts.get("ebit", []), policy)
-    bases = [{"name": "Last 12 months", "ebit": ttm}]
+    # The screen's own test of the last 12 months' EBIT: its issues and its own date, never the cash flow's.
+    end = row["ebit_period_end"]
+    doubt = [i for i in row["issues"] or [] if i in GATE_ISSUES["ev_ebit"]]
+    if ttm is not None and (end is None or (as_of - end).days > STALE_DAYS):
+        doubt.append(f"it ends {end}, over {STALE_DAYS} days ago" if end else "its date is not known")
+    years_old = bool(years) and (as_of - years[0]["end"]).days > STALE_FY_DAYS
+    bases = [{"name": "Last 12 months", "ebit": ttm, "year_end": end}]
     if years:
         bases += [_average(years, 5), _average(years, 10)]
-        earlier = [y for y in years if row["ebit_period_end"] is None or y["end"] < row["ebit_period_end"]]
+        earlier = [y for y in years if end is None or y["end"] < end]
         if earlier:
             best = max(earlier, key=lambda y: (y["value"], y["end"]))
             bases.append({"name": "Best earlier year", "ebit": best["value"], "year_end": best["end"]})
     for b in bases:
-        ok = priced and b["ebit"] is not None and b["ebit"] > 0
+        ok = priced and b["ebit"] is not None and b["ebit"] > 0 and not (doubt if b is bases[0] else years_old)
         b["ev_ebit"] = ev / b["ebit"] if ok else None
         # One year is not a normal year, so the last 12 months are priced and not valued. EV less market cap is
         # net debt with noncontrolling interest. Shareholders cannot lose more than everything.
         b["value"] = (max(0.0, (VALUE_MULTIPLE * b["ebit"] - (ev - mcap)) / (mcap / close))
                       if ok and b["name"] != "Last 12 months" else None)
         b["vs_price"] = b["value"] / close - 1 if b["value"] is not None else None
-    five = bases[1]["ebit"] if years else None
+    five = bases[1]["ebit"] if years and not years_old else None
+    usable = ttm if not doubt else None
     leases, leases_end = _leases(facts, as_of)
     pension = next((r for r in facts.get("pension_liability", []) if (as_of - r["end"]).days <= STALE_FY_DAYS), None)
     owed, owed_end, cash = interest or (None, None, False)
-    return {"bases": bases, "years": years, "untrusted": untrusted,
-            "vs_five": ttm / five if ttm is not None and five is not None and five > 0 else None,
-            "above": sum(ttm > y["value"] for y in years) if ttm is not None else None,
+    return {"bases": bases, "years": years, "untrusted": untrusted, "ebit_doubt": doubt, "ebit_end": end, "years_old": years_old,
+            "vs_five": usable / five if usable is not None and five is not None and five > 0 else None,
+            "above": sum(usable > y["value"] for y in years) if usable is not None and not years_old else None,
             "pretax_years": [y["end"].year for y in years if y["tag"] != "OperatingIncomeLoss"],
             "interest": owed, "interest_end": owed_end, "interest_paid": cash,
-            "half_cover": ttm / 2 / owed if ttm is not None and owed is not None and owed > 0 else None,
+            "half_cover": usable / 2 / owed if usable is not None and owed is not None and owed > 0 else None,
             "leases": leases, "leases_end": leases_end,
             "pension": pension and pension["value"], "pension_end": pension and pension["end"], "buyers": buyers,
             "multiple": VALUE_MULTIPLE}
@@ -124,7 +133,7 @@ def research(con: duckdb.DuckDBPyConnection, rows: list[dict], as_of: date,
     ciks = sorted(r["cik"] for r in rows)
     facts, interest = _facts(con, ciks, as_of, policy), _interest(con, ciks, as_of, policy)
     buyers: dict[int, list[dict]] = {c: [] for c in ciks}
-    for cik, owner, usd, shares, held in con.execute(buyer_stakes_sql(BUYER_DAYS), {"as_of": as_of, "ciks": ciks}).fetchall():
-        buyers[cik].append({"owner_cik": owner, "usd": usd, "shares": shares, "held": held,
-                            "share_of_held": shares / held if held else None})
+    for cik, owner, usd, shares, held, held_on in con.execute(buyer_stakes_sql(BUYER_DAYS), {"as_of": as_of, "ciks": ciks}).fetchall():
+        buyers[cik].append({"owner_cik": owner, "usd": usd, "shares": shares, "held": held, "held_on": held_on,
+                            "bought_to_held": shares / held if held else None})
     return {r["cik"]: _numbers(r, facts[r["cik"]], interest.get(r["cik"]), buyers[r["cik"]], as_of, policy) for r in rows}

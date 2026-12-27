@@ -203,10 +203,11 @@ Treasury spread, NFCI, VIX, VIX9D/VIX and VVIX as known on the sync date, with r
 A "Numbers for the shortlist questions" section (`src/research.py`) sets the price against normal profit:
 EV/EBIT on the last 12 months, the 5- and 10-year averages and the best earlier year, and a value per share at 8 x EBIT
 less net debt (the 8 is an assumption, the same for every company). A missing year is left out of an average, never
-replaced, and the number of years found is shown. No multiple or value is given when EV rests on a doubtful input.
+replaced, and the number of years found is shown. No multiple or value is given when EV rests on a doubtful input, on
+the last 12 months when the screen doubts that EBIT or finds it too old, or on fiscal years that ended too long ago.
 It also gives 12 months of interest against half the profit (interest expense from one line; cash interest paid only when
 no expense line is known, and named so), operating leases and pensions, which the debt figure leaves out, and
-each buyer's purchases of the last year as a share of what they now hold. For reading only: it never changes status or rank.
+each buyer's reported purchases of the last year, sales not taken off, against the holding in their newest report. For reading only: it never changes status or rank.
 
 Notes are found by the `cik` in their frontmatter, so renaming one is safe. Only the
 `AUTO-GENERATED` block and the auto frontmatter keys change; your own keys, comments and text

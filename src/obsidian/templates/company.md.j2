@@ -35,11 +35,13 @@ For questions 1a, 1c, 3a, 4a and 5a of `SHORTLIST-QUESTIONS.md`. For reading onl
 {% if not rs.years %}No annual operating profit is stored for this company.
 {% else %}| Profit used | EBIT | EV/EBIT | Value a share | Against the price |
 |---|---|---|---|---|
-{% for b in rs.bases %}| {{ b.name }}{% if b.of is defined and b.years < b.of %} ({{ b.years }} of {{ b.of }} years stored){% endif %}{% if b.year_end is defined %} (to {{ b.year_end }}){% endif %} | {{ b.ebit | usd }} | {{ b.ev_ebit | num(1) }} | {{ b.value | num(2) }} | {{ b.vs_price | spct }} |
+{% for b in rs.bases %}| {{ b.name }}{% if b.of is defined %} ({% if b.years < b.of %}{{ b.years }} of {{ b.of }} years stored, {% else %}years {% endif %}ending {{ b.first }} to {{ b.last }}){% elif b.year_end %} (to {{ b.year_end }}){% endif %} | {{ b.ebit | usd }} | {{ b.ev_ebit | num(1) }} | {{ b.value | num(2) }} | {{ b.vs_price | spct }} |
 {% endfor %}
 
 {% if rs.untrusted %}No multiple or value: EV rests on a doubtful input ({{ rs.untrusted | join(", ") }}).
 {% else %}Value a share is {{ rs.multiple }} x EBIT less net debt. The {{ rs.multiple }} is an assumption, the same for every company.
+{% endif %}{% if rs.ebit_doubt %}No multiple, comparison or interest cover on the last 12 months: that EBIT is in doubt ({{ rs.ebit_doubt | join("; ") }}).
+{% endif %}{% if rs.years_old %}No multiple or value on the fiscal years: the newest one stored ended {{ rs.years[0].end }}, too long ago to price today.
 {% endif %}{% if rs.above is not none %}The last 12 months' EBIT is {% if rs.vs_five is not none %}{{ rs.vs_five | num(1) }} times the 5-year average and {% endif %}higher than {{ rs.above }} of the {{ rs.years | length }} fiscal years stored.
 {% endif %}{% if rs.pretax_years %}Pre-tax income stands in for EBIT in {{ rs.pretax_years | join(", ") }}.
 {% endif %}
@@ -49,10 +51,10 @@ For questions 1a, 1c, 3a, 4a and 5a of `SHORTLIST-QUESTIONS.md`. For reading onl
 {% for y in rs.years %}| {{ y.end }} | {{ y.value | usd }} |
 {% endfor %}{% endif %}
 
-- Interest{% if rs.interest_paid %} paid in cash{% endif %}, 12 months{% if rs.interest is not none %} to {{ rs.interest_end }}: {{ rs.interest | usd }}.{% if rs.half_cover is not none %} Half of the last 12 months' EBIT is {{ rs.half_cover | num(1) }} times that.{% endif %}{% else %}: not known (no current interest line tagged).{% endif %}
+- Interest{% if rs.interest_paid %} paid in cash{% endif %}, 12 months{% if rs.interest is not none %} to {{ rs.interest_end }}: {{ rs.interest | usd }}.{% if rs.half_cover is not none %} Half of the EBIT of the 12 months to {{ rs.ebit_end }} is {{ rs.half_cover | num(1) }} times that.{% endif %}{% else %}: not known (no current interest line tagged).{% endif %}
 
 - Left out of the debt above: operating leases {% if rs.leases is not none %}{{ rs.leases | usd }} on {{ rs.leases_end }}{% else %}not known{% endif %}; pensions {% if rs.pension is not none %}{{ rs.pension | usd }} on {{ rs.pension_end }}{% else %}none tagged{% endif %}.
-{% for b in rs.buyers %}- [[{{ people[b.owner_cik] }}]] bought {{ b.usd | usd }} in 12 months: {% if b.share_of_held is not none %}{{ b.share_of_held | pct }} of the shares now held{% else %}holding not known{% endif %}.
+{% for b in rs.buyers %}- [[{{ people[b.owner_cik] }}]]: reported purchases of {{ "{:,.0f}".format(b.shares) }} shares ({{ b.usd | usd }}) in 12 months, sales not taken off: {% if b.bought_to_held is not none %}{{ b.bought_to_held | pct }} of the {{ "{:,.0f}".format(b.held) }} shares in the newest report, as of {{ b.held_on }}{% else %}no holding known to set them against{% endif %}.
 {% endfor %}
 
 ## Insider stake
