@@ -122,8 +122,8 @@ def test_a_row_with_no_issues_has_no_floor(con, price, status):
 TITLE = "Class A common stock, par value $0.001"
 
 
-def cover_title(con, title=TITLE, accn="q2", kind="common", symbol="ACME"):
-    con.execute("INSERT INTO security_reads VALUES (?, ?, DATE '2024-08-01', 'ok', NULL, now(), 4)", [CIK, accn])
+def cover_title(con, title=TITLE, accn="q2", kind="common", symbol="ACME", filed="2024-08-01"):
+    con.execute("INSERT INTO security_reads VALUES (?, ?, CAST(? AS DATE), 'ok', NULL, now(), 4)", [CIK, accn, filed])
     con.execute("INSERT INTO security_covers VALUES (?, ?, ?, ?, ?)", [CIK, accn, symbol, title, kind])
 
 
@@ -146,6 +146,51 @@ def test_the_listed_class_alone_over_the_limit_is_a_fail(con):
 def test_a_symbol_tagged_on_its_class_needs_no_title(con):
     r = classes(con, symbols=[(A, "ACME"), (B, "ACMEB")])
     assert r["status"] == "fail" and r["failed_filters"] == ["ev_ebit"]
+
+
+TAGGED = [(A, "ACME"), (B, "ACMEB")]
+
+
+@pytest.mark.parametrize("title", ["Class B common stock, par value $0.001",
+                                   "Class A common stock, convertible into Class B common stock"])
+def test_a_tagged_symbol_whose_own_cover_title_names_another_class_proves_nothing(con, title):
+    """Codex C1: tagged on class A (6.33, a fail), titled class B in the same filing (2.33)."""
+    cover_title(con, title)
+    r = classes(con, symbols=TAGGED)
+    assert r["ev_ebit_floor"] is None and held(r)
+
+
+def test_the_contradiction_is_seen_through_the_symbols_punctuation(con):
+    cover_title(con, "Class B common stock, par value $0.001", symbol="AC.ME")
+    r = classes(con, symbols=TAGGED)
+    assert r["ev_ebit_floor"] is None and held(r)
+
+
+def test_a_tagged_symbol_its_own_cover_calls_preferred_proves_nothing(con):
+    """A later cover calls the symbol common, so the security check alone does not hold the row."""
+    cover_title(con, "Series A preferred stock", kind="preferred")
+    cover_title(con, "Common stock", accn="later", filed="2024-08-20")
+    r = classes(con, symbols=TAGGED)
+    assert "priced_security_not_common" not in r["issues"]
+    assert r["ev_ebit_floor"] is None and held(r)
+
+
+@pytest.mark.parametrize("title, accn", [(TITLE, "q2"), ("Common stock, par value $0.001", "q2"),
+                                         ("Class B common stock, par value $0.001", "k")])
+def test_a_tagged_symbol_stands_when_its_own_cover_does_not_contradict_it(con, title, accn):
+    """The third title is from another filing: it says nothing about this one."""
+    cover_title(con, title, accn=accn)
+    r = classes(con, symbols=TAGGED)
+    assert r["ev_ebit_floor"] == pytest.approx(19 / 3) and r["failed_filters"] == ["ev_ebit"]
+
+
+@pytest.mark.parametrize("title, status", [(TITLE, "fail"),
+                                           ("Class B common stock, par value $0.001", "quarantine")])
+def test_a_filers_own_class_member_is_compared_by_its_letter(con, title, status):
+    own = "acme:ClassACommonStockMember"
+    cover_title(con, title)
+    read(con, [(own, 2_000_000, "2024-07-25"), (B, 1_000_000, "2024-07-25")], [(own, "ACME"), (B, "ACMEB")])
+    assert row(con, no_cover_company(), 12.0)["status"] == status
 
 
 def test_the_unlisted_class_is_never_counted(con):

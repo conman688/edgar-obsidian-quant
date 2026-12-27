@@ -88,6 +88,8 @@ _DEBT_INCL_SHORT_TERM = ("DebtLongtermAndShorttermCombinedAmount", "DebtCurrent"
 _DEBT_SCOPE_UNPROVED = ("DebtAndCapitalLeaseObligations", "LongTermNotesPayable", "NotesPayableCurrent")
 # "Class A common stock, par value $0.01": the class a cover title names.
 _TITLE_CLASS_RE = r"\bCLASS\s+([A-Z])\b"
+# us-gaap:CommonClassAMember, x:ClassACommonStockMember: the class letter in a tagged member's name.
+_MEMBER_CLASS_RE = r"Class([A-Z])(?:[A-Z]|$)"
 _FLOWS = ("ebit", "cfo", "capex", "capsw", "capex_generic", "acquisitions_paid")
 # A capex total that can already include capitalized software: software is not deducted again.
 _CAPEX_INCL_SOFTWARE = "PaymentsToAcquireProductiveAssets"
@@ -251,18 +253,27 @@ def valuation_sql(policy: Policy = "as_last_known", facts: str = FACTS, px: str 
         -- The priced ticker's own class, from the same read as the counts: the class its symbol is
         -- tagged on, else the one class its title on that filing's cover names (ROAD: "Class A common
         -- stock"). It is a lower bound on the market cap, never the market cap: another class is worth
-        -- zero or more. No single usable class, no row.
+        -- zero or more. No single usable class, no row. Nor when that cover contradicts itself (#146,
+        -- Codex C1): it calls the symbol something other than common, or tags it on one class and names
+        -- another, or several, in its title. A title that names no class contradicts nothing.
         SELECT c.cik, c.shares * split_factor(c.cik, c.dei_date) / split_factor(c.cik, px.price_date) AS shares_adj
         FROM ccls c JOIN cread r USING (cik) JOIN px USING (cik)
         LEFT JOIN (SELECT cik, symbol, list(DISTINCT member) AS members FROM csym WHERE member IS NOT NULL
                    GROUP BY ALL) own ON own.cik = c.cik AND own.symbol = upper(px.ticker)
-        LEFT JOIN (SELECT cik, accn, upper(symbol) AS symbol,
-                          list_distinct(regexp_extract_all(upper(title), '{_TITLE_CLASS_RE}', 1)) AS letters
-                   FROM security_covers WHERE kind = 'common') t
-               ON t.cik = c.cik AND t.accn = r.accn AND t.symbol = upper(px.ticker)
-        WHERE c.n_values = 1 AND c.dated_ok AND c.shares > 0
-          AND CASE WHEN own.members IS NOT NULL THEN own.members = [c.member]
-                   ELSE len(t.letters) = 1 AND ends_with(c.member, ':CommonClass' || t.letters[1] || 'Member') END
+        LEFT JOIN (SELECT s.cik, s.accn, bool_and(s.kind = 'common') AS common,
+                          bool_and(upper(s.symbol) = upper(px.ticker)) AS exact,
+                          list_distinct(flatten(list(regexp_extract_all(upper(s.title), '{_TITLE_CLASS_RE}', 1))))
+                              AS letters
+                   FROM security_covers s JOIN px USING (cik)
+                   WHERE regexp_replace(upper(s.symbol), '[^A-Z0-9]', '', 'g')
+                       = regexp_replace(upper(px.ticker), '[^A-Z0-9]', '', 'g')
+                   GROUP BY s.cik, s.accn) t ON t.cik = c.cik AND t.accn = r.accn
+        WHERE c.n_values = 1 AND c.dated_ok AND c.shares > 0 AND coalesce(t.common, TRUE)
+          AND CASE WHEN own.members IS NOT NULL
+                   THEN own.members = [c.member] AND (coalesce(len(t.letters), 0) = 0
+                        OR t.letters = [regexp_extract(c.member, '{_MEMBER_CLASS_RE}', 1)])
+                   ELSE t.exact AND len(t.letters) = 1
+                        AND ends_with(c.member, ':CommonClass' || t.letters[1] || 'Member') END
         QUALIFY count(*) OVER (PARTITION BY c.cik) = 1
     ),
     hi AS (
