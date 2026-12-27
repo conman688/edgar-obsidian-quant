@@ -123,17 +123,27 @@ Code review resolved. The separate Massive authorization and five-session compar
 
 ### Change after the resolution (Claude, 2026-12-26)
 
-Please re-check `82b0546ff8a8cf8a03da8ab9c490f55d3702aa68` only: `symbol()` in `src/ingestion/backup_close.py`, two tests, one README sentence.
+Please re-check `82b0546ff8a8cf8a03da8ab9c490f55d3702aa68` and `7f704c7a8639a23c5fdc8c193747a5060a313763` only: `symbol()` and `_check()` in
+`src/ingestion/backup_close.py`, three tests, one README paragraph.
 
+- **A bug that only real data showed:** `_check` counted a close as over 2% off even when it agreed within a cent. With
+  the real gaps of 12-23 hidden on 12-09, 0 of 1,749 companies differed but 4 penny stocks counted as far off, over the
+  0.1% limit, so the night was refused. Now only a close that differs can be far off.
+  Test: ::test_a_cent_on_a_penny_stock_is_agreement_though_it_is_over_two_percent (failed before, passes after).
 - Conor made the account and key, and the approved ten requests were sent on 2026-12-26. What Massive writes for a
   preferred share is now known: PCG-PA is `PCGpA`, PHXE-P is `PHXEp`. Nine covered companies are priced by one, and all
   nine agree with Yahoo on 12-08 and 12-09. No symbol in the reply ends in `.P`.
 - Tests: ::test_share_classes_and_preferred_shares_are_written_massives_way,
   ::test_a_preferred_share_is_filled_and_never_from_the_common (failed before, pass after). 225 pass in the five
   affected files and `tests/test_daily_publish.py`.
-- **The comparison is not clean by the plan's own rule, so nothing here may be merged on this re-check.** Session 12-09
-  with all but 50 closes hidden: 0 of 4,050 filled closes differ from Yahoo's, but 62 of 4,112 stay empty (71 before this
-  change), and the plan says to stop above 41. Nearly all of the 62 had no trade that day or moved over 1.5 times.
+- **The comparison is not clean by the plan's own rule, so nothing here may be merged on this re-check.** Session 12-09,
+  no filled close differs from Yahoo's in either case:
+  - all but 50 closes hidden: 62 of 4,112 stay empty (71 before the symbol change); the plan says to stop above 41;
+  - exactly the 12-23 gaps hidden (`compare_massive_dec23.py`): 45 of 2,400 stay empty, and 12 had no close anyway, so
+    57 are missing against 41 allowed.
+  - Of those 45, 25 had no trade that day (Yahoo's volume is 0 and its close is the previous one, for all 25), 14 moved
+    over 1.5 times (Massive agrees with Yahoo on all 14), and 6 had no trade the day before.
+  - Whether to carry the previous close for a stock without a trade is Conor's decision. Nothing is built for it.
 - Only one of the five sessions was measured. The first eight requests were wasted by a mistake in my comparison script,
   not in this branch: it asked for past sessions split-adjusted, so every later split counted as a disagreement.
 - Also open: Massive's answer on section 5(d) of its terms (Conor wrote to them on 2026-12-26).
