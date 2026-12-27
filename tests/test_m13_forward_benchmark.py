@@ -95,7 +95,7 @@ def test_a_benchmark_left_by_a_failed_run_is_finished_the_same_day(live, tmp_pat
     and the next start from the same copy writes the record, keeping the identical benchmark."""
     ready(live)
     real = m13.write_forward
-    monkeypatch.setattr(m13, "write_forward", lambda *a: (_ for _ in ()).throw(OSError("disk")))
+    monkeypatch.setattr(m13, "write_forward", lambda *a, **k: (_ for _ in ()).throw(OSError("disk")))
     with pytest.raises(OSError):
         cli.main(["run", "forward"])
     bench = record(tmp_path).parent / "2026-12-31-benchmark.json"
