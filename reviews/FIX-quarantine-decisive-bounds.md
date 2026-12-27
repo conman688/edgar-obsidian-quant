@@ -1,5 +1,5 @@
 # Review: FIX quarantined rows that already fail EV/EBIT
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -80,6 +80,22 @@ Round 1, code 3aebd8cc67fa55c044aaf80d4ba929959eac2d19.
   Six companies there have a direct tag (FOXA, HEI, LILA, MSGM, RMIX, SKYD) and none contradicts its title.
 - The two pinned hashes of the metrics SQL in `tests/test_m12_insider_sells.py` moved with it. 62 tests pass in that file
   and `tests/test_shortlist_decisive_bounds.py`.
+
+Round 2, code 9e04f50911176b5dd5eb2a5e935a6a7353def4b7.
+
+### C2: fixed
+- Test: tests/test_shortlist_decisive_bounds.py::test_a_title_naming_a_class_that_is_not_the_tagged_one_letter_proves_nothing (AA, A-1, 1,
+  "Classes A and B", "Class A and B", "Class A/B" against the Class A tag: no floor, the row stays quarantined) and
+  ::test_the_whole_class_name_is_compared_on_both_sides (a member of class AA agrees with a title "Class AA" and not with "Class A"; a
+  member that names no class agrees with no title that uses the word). Failed before, pass after. The controls for an absent
+  title, a title without a class and an agreeing Class A title still pass.
+- Change: 9e04f50911176b5dd5eb2a5e935a6a7353def4b7. Both patterns now read the whole designation. After the word "class", a title gives everything that names it, so
+  an unsupported one is never read as "no class named": it cannot equal the tagged class, and the bound is not used.
+- Live data: the 2026-12-26 backup, read-only. Of 3,258 common-stock cover titles, 500 name a class and 1 reads differently now
+  ("Class A-1 Common Stock": A-1, was A). Of 13 class members, 2 read differently (V1 and V3, were none).
+- The two pinned hashes in tests/test_m12_insider_sells.py moved again, for this change alone.
+
+48 tests in the file. 4 new deliberate breaks and the 8 of round 1, all noticed (one needed one more case).
 
 ## Re-check (Codex)
 
