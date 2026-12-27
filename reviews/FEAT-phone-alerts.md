@@ -1,5 +1,5 @@
 # Review: phone alerts after a scheduled run
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -57,7 +57,15 @@ Round 1, code fb89ba77d20e0a77b19e5e69a0d88896656d747c.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Round 2 on f1bce3b2165fd37fd3b539374bd309ce22a2d4b3, code fb89ba77d20e0a77b19e5e69a0d88896656d747c. All 33 alert tests passed with fake sends.
+
+- **C1, agree for valid Dashboard membership and unreadable frontmatter.** The published CIK list supplies membership. Orphan company notes cannot add members, and missing or unparseable frontmatter preserves the last known list.
+
+### C2. A malformed list can still announce false exits
+- Severity: medium
+- Where: src/alerts.py:50–56
+- Evidence: With a temporary Dashboard whose frontmatter contains shortlist_ciks: [null], _shortlist returns {'None': 'CIK None'}. With {'1': 'OLD'} as the previous shortlist, lines emits “Shortlist: CIK None in, OLD out. Now CIK None.” The malformed list is then eligible to replace the last known one.
+- Test: Treat a list with null or non-CIK entries as unknown as a whole. Keep the valid empty-list case. In a fake send, verify the pre-existing snapshot is retained and no membership changes are announced.
 
 ## Outcome (user)
 
