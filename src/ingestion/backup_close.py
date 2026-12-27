@@ -132,8 +132,8 @@ def _check(ours: dict[str, float], theirs: dict[str, float], session: date, at_l
     """What the comparison of a session's closes says, or BackupError if there is too little to compare
     or they do not agree well enough. `ours`: Yahoo's, by Massive's symbol."""
     both = [(p, theirs[s]) for s, p in ours.items() if s in theirs]
-    off = sum(not _agree(a, b) for a, b in both)
-    far = sum(abs(a - b) > FAR * a for a, b in both)
+    differ = [(a, b) for a, b in both if not _agree(a, b)]      # a cent on a penny stock is agreement, also when over FAR
+    off, far = len(differ), sum(abs(a - b) > FAR * a for a, b in differ)
     if len(both) < max(at_least, MIN_SHARE * len(ours)):
         raise BackupError(f"only {len(both):,} of {len(ours):,} companies to compare on {session}")
     said = (f"{off:,} of {len(both):,} companies differ on {session}, {far:,} by over {FAR:.0%} "

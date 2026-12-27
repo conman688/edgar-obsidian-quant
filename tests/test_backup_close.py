@@ -156,6 +156,15 @@ def test_tonights_own_closes_must_agree_too(night, massive):  # noqa: F811
     assert [t for t, *_ in session_rows(con)] == ["T1", "T2", "T3"]
 
 
+def test_a_cent_on_a_penny_stock_is_agreement_though_it_is_over_two_percent():
+    """2026-12-09 with Yahoo's real gaps of 12-23: 0 of 1,749 companies differed, yet 4 penny stocks counted as far off."""
+    ours, theirs = {f"T{i}": 0.30 for i in range(1000)}, {f"T{i}": 0.309 for i in range(1000)}
+    assert "0 of 1,000 companies differ on 2026-12-17, 0 by over 2%" in backup_close._check(ours, theirs, THU, 20)
+    theirs |= {"T1": 0.311, "T2": 0.311}                              # over a cent and over 2%: two of 1,000 are too many
+    with pytest.raises(backup_close.BackupError, match="2 of 1,000 companies differ on 2026-12-17, 2 by over 2%"):
+        backup_close._check(ours, theirs, THU, 20)
+
+
 def yahoo_tonight(con, *ciks, close=11.0):
     """Yahoo's own close for tonight, for these companies."""
     for c in ciks:

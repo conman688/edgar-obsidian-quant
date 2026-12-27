@@ -348,9 +348,9 @@ therefore not filled. A company is filled only if it has no row for the session,
 and ticker) agrees, no other company reads as the same Massive symbol, it has no split that day and the new close
 is within 1.5 times the previous one. Those rows have source `massive`, Health counts them, and Yahoo's own close
 replaces them at the next refresh. A past session is never filled, and no problem here fails the step.
-Massive lists only stocks that traded that session. Measured on 2026-12-09 with all but 50 closes hidden, 62 of
-4,112 stayed empty (none of the others differed from Yahoo's), so with far more than half the closes missing the
-backup alone does not get under 1%.
+Massive lists only stocks that traded that session. Measured on 2026-12-09: with exactly the companies hidden that
+Yahoo left out on 2026-12-23, 2,355 of 2,400 were filled, none differed from Yahoo's close, and 45 stayed empty. With
+the 12 that had no close anyway that is 57, over the 41 the record allows: the backup alone does not save such a night.
 Only after both are complete does it run `sync-vault`, which recomputes the screen. A failed step
 stops the run, so the vault keeps the previous dashboard. On a market holiday the provider has no
 new close and the dashboard uses the last one. Without `EOQ_VAULT_DIR` the daily is what it
