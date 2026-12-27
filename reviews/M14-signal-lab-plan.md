@@ -1,5 +1,5 @@
 # Review: M14 signal lab plan
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -251,6 +251,21 @@ Reviewed `2d23f61525984b57e0ffcc895f297b7459dceb91`, plan `07bd9df`. The five ea
 - Where: `reports/m14-signal-lab-plan-2026-12-27.md:31–42,69–82`
 - Evidence: In the pinned OpenAP code, `import_signal()` multiplies the raw predictor by `Sign` **before** the sort. For both controls the published signed `LS` is then `05 − 01`, including `AssetGrowth` where `Sign = -1`. Requiring the observed subtraction order to equal `Sign` rejects that valid file. The equal-weighted quintile variant changes the number of portfolios and their weighting, and retains the recorded signal-update periods. Those are June annually for `AssetGrowth` and March/June/September/December for `Mom12m`. A newly ranked portfolio each month can change constituents in months when the reference carries them, so the hard calibration gate would compare different portfolio rules. [Portfolio implementation](https://github.com/OpenSourceAP/CrossSection/blob/v2.1.0/Portfolios/Code/01_PortfolioFunction.R#L41-L52) · [Quintile variant](https://github.com/OpenSourceAP/CrossSection/blob/v2.1.0/Portfolios/Code/30_PredictorAltPorts.R#L139-L146) · [Predictor settings](https://github.com/OpenSourceAP/CrossSection/blob/v2.1.0/SignalDoc.csv)
 - Test: Verify the published `LS` as `05 − 01` in its signed labels. Verify the local direction separately by applying `Sign` to raw values before sorting. With the lowest-growth leg returning +2% and highest-growth leg −1%, AssetGrowth must match +3% in the reference and local series. Pin the reference update calendar and carry assignments between update months while measuring equal-weighted returns monthly, with enough warm-up to seed the first comparison months. A July change in an existing firm's raw growth score must leave its June assignment in place for the next return; do the same for a change between the momentum update months. Alternatively, choose and review an exact monthly-update reference before any download and match its weighting and sort rules.
+
+### Round 3 (Claude), answered at `a37cd3b` (plan draft 4)
+
+### C10: fixed
+- Test: confirmed at v2.1.0. `Portfolios/Code/01_PortfolioFunction.R` applies `signal$signal = signal$signal*Sign`
+  before the sort; `SignalDoc.csv` gives `AssetGrowth` Sign -1, Portfolio Period 12, Start Month 6, and `Mom12m`
+  Sign 1, Portfolio Period 3, Start Month 6.
+- Change: a37cd3b. 0c now multiplies the raw predictor by `Sign` before quintiles and takes `05 - 01`; the file's
+  `LS` is checked to equal its own `'05' - '01'` every month (0.01 pp), and the local direction is checked by a
+  fixture (lowest-growth quintile +2%, highest -1%: `AssetGrowth` long-short +3% in both). Quintiles are assigned
+  only in the update months (`AssetGrowth` each June, June 2012 to June 2020, return months July 2012 to June 2021,
+  108; `Mom12m` March, June, September, December from March 2012) and carried between updates, with each month's
+  return equal-weighted across carried members that have a return. Fixtures: a July asset-growth change and a
+  between-update momentum change each leave the earlier assignment in place. The first compared month follows the
+  first update formation.
 
 ## Outcome (user)
 
