@@ -1,5 +1,5 @@
 # Review: ROADMAP status (2026-12-24)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -84,7 +84,12 @@ Also in this round, at the user's request: your commit c088de6516846b65df8b950c0
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Round 2 on 7c60539c5ad19324b086dd973f94be465329347d. Docs-only re-check of 2e7a2e24, the quarantines follow-up c088de6, and the scope label update on top.
+
+- **C1, agree.** The top table and item 19 both require written permission covering benchmark use, a clean five-session comparison, and resolved code review. Item 19 reports the failed comparison and distinguishes permission from account access.
+- **C2, agree.** Item 25(c) limits the claim to unavailable stored annual inputs. A first-report expectation needs dated filing evidence, the ledger-only fixture is retained, and status and rank stay unchanged.
+- **C3, agree.** The gate is 1% of the covered universe with 41 expressly an example for 4,166.
+- **Item 25(g).** The PepsiCo work starts offline from the Dec 26 snapshot and remains separate from the locked first forward record. AutoNation and APA stay within the existing work items.
 
 ## Outcome (user)
 
