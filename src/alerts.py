@@ -51,7 +51,7 @@ def _shortlist(vault: Path) -> dict[str, str] | None:
     empty. The company notes only give the names: the note of a company that left the screen is not rewritten
     and can say shortlist for good."""
     ciks = _meta(vault / "Dashboard.md").get("shortlist_ciks")
-    if not isinstance(ciks, list):
+    if not isinstance(ciks, list) or not all(type(c) is int and c > 0 for c in ciks):      # one bad entry: the whole list is in doubt
         return None
     names = {str(m.get("cik")): m.get("ticker") for m in map(_meta, sorted((vault / "Companies").glob("*.md")))} if ciks else {}
     return {str(c): str(names.get(str(c)) or f"CIK {c}") for c in ciks}

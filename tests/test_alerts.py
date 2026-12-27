@@ -65,7 +65,8 @@ def test_an_old_note_does_not_keep_a_company_on_the_list(con, tmp_path):
 
 
 @pytest.mark.parametrize("text", [None, "---\n[\n---\n", "no frontmatter", "---\ntype: dashboard\n---\nx\n",
-                                  "---\nshortlist_ciks: soon\n---\nx\n", "---\nshortlist_ciks:\n---\nx\n"])
+                                  "---\nshortlist_ciks: soon\n---\nx\n", "---\nshortlist_ciks:\n---\nx\n",
+                                  *(f"---\nshortlist_ciks: [{x}]\n---\nx\n" for x in ("null", "1, null", "LPG", "true", "0", "-3", "1.5", "[1]"))])
 def test_a_list_that_cannot_be_read_is_unknown_and_not_empty(con, tmp_path, text):
     note(tmp_path, 1, "LPG", "shortlist")
     if text is not None:
@@ -190,10 +191,11 @@ def test_a_change_is_sent_once(run):
     assert state()["shortlist"] == {"1": "LPG", "3": "DINO"}
 
 
-def test_a_night_without_a_readable_list_announces_no_exits_and_forgets_nothing(run):
+@pytest.mark.parametrize("bad", ["", "---\nshortlist_ciks: [null]\n---\nx\n", "---\nshortlist_ciks: [3, null]\n---\nx\n"])
+def test_a_night_without_a_readable_list_announces_no_exits_and_forgets_nothing(run, bad):
     cli.main(["run", "daily"])
     good = (config.VAULT_DIR / "Dashboard.md").read_text()
-    (config.VAULT_DIR / "Dashboard.md").unlink()
+    (config.VAULT_DIR / "Dashboard.md").write_text(bad)
     cli.main(["run", "daily"])
     assert len(run) == 1 and state()["shortlist"] == {"1": "LPG"}
     (config.VAULT_DIR / "Dashboard.md").write_text(good)
