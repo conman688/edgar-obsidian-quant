@@ -1870,6 +1870,25 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-24):
       Bird. With them EV/EBIT is about 5.8, not 5.3: still under 6, but close. Before building: read the exchange
       terms, and count how many screened names have exchangeable shares or units outside the cover count. It
       changes the screen's market cap, so it needs the same note, diff and yes as (e).
+    - (g) Turn the December 26 saved-screen filing reviews into repeatable checks (user, 2026-12-26).
+      Start with PEP's `stale_financials` blocker. Its 10-Q (0000077476-26-000048) has matched 252-day
+      year-to-date figures ending 2026-09-05 and 2025-09-06. The current period classifier leaves both out
+      of the trailing-year calculation. Test a fiscal-year-aligned bridge against those exact periods and
+      the saved FY2025 10-K (0000077476-26-000007). Check operating profit, operating cash flow and capex on
+      the same basis. Reject an unmatched span or one that starts mid-year. Count the other issuers affected
+      before proposing a general change. PEP's insider-trade issue remains under 17(c).
+      - Next, carry the AN and APA evidence into the existing items. Under (e), AN's 2026-09-30 balance
+        sheet shows $4.344B of recourse borrowings, including the $555M commercial paper used by the
+        screen, and $2.587B of nonrecourse debt. Reconcile the debt note and vehicle floorplan obligations
+        before proposing a filing-specific total. Under 17(b), reconcile APA's implied $926M of
+        noncontrolling interest to the same-date equity presentation and check redeemable interests separately.
+      - Keep AEBI, HUBS, SONO, CAT and LSTR in the filing-review queue. Add a case here when its remaining
+        evidence supports a repeatable check with a testable rule.
+      - Acceptance: use the December 26 saved snapshot and filing facts. For each proposed fix, show a failing
+        test, affected issuer counts, and a before-and-after diff naming every change in an issue, status or
+        shortlist entry with its filing and period. Verify the unaffected cases still agree. Keep the
+        December 31 forward record on its locked method and use the existing review and approval steps for
+        any later screen change.
     - About 28 names have several unrelated problems and stay in quarantine.
 
 Each needs the user's yes separately, at any point in the order:
