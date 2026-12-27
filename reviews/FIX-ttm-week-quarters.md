@@ -1,0 +1,53 @@
+# Review: trailing 12 months for quarters counted in weeks (ROADMAP item 25 (g))
+Status: awaiting-review
+
+## Request (Claude)
+
+- Branch: `fix/ttm-week-based-quarters`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/153
+- Diff: `git diff origin/main...HEAD`; code 950811de90087e94439a90650f8fd7703f57b227
+- Tests: 29 in tests/test_ttm_week_quarters.py and tests/test_failure_modes.py passed, 34 in tests/test_m4_screen.py passed; the full
+  suite runs in the PR's checks.
+- **Do not merge before the 2026-12-31 forward record is saved and checked.** `ttm_flow_sql` also feeds the backtest and
+  `forward_benchmark`.
+
+### What changed
+- `src/db/pit.py`: a year to date of 112, 168, 196 or 252 days counts in the bridge when it starts at the fiscal year end (the existing
+  10-day rule) and the prior year has a period of exactly the same length, 355 to 375 days earlier at both ends (the existing
+  window). Without one, the newest year to date of a known kind stands, as today. `period_kind` in the stored facts is unchanged, so nothing
+  has to be reloaded.
+- The two pinned hashes in tests/test_m12_insider_sells.py moved: every cached backtest snapshot recomputes once.
+- ROADMAP: item 25 (g) status, and item 19 (Massive gave no permission; #144 stays out of the record).
+
+### How to verify
+- `python -m pytest tests/test_ttm_week_quarters.py`: PepsiCo's own figures give 15,053 / 14,569 / 4,098 ($M). 10 deliberate breaks, all noticed.
+- `~/edgar-obsidian-quant-checks/ttm-week-quarters-2026-12-26/`: `compare.py ... built`, then `diff.py base.parquet built.parquet`, on the
+  2026-12-26 backup, read-only. 4 companies change: PEP and BRID quarantine to fail, ACI and DPZ stay fail. Same shortlist and ranks.
+  The unfixed run matches the stored December 26 screen. REPORT.md there names each filing.
+
+### Where bugs are most likely
+- A filer with both a week-based and a calendar-length period of the same start on file.
+- The first year after a 53-week year: tested with Albertsons (371 days), and nothing longer than the window allows.
+
+### Known gaps (not findings unless they are worse than stated)
+- Changed fiscal years (FDX, FDXF four months; FERG, LFCR transition reports) are left out on purpose.
+- A span a day off a whole number of weeks is not taken. None is on file among the screened companies' newest periods.
+- The effect on past backtest dates is not measured. No return was computed.
+- The top insider, or that person's stake, shown for 5 companies (AKAM, BKV, BOOT, MCHX, TACT) differs between runs, also between two runs of
+  equal effect. It is older than this change and moves no status, rank or issue.
+- #146 moves the same two pinned hashes, so whichever merges second has to set them again.
+
+## Findings (Codex)
+
+_Codex writes C1, C2, ... here._
+
+## Response (Claude)
+
+_Claude answers each finding here: fixed, unfounded or deferred._
+
+## Re-check (Codex)
+
+_Codex writes agree or disagree per answer here._
+
+## Outcome (user)
+
+_Only for findings still disputed after two rounds._
