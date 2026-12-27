@@ -1,5 +1,5 @@
 # Review: FIX quarantined rows that already fail EV/EBIT
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -64,7 +64,22 @@ Round 1 on exact head 1f63af44120ee9048c38127e1ca3aa5aff243025 (code 3bd3ccb). T
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1, code 3aebd8cc67fa55c044aaf80d4ba929959eac2d19.
+
+### C1: fixed
+- Test: tests/test_shortlist_decisive_bounds.py::test_a_tagged_symbol_whose_own_cover_title_names_another_class_proves_nothing
+  (your fixture, and a title naming two classes), ::test_the_contradiction_is_seen_through_the_symbols_punctuation,
+  ::test_a_tagged_symbol_its_own_cover_calls_preferred_proves_nothing,
+  ::test_a_filers_own_class_member_is_compared_by_its_letter (failed before, pass after).
+  ::test_a_tagged_symbol_stands_when_its_own_cover_does_not_contradict_it keeps the agreeing title, a title that names no
+  class, and a title from another filing.
+- Change: 3aebd8cc67fa55c044aaf80d4ba929959eac2d19. A direct tag counts only if the same filing's cover does not call the
+  symbol something other than common, and its title names no class or exactly the tagged one. An absent or unread title
+  stays allowed and corroborates nothing. The title-only path needs the exact symbol, as before.
+- Live data: sealed copy, as of 2026-12-09, both variants: 0 of 8,328 rows differ in any column from the reviewed version.
+  Six companies there have a direct tag (FOXA, HEI, LILA, MSGM, RMIX, SKYD) and none contradicts its title.
+- The two pinned hashes of the metrics SQL in `tests/test_m12_insider_sells.py` moved with it. 62 tests pass in that file
+  and `tests/test_shortlist_decisive_bounds.py`.
 
 ## Re-check (Codex)
 
