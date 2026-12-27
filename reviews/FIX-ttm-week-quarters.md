@@ -1,5 +1,5 @@
 # Review: trailing 12 months for quarters counted in weeks (ROADMAP item 25 (g))
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -38,7 +38,13 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Round 1 on exact head b31993969fe4f40d98f4bd79a6e55ded4d3f634e, code 950811de90087e94439a90650f8fd7703f57b227. All 15 week-quarter tests passed offline. The findings use temporary in-memory facts. The December 31 merge gate remains.
+
+### C1. An equal-length comparator can start outside the fiscal-year boundary
+- Severity: medium (wrong TTM and potentially a wrong screen status)
+- Where: src/db/pit.py:115–142
+- Evidence: The new week-span path anchors the current period to FY end but both comparator checks use only a 355–375 day offset from the current period. With the Albertsons-style 53-week FY from 2025-02-23 to 2026-02-28 (727.6) and true current 16 weeks from 2026-03-01 to 2026-06-20 (263.6), a prior 16-week fact dated 2025-03-11 to 2025-06-30 (449.3) produces 541.9 ending 2026-06-20. Both offsets are 355, but the prior start is 16 days after the corresponding FY start. Subtracting it from the prior FY removes a different segment than the current period supplies. This can also select a newer off-anchor candidate instead of an on-anchor comparator.
+- Test: Anchor the previous week-span comparator to the selected FY's start within the documented alignment rule when deciding the bridge is available and when picking the comparator. Add the shifted-only case (fall back to the earlier basis) and a case with the shifted and anchored candidates together (use the anchored one). Preserve the supplied true 53-week fiscal-year case.
 
 ## Response (Claude)
 
