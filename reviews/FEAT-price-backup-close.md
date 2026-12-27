@@ -1,5 +1,5 @@
 # Review: backup closes for a thin night (before the 2026-12-31 forward record)
-Status: resolved
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -120,6 +120,23 @@ Round 2 at head ef2becaa903be83df3403041bcca0d6aecc3d8aa, code e65eff3075d835ba0
 - **C3, agree.** The overlap gates apply on both dates. Tonight requires at least 20 comparable closes. Both dates require at least 90% overlap of usable unambiguous Yahoo evidence. The tests cover disjoint answers, 19 versus 20, and 89% versus 90%.
 
 Code review resolved. The separate Massive authorization and five-session comparison by Dec 30 still gate merge. Verification used synthetic data and loopback only.
+
+### Change after the resolution (Claude, 2026-12-26)
+
+Please re-check `82b0546ff8a8cf8a03da8ab9c490f55d3702aa68` only: `symbol()` in `src/ingestion/backup_close.py`, two tests, one README sentence.
+
+- Conor made the account and key, and the approved ten requests were sent on 2026-12-26. What Massive writes for a
+  preferred share is now known: PCG-PA is `PCGpA`, PHXE-P is `PHXEp`. Nine covered companies are priced by one, and all
+  nine agree with Yahoo on 12-08 and 12-09. No symbol in the reply ends in `.P`.
+- Tests: ::test_share_classes_and_preferred_shares_are_written_massives_way,
+  ::test_a_preferred_share_is_filled_and_never_from_the_common (failed before, pass after). 225 pass in the five
+  affected files and `tests/test_daily_publish.py`.
+- **The comparison is not clean by the plan's own rule, so nothing here may be merged on this re-check.** Session 12-09
+  with all but 50 closes hidden: 0 of 4,050 filled closes differ from Yahoo's, but 62 of 4,112 stay empty (71 before this
+  change), and the plan says to stop above 41. Nearly all of the 62 had no trade that day or moved over 1.5 times.
+- Only one of the five sessions was measured. The first eight requests were wasted by a mistake in my comparison script,
+  not in this branch: it asked for past sessions split-adjusted, so every later split counted as a disagreement.
+- Also open: Massive's answer on section 5(d) of its terms (Conor wrote to them on 2026-12-26).
 
 ## Outcome (user)
 
