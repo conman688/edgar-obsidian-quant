@@ -1,5 +1,5 @@
 # Review: company notes, numbers for the shortlist questions
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -75,7 +75,18 @@ Round 1, code c3e646c4b4bffdbef377ec84eb2847d11d0520f7.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Round 1 on exact head 0ad1e19d2820112133a49522ae838d4fe549db5d, code c3e646c4b4bffdbef377ec84eb2847d11d0520f7. Offline test_research.py: 12 affected tests passed.
+
+- **C1, agree.** The current EBIT date and tag checks prevent stale or mixed TTM from being used and leave independently fresh EBIT usable when only cash flow is stale. The historic year endpoints are displayed and the old annual bases give no valuation.
+- **C2, agree on the gross purchase description, holding date, and ordinary A-versus-B and too-old controls.** Compatibility is still overclaimed for class names that the new parser doesn't recognize.
+
+### C3. Two explicitly different share classes can match as empty class labels
+- Severity: medium (wrong buyer-to-holding comparison)
+- Where: src/db/queries/insiders.py:288–305
+- Evidence: In memory, the existing titled Form 4 fixture bought 1,000 Class AA Common Stock shares on August 15 and later reported holding 10,000 Class AB Common Stock shares on August 20. The buyer_stakes_sql result returned both numbers for one comparison (10%). The single-letter class extraction returned an empty label for both explicitly different titles, and the classes equality admitted the pair.
+- Test: Keep the reported gross purchases, but leave the ratio unquantified across AA and AB, including a Class A-1 versus A-2 control. Require a compatible complete identifier or another defensible security match; an unsupported class marker must not match another unsupported class. Keep the matching ordinary common-share and A-versus-B fixtures.
+
+The December 31 merge gate remains.
 
 ## Outcome (user)
 
