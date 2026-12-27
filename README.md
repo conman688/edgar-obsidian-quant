@@ -51,8 +51,8 @@ uv run python -m src.cli facts LPG ebit                    # one figure over tim
 ```
 
 `query`, `facts`, `stats` and `screen` open the database read-only (`src/reader.py`), with no way to files, the network or
-settings, for at most 90 seconds. While a scheduled run is going they answer "try again later"; a run that starts during a
-read waits for it. Use these, never `duckdb.connect` on `data/edgar.duckdb`: DuckDB's own lock would make the nightly run fail.
+settings, for at most 90 seconds from opening to closing. While a scheduled run is going or waiting they answer "try again
+later"; a run that starts during a read waits for it, and no new read starts before it. Use these, never `duckdb.connect` on `data/edgar.duckdb`: DuckDB's own lock would make the nightly run fail.
 
 Before trusting a query of your own:
 - `xbrl_facts` holds every version of every figure ever filed. Use `facts`, which picks the one known on a date.

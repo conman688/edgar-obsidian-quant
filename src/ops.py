@@ -155,27 +155,35 @@ class RunLocked(RuntimeError):
     pass
 
 
+def _try_lock(f, kind: int) -> bool:
+    try:
+        fcntl.flock(f, kind | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        return False
+
+
 @contextmanager
 def run_lock(path: Path, wait: float = 0, shared: bool = False):
     """An exclusive lock for the length of a run. The OS frees it if the process dies. A held lock
     is tried again every second for up to `wait` seconds, then refused (RunLocked). `shared` is for a
-    read (src/reader.py): reads share it with each other, never with a run."""
+    read (src/reader.py): reads share it with each other, never with a run, and none starts while a run
+    waits. The waiting run holds a second lock (`.next`) that every read must find free, so a chain of
+    overlapping reads cannot use up the run's wait (Codex C1, #150)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    f = open(path, "a")
-    try:
+    with open(path, "a") as f, open(path.with_name(path.name + ".next"), "a") as queue:
         end = time.monotonic() + wait
-        while True:
-            try:
-                fcntl.flock(f, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() >= end:
-                    raise RunLocked(f"another run holds {path}"
-                                    + (f" after waiting {wait:.0f} s" if wait else "")) from None
-                time.sleep(min(1.0, max(0.0, end - time.monotonic())))
+        if shared:
+            got = _try_lock(queue, fcntl.LOCK_SH) and _try_lock(f, fcntl.LOCK_SH)
+        else:
+            queued = False
+            while not (got := _try_lock(f, fcntl.LOCK_EX)) and time.monotonic() < end:
+                queued = queued or _try_lock(queue, fcntl.LOCK_EX)
+                time.sleep(min(1.0 if queued else 0.05, max(0.0, end - time.monotonic())))
+        fcntl.flock(queue, fcntl.LOCK_UN)
+        if not got:
+            raise RunLocked(f"another run holds {path}" + (f" after waiting {wait:.0f} s" if wait else ""))
         yield
-    finally:
-        f.close()
 
 
 def table_counts(con: duckdb.DuckDBPyConnection) -> dict:

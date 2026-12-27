@@ -1,5 +1,5 @@
 # Review: read the live database without being able to change it
-Status: awaiting-review
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -30,11 +30,47 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Round 1 on exact head f071bfcebd06a08ce25e4c1d8c85626b46d7f2c2. Findings are from local synthetic checks and static review with no live access or external actions. The Dec 31 merge gate remains.
+
+### C1. Ordinary bounded readers can make the scheduled writer miss its start
+- Severity: high (daily or weekly launch can be lost)
+- Where: src/reader.py:26–41; src/ops.py:159–175; src/cli.py:920
+- Evidence: While the exclusive scheduled job polls, new shared readers may still enter. A temporary-file lock test admitted reader B 0.10 s after the writer began waiting; A held 0.14 s and B held 0.14 s, both below the writer's 0.18 s wait. The writer timed out. The same chronology at the production 90/120 s scale can lose a scheduled run without any slow or suspended reader.
+- Test: Add a two-reader/writer fixture. Stop new reads from overtaking a queued writer, or serialize optional reads in a way that reserves the scheduled window. Ensure each legitimate read releases the lock within the chosen budget and a failed open does not leave admission state behind.
+
+### C2. Interrupting DuckDB once is not a total read-lock deadline
+- Severity: medium (an unsuspended CLI can hold the lock past its stated duration)
+- Where: src/reader.py:27–41 and src/cli.py:497–534
+- Evidence: The timer starts after DB open and configuration. Its callback interrupts only active DuckDB execution. In memory, interrupt() while idle followed by SELECT 41+1 returned 42. stats prints between queries while the read lock is held. A slow output stream can delay printing until after the timer, then the next query still runs. No explicit Ctrl-Z is needed.
+- Test: Capture rows while holding the lock and print after release. Test a timeout between queries and ensure there is a checked overall lock deadline covering initialization and the operation. Keep the timer for interrupting an in-flight query, with clean close/release on failure.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1, code c078c4cfe3cd79c260d50bcff57b2a506d0b9554.
+
+### C1: fixed
+- Test: tests/test_reader.py::test_a_new_read_does_not_overtake_a_run_that_is_waiting (read A, then a waiting run, then
+  read B: B is refused and the run gets the lock when A ends; failed before, passes after),
+  ::test_a_run_that_gives_up_waiting_lets_reads_in_again, ::test_a_read_that_fails_to_open_leaves_both_locks_free
+- Change: c078c4cfe3cd79c260d50bcff57b2a506d0b9554. A run that has to wait takes a second lock, `data/.run.lock.next`, and gives it up when it has the run lock
+  or stops waiting. A read must find that lock free first. A read admitted before the run is over within its 90 s, and the
+  run waits 120 s. Both are locks of the operating system, so a process that dies leaves nothing behind. A command that
+  does not wait (`backup`) behaves as before.
+- Live data: none
+
+### C2: fixed
+- Test: ::test_the_limit_holds_between_queries (idle past the limit, then `SELECT 41 + 1`: refused, and the lock is free),
+  ::test_opening_the_database_counts_towards_the_limit, ::test_the_answer_is_printed_after_the_lock_is_free (now for
+  `query`, `--tables`, `stats`, `facts` and `screen`; `stats` failed), ::test_a_query_that_starts_just_before_the_limit_is_stopped_too
+  (failed or hung before, pass after), ::test_the_connection_is_closed_when_the_read_ends
+- Change: c078c4cfe3cd79c260d50bcff57b2a506d0b9554. The limit starts before the lock is taken and is checked at every use of the connection. After it, the
+  interrupt is sent every 0.1 s until the read ends, because one interrupt can fall between the check and the query. `stats` collects
+  its numbers and prints after the release.
+- What is left: the limit is checked after the opening, not during it, because `duckdb.connect` cannot be interrupted.
+  A process stopped with Ctrl-Z still holds the lock, as the request said.
+- Live data: none
+
+35 tests in the file; 8 deliberate breaks, all noticed (one needed the closing test).
 
 ## Re-check (Codex)
 
