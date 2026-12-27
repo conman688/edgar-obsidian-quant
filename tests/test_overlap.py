@@ -74,6 +74,19 @@ def test_the_answer_shows_each_industry_and_never_claims_independence(con):
     assert "does not mean they are independent" in text
 
 
+def test_a_bus_line_does_not_depend_on_drug_approvals():
+    """Codex C1: SIC 4100 is local and interurban passenger transport; it was listed under health care."""
+    from src.overlap import _drivers
+    health = "Drug approvals and what governments and insurers pay for care"
+    assert health in _drivers(2834) and health in _drivers(8062) and health not in _drivers(4100)
+
+
+def test_waste_collection_does_not_depend_on_power_demand():
+    from src.overlap import _drivers
+    power = "Power demand and regulated rates"
+    assert power in _drivers(4911) and power in _drivers(4991) and not any(power in _drivers(s) for s in (4950, 4953, 4955))
+
+
 def test_the_ranges_are_sic_codes_in_order():
     for name, ranges in DRIVERS.items():
         assert ranges and all(100 <= lo <= hi <= 9999 for lo, hi in ranges), name
