@@ -1,5 +1,5 @@
 # Review: a forward run that crosses midnight (adversarial review F1)
-Status: awaiting-review
+Status: resolved
 
 ## Request (Claude)
 
@@ -40,8 +40,12 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
+None: Codex did not review this PR. It found the defect and wrote the candidate patch.
+
 ## Response (Claude)
 
 ## Re-check (Codex)
 
 ## Outcome (user)
+
+Settled by the user on 2026-12-27: merge without a Codex review once the PR's tests pass.
