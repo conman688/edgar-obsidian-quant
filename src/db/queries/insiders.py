@@ -214,9 +214,9 @@ STAKE_RECENT_DAYS = 730
 # Same pattern as the 13F share-class check (screen.INST_CLASS_RE): a class's shares are not a
 # share of the cover page's count of all shares.
 SHARE_CLASS_RE = r"\bCL(ASS)?\.?\s*[A-Z]\b"
-# Words that tell one of an issuer's equities from another. A title with one of them is only compared with the same title.
-EQUITY_MARK_RE = r"\b(CLASS|CLS?|SERIES|SER|VOTING|NONVOTING|DEPOSITARY|ADSS?|ADRS?|UNITS?|PARTNERSHIP|TRACKING)\b"
-PAR_VALUE_RE = r"\$\s*[0-9.,]+|\bNO PAR\b|\bPAR\b|\bVALUE\b|\bPER SHARE\b"
+# The ways of writing plain common stock that are known to mean the same, and the par value, which names no equity (_equity_sql).
+PLAIN_COMMON_RE = r"^(SHARES? OF )?COMMON( STOCK| SHARES?)?$"
+PAR_VALUE_RE = r"(\b(NO|WITHOUT)\s+|\$\s*[0-9.]+\s+)?\bPAR\b(\s+VALUE\b)?(\s+(OF\s+)?\$\s*[0-9.]+)?(\s+PER\s+SHARE\b)?"
 # Securities some filers report in the non-derivative table that are not shares outstanding
 # (review C1; live 2026-12-05: 1,677 unit rows at 88 issuers in two years). "Restricted Stock" is
 # shares and is kept.
@@ -284,10 +284,10 @@ def insider_stake_sql() -> str:
 
 
 def _equity_sql(title: str) -> str:
-    """Which of an issuer's equities `title` names: '' for plain common shares; the whole title, without its par value, when it
-    has a mark (AA is not AB, nor A-1 A-2, and no list of class names is needed); '?' when there is no title."""
-    whole = f"regexp_replace(regexp_replace(upper({title}), '{PAR_VALUE_RE}', ' ', 'g'), '[^A-Z0-9]+', ' ', 'g')"
-    return f"CASE WHEN trim({title}) <> '' THEN CASE WHEN regexp_matches({whole}, '{EQUITY_MARK_RE}') THEN trim({whole}) ELSE '' END ELSE '?' END"
+    """Which of an issuer's equities `title` names: the whole title without its par value and punctuation. Only the titles of
+    PLAIN_COMMON_RE count as one; a word not known there, whatever it is, makes another equity. '' when there is no title."""
+    whole = f"regexp_replace(regexp_replace(upper(coalesce({title}, '')), '{PAR_VALUE_RE}', ' ', 'g'), '[^\\pL\\pN+$]+', ' ', 'g')"
+    return f"regexp_replace(trim({whole}), '{PLAIN_COMMON_RE}', 'COMMON STOCK')"
 
 
 def buyer_stakes_sql(window_days: int) -> str:
@@ -312,7 +312,7 @@ def buyer_stakes_sql(window_days: int) -> str:
     )
     SELECT b.issuer_cik AS cik, b.owner_cik, b.usd, b.shares, owner.shares_today AS held, h.held_on
     FROM b LEFT JOIN h ON h.issuer_cik = b.issuer_cik AND h.owner_cik = b.owner_cik
-                      AND h.held_on >= b.last_bought AND len(h.equities) = 1 AND h.equities = b.equities AND h.equities <> ['?']
+                      AND h.held_on >= b.last_bought AND len(h.equities) = 1 AND h.equities = b.equities AND h.equities <> ['']
     LEFT JOIN owner ON owner.issuer_cik = h.issuer_cik AND owner.owner_cik = h.owner_cik
     ORDER BY b.issuer_cik, b.usd DESC, b.owner_cik
     """

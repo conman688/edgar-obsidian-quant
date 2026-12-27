@@ -8,6 +8,7 @@ from datetime import date, timedelta
 
 import pytest
 
+from src.db.queries.insiders import buyer_stakes_sql
 from src.db.schema import connect
 from src.ingestion.form4_insider import parse_form4, store
 from src.obsidian.sync import sync_vault
@@ -230,19 +231,8 @@ def titled(con, accn, title, code, shares, after, day):
 
 
 @pytest.mark.parametrize("bought, reported, ratio", [("Class A Common Stock", "Class A Common Stock", 0.1),
-                                                     ("Class A Common Stock", "Class B Common Stock", None),
-                                                     ("Class AA Common Stock", "Class AB Common Stock", None),
-                                                     ("Class AA Common Stock", "CLASS AA  COMMON STOCK, $0.01 par value per share", 0.1),
-                                                     ("Class A-1 Common Stock", "Class A-2 Common Stock", None),
-                                                     ("Class A Common Stock", "Class A-1 Common Stock", None),
-                                                     ("Institutional Class Shares", "Investor Class Shares", None),
-                                                     ("Series A Common Stock", "Series C Common Stock", None),
-                                                     ("Voting Common Stock", "Non-Voting Common Stock", None),
-                                                     ("Ordinary Shares", "American Depositary Shares", None),
-                                                     ("Class A Non-Voting Common Stock", "Class A Non Voting Common Stock", 0.1),
-                                                     ("Class AA Common Stock", "Common Stock", None),
-                                                     ("Common Stock", "Acme Common Shares, par value $.01", 0.1)])
-def test_a_holding_of_another_class_is_not_set_against_the_purchase(con, bought, reported, ratio):
+                                                     ("Class A Common Stock", "Class B Common Stock", None)])
+def test_the_ratio_needs_one_class(con, bought, reported, ratio):
     add_company(con, CIK, "ACME", company())
     titled(con, "b1", bought, "P", 1_000, 11_000, "2024-08-15")
     titled(con, "s1", reported, "S", 1_000, 10_000, "2024-08-20")
@@ -250,14 +240,59 @@ def test_a_holding_of_another_class_is_not_set_against_the_purchase(con, bought,
     assert b["shares"] == 1_000 and b["bought_to_held"] == ratio
 
 
-@pytest.mark.parametrize("title", [None, "", " "])
+def stake(con):
+    """The one buyer's shares bought and shares held, as the query gives them."""
+    [row] = con.execute(buyer_stakes_sql(365), {"as_of": AS_OF, "ciks": [CIK]}).fetchall()
+    return row[3], row[4]
+
+
+@pytest.mark.parametrize("bought, reported, same", [("Class A Common Stock", "Class A Common Stock", True),
+                                                    ("Class A Common Stock", "Class B Common Stock", False),
+                                                    ("Class AA Common Stock", "Class AB Common Stock", False),
+                                                    ("Class AA Common Stock", "CLASS AA  COMMON STOCK, $0.01 par value per share", True),
+                                                    ("Class A-1 Common Stock", "Class A-2 Common Stock", False),
+                                                    ("Class A Common Stock", "Class A-1 Common Stock", False),
+                                                    ("Institutional Class Shares", "Investor Class Shares", False),
+                                                    ("Series A Common Stock", "Series C Common Stock", False),
+                                                    ("Voting Common Stock", "Non-Voting Common Stock", False),
+                                                    ("Ordinary Shares", "American Depositary Shares", False),
+                                                    ("Class A Non-Voting Common Stock", "Class A Non Voting Common Stock", True),
+                                                    ("Class AA Common Stock", "Common Stock", False),
+                                                    ("Common Stock", "Common Shares, par value $.01", True),
+                                                    ("Common", "Shares of Common Stock, no par value", True),
+                                                    ("Common Stock", "Subordinate Common Stock", False),
+                                                    ("Subordinate Common Stock", "Common Stock", False),
+                                                    ("Subordinate Common Stock", "SUBORDINATE COMMON STOCK, $0.01 par value", True),
+                                                    ("Common Stock", "Acme Common Stock", False),
+                                                    ("Common Stock", "Ordinary Shares", False),
+                                                    ("Exchangeable Shares", "Capital Stock", False),
+                                                    ("Acme Value Fund", "Acme Fund", False),
+                                                    ("$2 Shares", "$3 Shares", False),
+                                                    ("Common Stock, par value $1.00, 2023", "Common Stock, par value $1.00, 2024", False),
+                                                    ("Tier + Shares", "Tier Shares", False),
+                                                    ("Acme Common Shares", "Acme Common Stock", False),
+                                                    ("Common Shares Trust", "Common Stock Trust", False)])
+def test_a_holding_of_another_class_is_not_set_against_the_purchase(con, bought, reported, same):
+    titled(con, "b1", bought, "P", 1_000, 11_000, "2024-08-15")
+    titled(con, "s1", reported, "S", 1_000, 10_000, "2024-08-20")
+    assert stake(con) == (1_000, 10_000 if same else None)
+
+
+@pytest.mark.parametrize("first, second", [("Common Stock", "Restricted Stock"), ("Restricted Stock", "Common Stock"),
+                                           ("Common Stock Direct", "Common Stock Indirect"),
+                                           ("Common Stock Indirect", "Common Stock Direct")])
+def test_two_equities_added_up_are_not_one_holding(con, first, second):
+    titled(con, "b1", first, "P", 1_000, 11_000, "2024-08-15")
+    titled(con, "b2", second, "P", 1_000, 11_000, "2024-08-15")
+    assert stake(con) == (2_000, None)
+
+
+@pytest.mark.parametrize("title", [None, "", " ", "-"])
 def test_two_reports_without_a_title_prove_nothing(con, title):
-    add_company(con, CIK, "ACME", company())
     titled(con, "b1", "Common Stock", "P", 1_000, 11_000, "2024-08-15")
     titled(con, "s1", "Common Stock", "S", 1_000, 10_000, "2024-08-20")
     con.execute("UPDATE form4_transactions SET security_title = ?", [title])
-    [b] = research(con, [screen_rows(con)["ACME"]], AS_OF)[CIK]["buyers"]
-    assert b["shares"] == 1_000 and b["held"] is None and b["bought_to_held"] is None
+    assert stake(con) == (1_000, None)
 
 
 def test_a_holding_from_before_the_purchase_is_not_set_against_it(con):
