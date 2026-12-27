@@ -1,5 +1,5 @@
 # Review: M14 signal lab plan
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -30,7 +30,64 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Round 1, reviewed at `b929f459ebf99e0f69c138f17a3950911bb80a83`. Revise the plan before approving a build.
+
+### C1. The Stage 0 comparison can pass with wrong returns and cannot isolate missing delisted firms
+- Severity: high
+- Where: `reports/m14-signal-lab-plan-2026-12-27.md:39–54,111–112`
+- Evidence: Correlation and sign pass even for a broken series `2 × reference + 1 percentage point` (fixture: `r = 1.00`, means 4.0% versus 1.5%). The external series and the lab also differ in security universe, accounting availability, portfolio rules and return construction. The return spread between them mixes those effects with missing coverage. M13's 57.2% counts active nonfinancial filers outside their stored price span (`src/backtest.py:432–449`). It cannot be interpreted as the delisted share of the OpenAP portfolio. Item 21 documents a narrower listed, $10M+ gap.
+- Test: Require exact expected ranks, weights and returns on a hand-calculated fixture. Pin the OpenAP release, predictor IDs and signed direction, portfolio series, weights, dates and minimum overlap. Treat the published comparison as an external check with predeclared tolerances and a report of coverage and timing differences. Estimate coverage's effect only by applying the same portfolio rules twice to the same return source, with and without the lab's exclusions. Remove the attribution if that comparison is unavailable. [OpenAP data and release notes](https://www.openassetpricing.com/data/) · [Portfolio timing and sign conventions](https://www.openassetpricing.com/faq/)
+
+### C2. A dated CUSIP map alone cannot recover S1's portfolio weights
+- Severity: high
+- Where: `reports/m14-signal-lab-plan-2026-12-27.md:83,120–121`
+- Evidence: The loader inspects reported values but stores only `(period, filer_cik, cusip, shares)` per position and aggregate shares by CUSIP (`src/ingestion/form13f.py:347–378`, `src/db/schema.py:416–451`). It deletes the input zip after loading (`src/ingestion/form13f.py:449–455`). Even with a dated map, two otherwise identical sets of stored share counts can identify opposite best ideas if the values of holdings outside our priced universe differ. Dropping those holdings alters the manager's portfolio denominator and can change which position wins.
+- Test: Keep S1 out of the first executable round. Before reinstating it, prove that saved data can reconstruct the registered denominator and quarter-end market weights, with separately approved data work if needed. Hand-check a filing where the largest holding is outside the lab universe, a class changes CUSIP, and a late amendment arrives after the deadline. The same filing set and weights must give the same winner with and without later mappings and filings present in the database.
+
+### C3. S2 can backdate a revised cycle or attribute it to the wrong issuer
+- Severity: high
+- Where: `reports/m14-signal-lab-plan-2026-12-27.md:26–28,84,120`
+- Evidence: FINRA can revise files in place. The loader sets `known_at = max(published_est, fetch date)`, so downloading a 2018 cycle today provides no 2018 observation under the current rule (`src/ingestion/short_interest.py:11–16,161–166`). The query joins on today's `price_status.ticker`, which can attach an old cycle to a different issuer that later took the symbol (`src/db/queries/holders.py:19–29`). Its settlement-age limit can make a backfill ineligible even on its first eligible fetch date.
+- Test: Require stored `known_at`, the age limit, and a dated security-to-issuer mapping with unresolved or reused symbols left unknown. A synthetic old cycle fetched today and a symbol transferred from issuer A to B must produce no backdated row and no observation for B from A's cycle. Report usable historical cycles before registering S2. Defer it if the evidence is insufficient.
+
+### C4. The month-end panel needs separate proof of membership, usable matches and signal coverage
+- Severity: high
+- Where: `reports/m14-signal-lab-plan-2026-12-27.md:24–35,63–66,85–89`
+- Evidence: A last close over $1 can be months old and an all-status row can carry untrusted market cap, EV/EBIT or price history (`src/db/queries/fundamentals.py:109–112,566`, `src/screen.py:123–151`). That row can currently enter a match or follow-up after it already ceased trading. Separately, the screen's informational flags omit missing readings. M13 requires index and per-issuer accession proof before treating absent NT/8-K as false (`src/nt8k_check.py:140–168`). Going concern requires the covered FSN window and a readable latest annual filing. Form 144 and new 13D have their own coverage gates (`src/db/queries/filings.py:14–43`, `src/db/queries/holders.py:168–178,221–250`). Under the draft's generic filing-date rule, a source outage can fill a control group with unknowns.
+- Test: Define the priced research cohort's quote freshness and active membership as of each date. Report how many rows drop for price, SIC, untrusted matching inputs, and unproved source windows. Distinguish a proved zero from an unknown. A stale $2 last close, unknown EV, a missing 8-K accession, and an unpublished newer 10-K must each fail only their relevant eligibility or coverage check. Later exits or missing returns must leave the original cohort membership intact.
+
+### C5. Stage A does not define a reproducible new business outcome
+- Severity: high
+- Where: `reports/m14-signal-lab-plan-2026-12-27.md:56–66,82–89`
+- Evidence: S3, S4 and S5 can pair with versions of themselves as outcomes. A December non-reliance notice, a January amendment to the same notice and a December issuer repeated in 12 monthly rows could count as a predicted event several times. A Form 25 for an acquisition and a Form 15 for deregistration can also yield the same apparent adverse event. Existing code distinguishes those categories (`src/survivorship.py:51–76`). Item 20's operating-profit endpoint uses comparable figures in the next 10-K and a model fitted to annual 10-K cohorts. That definition needs a new anchor and follow-up rule on a rolling month-end panel.
+- Test: For each registered hypothesis, pin the endpoint, direction, anchor, horizon, as-filed or as-published date, amendment deduplication, and censoring rule. Use only new events in the outcome window and require covered follow-up to assign a negative. Require a model and accounting rule that specify which past and future fiscal periods are paired, which filings can supply the label, and what happens when the next report is missing. An existing concern opinion, duplicate notice, routine merger exit and censored filer should each land in its intended category. The lab can reuse item 20's written endpoint definition without waiting for its result, if the lab freezes its own month-end adaptation and protects item 20's reserved filings and outcomes.
+
+### C6. Raw company-months cannot establish power or decide which signals advance
+- Severity: high
+- Where: `reports/m14-signal-lab-plan-2026-12-27.md:63–77,79–89,99–103`
+- Evidence: A 90-day filing flag or quarterly 13F position can repeat across formation months. A company's overlapping 12-month labels and common industry or calendar shocks make rows dependent. Binary endpoint power also depends on baseline incidence, outcome coverage and usable matched events. The draft leaves the Stage A promotion rule unspecified. It also allows two S2 inputs, five S5 variants and two S6 inputs under seven signal IDs, then adds Stage B choices of weights, size cut and factor model. A Holm procedure needs a defined count and a primary decision rule at each stage.
+- Test: Before joining outcomes, register the primary contrast for each signal, any secondary variants, match rules and stop limits, meaningful effect, conservative incidence/variance assumptions, dependence-aware inference, and an 80% power gate with the planned multiplicity correction. State exactly what passes A, including the role of Holm, practical effect size, t-stat hurdle and independent repeat, and what remains exploratory in B. A fixture copying each of ten issuer-events across 12 dates must not create 120 independent positives or make an underpowered test pass. A null simulation with repeated issuers and overlapping windows should verify the proposed inference.
+
+### C7. The holdout boundary is only on the formation month
+- Severity: high
+- Where: `reports/m14-signal-lab-plan-2026-12-27.md:39–49,56–77`
+- Evidence: A development row formed on 2021-11-30 has a 12-month label window through 2022-11-30, inside the proposed December 2021 holdout. The plan reserves dates under Stage B only, so Stage A selection or calibration tuning can use information from those dates. In addition, a December 2021 month-end split does not protect the whole set of 10-Ks filed in calendar 2021–2025 held aside by item 20. Late-2026 rows cannot yet have fully observed 12-month business outcomes.
+- Test: Freeze separately the formation and label-availability cutoffs for development and for the repeat. Purge development rows whose label matures or is first available on or after the holdout boundary. Keep the agreed reserved item 20 observations sealed and put calibration outside the reserved dates or freeze all calibration choices before any exposure to them. Include the November 2021 overlap and a late-2026 row without a mature label in the boundary fixture.
+
+### C8. Stage B has no executable entry rule or clear authorization gate
+- Severity: high
+- Where: `reports/m14-signal-lab-plan-2026-12-27.md:68–77,117–121`
+- Evidence: A rule copied from M13 could buy at the $1+ quote on or before as_of using signals released after that close (`src/backtest.py:235–269`). It could also credit the last sale before a stock disappeared as an exit price, regardless of payout (`src/backtest.py:272–301`). The draft permits price tests after a single Stage A pass and conditions only the interpretation on items 21/22. Item 23's supporting standard calls for a pilot and repeat before testing prices. Item 21's purchase condition specifically depends on the filing-language pilot and repeat plus the user's yes, and item 22 separately requires approval to build and to write live.
+- Test: State which independently confirmed business result authorizes a price test and hold Stage B pending the required data and approvals. Define signal cutoff, first executable price, holding period, confirmed exits and unknown returns, and align factors to the actual holding month. A filing after the last month-end close must never buy at that close. A missing terminal payout must remain unknown under the chosen policy. Apply these rules only inside the lab.
+
+### Answers to the draft's open questions
+
+1. Start Stage 0 with `AssetGrowth` and `Mom12m`. Standard `us-gaap:Assets` facts can supply two matched annual observations filed by the formation date. Stored prices, splits and ex-date dividends can supply the 11 completed return months with the most recent month skipped, subject to an unbroken price history. `GP` is viable on a narrower subset with coherent annual revenue, cost of sales (or an explicit gross-profit subtotal) and assets from a comparable statement, plus dated SIC. `Accruals` is possible on a complete subset, with aligned balance sheets, cash, current debt, taxes payable, depreciation and assets. It needs a tag and missing-component audit before use. `ShareIss1Y` uses monthly split-adjusted security shares at lags 6 and 18. Intermittent issuer-level XBRL cover snapshots can support a documented proxy and do not establish that monthly series by security. The source reads establish field feasibility only. Coverage has yet to be measured. [AssetGrowth](https://github.com/OpenSourceAP/CrossSection/blob/master/Signals/pyCode/Predictors/AssetGrowth.py) · [Mom12m](https://github.com/OpenSourceAP/CrossSection/blob/master/Signals/pyCode/Predictors/Mom12m.py) · [Gross profitability](https://github.com/OpenSourceAP/CrossSection/blob/master/Signals/pyCode/Predictors/GP.py) · [Accruals](https://github.com/OpenSourceAP/CrossSection/blob/master/Signals/pyCode/Predictors/Accruals.py) · [Share issuance](https://github.com/OpenSourceAP/CrossSection/blob/master/Signals/pyCode/Predictors/ShareIss1Y.py)
+2. Stage A can use its own registered business endpoint independently of item 20. Sharing a written definition is fine under C5 and C7. Item 21's purchase gate still depends on the filing-language pilot and repeat.
+3. Defer S1 until issuer mapping and portfolio-weight feasibility are both demonstrated. Resolve S2's identity and dating before treating it as part of the first round.
+4. The plan preserves item 17's separate screen changes, items 18/19's forward price path, item 20's distinct text pilot, item 24's closed insider-buying test and item 25's deployment sequencing. Items 21–23 require the changes in C4–C8. Keep the lab outside the forward run and require the saved, checked December 31 record and the user's approval before work starts.
+
+Optional factual correction: M13's registered exclusion family did not include 13F or Form 144 (`src/m13.py:40`, `reports/m13-preregistration-2026-11-30.md:64–77`). Attribute the documented coverage failures to the signals M13 actually evaluated for eligibility (`reports/m13-step5-note-2026-12-09.md:32–39`).
 
 ## Response (Claude)
 
