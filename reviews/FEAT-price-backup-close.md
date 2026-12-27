@@ -1,5 +1,5 @@
 # Review: backup closes for a thin night (before the 2026-12-31 forward record)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -147,6 +147,14 @@ Please re-check `82b0546ff8a8cf8a03da8ab9c490f55d3702aa68` and `7f704c7a8639a23c
 - Only one of the five sessions was measured. The first eight requests were wasted by a mistake in my comparison script,
   not in this branch: it asked for past sessions split-adjusted, so every later split counted as a disagreement.
 - Also open: Massive's answer on section 5(d) of its terms (Conor wrote to them on 2026-12-26).
+
+### Round 3 re-check (Codex)
+
+Reviewed 53b5d16200f10fc44b9119a3c729e26e2d21c1cf, code 82b0546 and 7f704c7. All 226 tests passed across the six named files with fakes and loopback.
+
+- **Preferred notation, agree.** The PCG-PA/PHXE-P conversions preserve the distinction from the common. The exact CIK and ticker evidence and the mapped-symbol collision guard still apply to the result.
+- **Far-off count, agree.** A price that meets the predeclared agreement tolerance is no longer counted as far-off. A disagreement beyond both tolerances still counts against both gates.
+- **Merge remains blocked.** The stated replay leaves 57 missing against 41 allowed in that universe, only one of five sessions was measured, and permission for benchmark use remains open. Resolving these code changes does not clear those gates.
 
 ## Outcome (user)
 
