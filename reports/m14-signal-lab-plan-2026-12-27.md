@@ -1,4 +1,4 @@
-# M14 plan: a market-wide signal lab (draft 3, 2026-12-27)
+# M14 plan: a market-wide signal lab (draft 4, 2026-12-27)
 
 Plan only. Nothing here is built, loaded or run. It needs Codex's review, then the user's yes to build, and
 nothing starts before the 2026-12-31 forward record is saved and checked. It changes no screen filter, status,
@@ -6,8 +6,9 @@ rank, shortlist or forward-record method (AGENTS.md: M12 signals stay informatio
 `run forward` and never holds its lock.
 
 Asked by the user on 2026-12-27 ("what could we build next to try to find an edge?"); the user chose to have this
-drafted as a pull request the same day. Draft 2 answered Codex's round 1 findings C1 to C8; draft 3 answers the
-round 1 re-check (C1, C4, C6, C8 and new C9) in `reviews/M14-signal-lab-plan.md`.
+drafted as a pull request the same day. Draft 2 answered Codex's round 1 findings C1 to C8; draft 3 answered the
+round 1 re-check (C1, C4, C6, C8 and new C9); draft 4 answers C10 from the round 2 re-check, all in
+`reviews/M14-signal-lab-plan.md`.
 
 ## Why
 
@@ -51,14 +52,21 @@ such as 2 x reference + 1 point correlates perfectly (C1). Named timing fixtures
 - Momentum offsets: +100% in December 2019 and -50% in November 2020, every other month flat. Formation December
   2020 must give a momentum of -50% (the draft 1 offsets would have given +100%).
 - A 10-K dated on F's last trading session leaves F's asset-growth rank unchanged and first counts for F+1.
+- Sign before sort (C10): with the lowest-growth quintile returning +2% and the highest-growth quintile -1% in a
+  month, `AssetGrowth`'s long-short is +3%, both in the lab and as the reference's signed `05 - 01`.
+- Carried assignments (C10): a July change in a company's raw asset growth leaves its June quintile in place for
+  the next return; a momentum change between update months leaves the last update's quintile in place.
 
 ### 0b. Two predictors
 
 - `AssetGrowth`: total assets (`us-gaap:Assets`) from the latest annual report over the matched prior annual
-  report, both within the input cutoff, minus 1. Its windows: formation months 2012-01 to 2020-12 only, so no fact
-  from a 10-K filed in 2021 to 2025 (item 20's reserved years) is read. That is 108 formation months.
+  report, both within the input cutoff, minus 1. Updated once a year, in June, as the reference's
+  `SignalDoc.csv` records (`Portfolio Period` 12, `Start Month` 6). Update formations June 2012 to June 2020
+  only, so no fact from a 10-K filed in 2021 to 2025 (item 20's reserved years) is read. Their return months run
+  July 2012 to June 2021: 108 months.
 - `Mom12m`: as defined above, from stored closes, splits and ex-date dividends, only with all 11 return months
-  priced. Prices are not reserved by item 20, so formation months run 2012-01 to the reference file's last month.
+  priced. Updated in March, June, September and December (`Portfolio Period` 3, `Start Month` 6). Prices are not
+  reserved by item 20, so update formations run March 2012 to the reference file's last quarter.
   The reference fills a missing month's return with 0; the lab does not, and the report states it.
 - Gross profitability, accruals and share issuance are not in Stage 0 (Codex's feasibility notes).
 
@@ -71,11 +79,16 @@ Fixed before any download:
   Stage 0 report when downloaded; the comparison is run only on that file.
 - **Rows:** `signalname` in (`AssetGrowth`, `Mom12m`), `port = 'LS'`, one series per predictor. `ret` is in percent;
   it is divided by 100 once. `date` is the return month's last trading day.
-- **Rules matched:** equal-weighted quintiles. The lab builds its long-short as the quintile the reference treats
-  as long minus the one it treats as short. Before the comparison, the downloaded file's own `LS` is checked
-  against its quintile rows (`port '05'` minus `'01'`, or the reverse) in every month to within 0.01 percentage
-  points; the direction found must agree with `SignalDoc.csv`'s `Sign` for the predictor. The lab applies that one
-  direction once. A mismatch stops the check.
+- **Rules matched (C10):** the reference multiplies the raw predictor by `SignalDoc.csv`'s `Sign` before sorting
+  (`Portfolios/Code/01_PortfolioFunction.R` at v2.1.0), so its `LS` is `05 - 01` of the signed signal for every
+  predictor, including `AssetGrowth` with `Sign = -1`. The lab does the same: raw value times `Sign`, then
+  quintiles, then `05 - 01`. Before the comparison, the file's `LS` is checked to equal its own `'05' - '01'` in
+  every month to within 0.01 percentage points; a mismatch stops the check. The lab's sign is verified separately
+  by the 0a fixture above.
+- **Update calendar matched (C10):** quintiles are assigned only at the update formations in 0b and carried until
+  the next update; each month's return is the equal-weighted return of the carried members that have a return that
+  month. The first comparison month is the return month after the first update formation, so every compared month
+  has a full assignment.
 - **Overlap and tolerances:** `Mom12m` at least 120 return months; `AssetGrowth` at least 100 of its 108. For each:
   correlation of monthly long-short returns at least 0.7; the lab's mean within 0.25 percentage points a month of
   the reference mean and of the same sign; slope of lab on reference between 0.5 and 1.5. The report lists known
@@ -193,7 +206,7 @@ Excluded:
 ## Acceptance for building Stage 0
 
 - Tests first: 0a's hand-worked fixtures, including the momentum-offset and last-session 10-K fixtures; for each
-  input, a fixture with a filing dated after the input cutoff that must not be seen; a stale last close, an unknown
+  input, the sign-before-sort and carried-assignment fixtures, a fixture with a filing dated after the input cutoff that must not be seen; a stale last close, an unknown
   EV and a missing 8-K accession each failing only its own eligibility check; the two exit-filing fixtures
   (preferred-only Form 15, Form 25 before its effective date) staying eligible; the reference file's `LS` versus
   quintile direction check; same inputs, same outputs, including row order.
@@ -215,6 +228,9 @@ Excluded:
 - Open Source Asset Pricing data and release notes: https://www.openassetpricing.com/data/ ; timing and sign
   conventions: https://www.openassetpricing.com/faq/
 - Reference file: https://huggingface.co/datasets/OpenSourceAP/CrossSection/tree/Data-Release-2026.10/Portfolios/Full%20Sets%20Alt
+- Portfolio code at the pinned version: https://github.com/OpenSourceAP/CrossSection/blob/v2.1.0/Portfolios/Code/01_PortfolioFunction.R ,
+  https://github.com/OpenSourceAP/CrossSection/blob/v2.1.0/Portfolios/Code/30_PredictorAltPorts.R ,
+  https://github.com/OpenSourceAP/CrossSection/blob/v2.1.0/SignalDoc.csv
 - Predictor code at the pinned version: https://github.com/OpenSourceAP/CrossSection/blob/v2.1.0/Signals/pyCode/Predictors/Mom12m.py ,
   https://github.com/OpenSourceAP/CrossSection/blob/v2.1.0/Signals/pyCode/Predictors/AssetGrowth.py
 - McLean and Pontiff, "Does Academic Research Destroy Stock Return Predictability?" (CFA Institute summary):
