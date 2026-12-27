@@ -290,11 +290,22 @@ def test_a_share_class_is_filled_but_not_when_two_companies_read_as_one_symbol(m
     assert [r[:2] for r in found] == [(3, "T3")] and "0 of 4 companies differ on 2026-12-16" in said
 
 
-@pytest.mark.parametrize("ours, theirs", [("BF-B", "BF.B"), ("AAPL", "AAPL"), ("KIM-PL", "KIM-PL"), ("ABC-UN", "ABC-UN"),
-                                          ("ABC-WT", "ABC-WT")])
-def test_only_a_one_letter_share_class_is_rewritten(ours, theirs):
-    """Massive writes a preferred share KIMpL and a unit ABC.U: neither matches, so both stay empty."""
+@pytest.mark.parametrize("ours, theirs", [("BF-B", "BF.B"), ("AAPL", "AAPL"), ("PCG-PA", "PCGpA"), ("PHXE-P", "PHXEp"),
+                                          ("ABC-UN", "ABC-UN"), ("ABC-WT", "ABC-WT"), ("ABC-WS", "ABC-WS"), ("P-PA", "PpA")])
+def test_share_classes_and_preferred_shares_are_written_massives_way(ours, theirs):
+    """Seen in Massive's replies for 2026-12-08 and 12-09. Units and warrants are left as they are and stay empty."""
     assert backup_close.symbol(ours) == theirs
+
+
+def test_a_preferred_share_is_filled_and_never_from_the_common(massive, clock):  # noqa: F811
+    con, a = yahoo_tonight(seeded(6, 0), 6), good(6)
+    rename(con, 1, "ACME-PA")
+    for day in a:
+        a[day]["ACMEpA"] = a[day].pop("T1")
+        a[day]["ACME"] = 50.0
+    massive(a)
+    found, _ = backup_close.plan(con, THU, ["ACME-PA"], clock.now + 60)
+    assert found == [(1, "ACME-PA", THU, a[THU]["ACMEpA"])]
 
 
 def test_a_company_is_filled_once(night, massive):  # noqa: F811

@@ -56,8 +56,10 @@ def enabled() -> bool:
 
 
 def symbol(ticker: str) -> str:
-    """Massive's symbol for SEC's ticker: a share class is BF.B, not BF-B. Preferred shares (KIMpL), units
-    and warrants are written in other ways and match nothing, so they stay empty."""
+    """Massive's symbol for SEC's ticker: a share class is BF.B, not BF-B; a preferred share is PCGpA, not PCG-PA
+    (seen 2026-12-26: nine covered companies are priced by one). Units and warrants match nothing and stay empty."""
+    if m := re.fullmatch(r"([A-Z]+)-P([A-Z]?)", ticker):
+        return f"{m[1]}p{m[2]}"
     return re.sub(r"^([A-Z]+)-([A-Z])$", r"\1.\2", ticker)
 
 
