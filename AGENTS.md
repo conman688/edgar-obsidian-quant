@@ -12,6 +12,9 @@ When the user asks you to review or re-check:
 5. Commit only that file (`review(<milestone>): findings round <n>` or `... re-check round <n>`)
    and push. Never force-push. Do not edit any other file, and do not merge.
 
+When the user asks you to research, vet, compare or decide on a shortlisted company, or asks for "the questions", that
+is not a review: read `SHORTLIST-QUESTIONS.md` first and answer from it, by question number.
+
 ## Project in one paragraph
 
 A local, $0/month pipeline that screens SEC filings for cheap, out-of-favour companies with

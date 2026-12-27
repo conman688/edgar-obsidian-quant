@@ -275,6 +275,9 @@ Informational only: it never changes status, rank or the shortlist.
 
 ### Decision journal
 
+Before a decision, go through [SHORTLIST-QUESTIONS.md](SHORTLIST-QUESTIONS.md): what to ask about a shortlisted company,
+and how an LLM should answer. `CLAUDE.md` and `AGENTS.md` point to it.
+
 ```bash
 uv run --env-file .env python -m src.cli journal DINO              # --as-of DATE, --review-days 90
 ```
@@ -414,6 +417,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/sectors.py` | Sector mix of the M13 picks per month, by the SIC dated at each rebalance, and beside the survivorship shadow picks (diagnostic only) |
 | `reviews/` | Milestone reviews: Claude Code builds, Codex reviews (`reviews/PROTOCOL.md`) |
 | `AGENTS.md`, `CLAUDE.md` | Standing instructions each agent reads on start |
+| `SHORTLIST-QUESTIONS.md` | What to ask about a shortlisted company, and how an LLM answers |
 | `src/config.py` | Data paths, SEC URLs, `SEC_USER_AGENT` |
 | `src/cli.py` | `ingest`, `facts`, `stats` commands |
 | `src/db/ledger.py` | Run ledger: skip finished work, resume after crashes |
