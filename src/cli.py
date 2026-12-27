@@ -496,44 +496,44 @@ def cmd_query(args) -> None:
 
 def cmd_stats(args, con=None) -> None:
     with _read(con) as con:
-        _print_stats(con)
-
-
-def _print_stats(con) -> None:
-    for label, sql in [
-        ("facts", "SELECT count(*) FROM xbrl_facts"),
-        ("companies with facts", "SELECT count(DISTINCT cik) FROM xbrl_facts"),
-        ("filings", "SELECT count(*) FROM loaded_filings"),
-        ("latest filed", "SELECT max(filed) FROM xbrl_facts"),
-        ("tickers", "SELECT count(*) FROM tickers"),
-        ("company profiles", "SELECT count(*) FROM companies"),
-        ("financials (SIC 6000-6799)", "SELECT count(*) FROM companies WHERE is_financial"),
-        ("price rows", "SELECT count(*) FROM prices"),
-        ("companies priced", "SELECT count(*) FROM price_status WHERE status = 'ok'"),
-        ("tickers with no price data", "SELECT count(*) FROM price_status WHERE status = 'no_data'"),
-        ("latest price", "SELECT max(price_date) FROM prices"),
-        ("splits", "SELECT count(*) FROM splits"),
-        ("form 4 rows", "SELECT count(*) FROM form4_transactions"),
-        ("form 4 filings (data set / xml)", """SELECT count(*) FILTER (WHERE source LIKE 'dataset:%') || ' / '
-                                               || count(*) FILTER (WHERE source = 'xml') FROM form4_filings
-                                               WHERE status = 'done'"""),
-        ("form 4 filings pending or failed", """SELECT (SELECT count(DISTINCT accn) FROM form4_index
-                                                        WHERE filer_cik IN (SELECT cik FROM price_status))
-                                                - (SELECT count(*) FROM form4_filings f WHERE f.status IN ('done', 'skipped')
-                                                   AND f.accn IN (SELECT accn FROM form4_index))"""),
-        ("latest form 4 filed", "SELECT max(filed) FROM form4_transactions"),
-        # Survivorship gap: filers with a 10-K since 2012 but no current ticker are
-        # mostly delisted, and free price sources drop their history.
-        ("10-K filers with no ticker", """SELECT count(DISTINCT cik) FROM xbrl_facts
-                                          WHERE form = '10-K' AND filed >= DATE '2012-01-01'
-                                            AND cik NOT IN (SELECT cik FROM tickers)"""),
-        # Group count, not row count, sets memory: ~1M filings is cheap, 100M fact tuples is not.
-        ("filings missing from ledger", """SELECT count(*) FROM (SELECT DISTINCT cik, accn FROM xbrl_facts) f
-                                           ANTI JOIN loaded_filings l USING (cik, accn)"""),
-    ]:
-        print(f"{label:<28} {con.execute(sql).fetchall()[0][0]}")
+        found = [(label, con.execute(sql).fetchall()[0][0]) for label, sql in STATS]
+    for label, value in found:
+        print(f"{label:<28} {value}")
     if config.DB_PATH.exists():
         print(f"{'db size':<28} {config.DB_PATH.stat().st_size / 1e9:.2f} GB")
+
+
+STATS = [
+    ("facts", "SELECT count(*) FROM xbrl_facts"),
+    ("companies with facts", "SELECT count(DISTINCT cik) FROM xbrl_facts"),
+    ("filings", "SELECT count(*) FROM loaded_filings"),
+    ("latest filed", "SELECT max(filed) FROM xbrl_facts"),
+    ("tickers", "SELECT count(*) FROM tickers"),
+    ("company profiles", "SELECT count(*) FROM companies"),
+    ("financials (SIC 6000-6799)", "SELECT count(*) FROM companies WHERE is_financial"),
+    ("price rows", "SELECT count(*) FROM prices"),
+    ("companies priced", "SELECT count(*) FROM price_status WHERE status = 'ok'"),
+    ("tickers with no price data", "SELECT count(*) FROM price_status WHERE status = 'no_data'"),
+    ("latest price", "SELECT max(price_date) FROM prices"),
+    ("splits", "SELECT count(*) FROM splits"),
+    ("form 4 rows", "SELECT count(*) FROM form4_transactions"),
+    ("form 4 filings (data set / xml)", """SELECT count(*) FILTER (WHERE source LIKE 'dataset:%') || ' / '
+                                           || count(*) FILTER (WHERE source = 'xml') FROM form4_filings
+                                           WHERE status = 'done'"""),
+    ("form 4 filings pending or failed", """SELECT (SELECT count(DISTINCT accn) FROM form4_index
+                                                    WHERE filer_cik IN (SELECT cik FROM price_status))
+                                            - (SELECT count(*) FROM form4_filings f WHERE f.status IN ('done', 'skipped')
+                                               AND f.accn IN (SELECT accn FROM form4_index))"""),
+    ("latest form 4 filed", "SELECT max(filed) FROM form4_transactions"),
+    # Survivorship gap: filers with a 10-K since 2012 but no current ticker are
+    # mostly delisted, and free price sources drop their history.
+    ("10-K filers with no ticker", """SELECT count(DISTINCT cik) FROM xbrl_facts
+                                      WHERE form = '10-K' AND filed >= DATE '2012-01-01'
+                                        AND cik NOT IN (SELECT cik FROM tickers)"""),
+    # Group count, not row count, sets memory: ~1M filings is cheap, 100M fact tuples is not.
+    ("filings missing from ledger", """SELECT count(*) FROM (SELECT DISTINCT cik, accn FROM xbrl_facts) f
+                                       ANTI JOIN loaded_filings l USING (cik, accn)"""),
+]
 
 
 def _num(v, fmt: str) -> str:
