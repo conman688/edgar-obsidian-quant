@@ -1,5 +1,5 @@
 # Review: read the live database without being able to change it
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -87,6 +87,22 @@ Round 2, code 2224994dcfb60520819ba42f0fb4f25c9b7e0182.
 - Live data: none
 
 41 tests in the file; 8 deliberate breaks, all noticed.
+
+Round 3, code 9eeec47e13c0f6e31d8250098814d6cfbea00b53.
+
+### C3: fixed
+- Test: tests/test_reader.py::test_nothing_on_the_way_out_can_keep_the_lock, seven cases, each a real reader in its own process with a run waiting for
+  the lock. Five use the named pipe: standard error on a read-only descriptor (your case), closed, or full; a message that never returns; and no
+  thread left for the message. Two have the database open: the interrupt fails, and the interrupt never returns. Four gave `RunLocked` before the
+  fix: the read-only descriptor, the message that never returns, and both interrupts. ::test_a_read_that_is_stuck_gives_up_the_lock_and_the_database has a
+  fifth case, a slow message that must still be seen.
+- Change: 9eeec47e13c0f6e31d8250098814d6cfbea00b53. The exit has a thread of its own that does nothing else. At LIMIT + GRACE it starts the message in another thread, waits for it
+  at most 1 s, and ends the process whatever happened. The interrupts stay in a third thread: one that failed or hung stopped the exit in the same way.
+- The lock is free at most 101 s after the read starts (90 + 10 + 1); a run waits 120.
+- What is left: as in round 2, a process stopped with Ctrl-Z, or one the system itself cannot end because a disk does not answer.
+- Live data: none
+
+48 tests in the file; 9 deliberate breaks, all noticed (one needed the slow message).
 
 ## Re-check (Codex)
 
