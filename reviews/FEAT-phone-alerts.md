@@ -1,5 +1,5 @@
 # Review: phone alerts after a scheduled run
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -77,6 +77,12 @@ Round 2 on f1bce3b2165fd37fd3b539374bd309ce22a2d4b3, code fb89ba77d20e0a77b19e5e
 - Where: src/alerts.py:50–56
 - Evidence: With a temporary Dashboard whose frontmatter contains shortlist_ciks: [null], _shortlist returns {'None': 'CIK None'}. With {'1': 'OLD'} as the previous shortlist, lines emits “Shortlist: CIK None in, OLD out. Now CIK None.” The malformed list is then eligible to replace the last known one.
 - Test: Treat a list with null or non-CIK entries as unknown as a whole. Keep the valid empty-list case. In a fake send, verify the pre-existing snapshot is retained and no membership changes are announced.
+
+Recheck of the round 2 answer on exact head d02f009f6a802551392c3dfa90fc89605c2ca9c9, code 585500cd7ead5bfce80a3f083985604193efdf27. Offline test_alerts.py: 43 passed.
+
+- **C2, agree.** One invalid CIK makes the entire Dashboard membership unknown. The tests preserve the last known set without entry or exit notifications on malformed input and keep explicit empty lists authoritative. C1 remains agreed.
+
+The December 31 merge gate remains.
 
 ## Outcome (user)
 
