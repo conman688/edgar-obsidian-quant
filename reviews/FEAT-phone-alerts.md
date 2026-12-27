@@ -1,5 +1,5 @@
 # Review: phone alerts after a scheduled run
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -54,6 +54,17 @@ Round 1, code fb89ba77d20e0a77b19e5e69a0d88896656d747c.
 - Live data: the published Dashboard of 2026-12-26, read only: the same three companies as the screen. No alert was sent;
   the tests use fake sends.
 - 33 tests pass; 6 deliberate breaks, all noticed.
+
+Round 2, code 585500cd7ead5bfce80a3f083985604193efdf27.
+
+### C2: fixed
+- Test: tests/test_alerts.py::test_a_list_that_cannot_be_read_is_unknown_and_not_empty (null, a CIK beside null, text, true, 0,
+  a negative, 1.5 and a nested list) and, with a fake send,
+  ::test_a_night_without_a_readable_list_announces_no_exits_and_forgets_nothing (`[null]` and `[3, null]`: nothing is sent and
+  the stored list stays). Failed before, pass after.
+- Change: 585500cd7ead5bfce80a3f083985604193efdf27. Every entry must be a whole number above zero; one that is not puts the whole list in doubt. A valid
+  empty list still means an empty shortlist.
+- Live data: the published Dashboard, read only: still BLBD, DINO and LPG. No alert was sent.
 
 ## Re-check (Codex)
 
