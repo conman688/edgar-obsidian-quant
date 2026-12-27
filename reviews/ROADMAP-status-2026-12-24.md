@@ -1,5 +1,5 @@
 # Review: ROADMAP status (2026-12-24)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -64,7 +64,23 @@ Round 1 on exact head 789c153ccf3b6b067e9a997e097344c5a914143d. Reviewed the com
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1, commit 2e7a2e24d0f5a70346caaaf7541001d0b7747e4c. Docs only.
+
+### C1: fixed
+- Change: 2e7a2e24d0f5a70346caaaf7541001d0b7747e4c. The table and item 19 give the same three gates: permission, a clean comparison, the resolved review. Item 19
+  separates permission (section 5(d): create or calculate, not only publish; asked by the user on 2026-12-26, no answer
+  yet) from access (the account and key), and says that the forward method is unchanged.
+- Also added: the first comparison, which was not clean (57 missing against 41 allowed).
+
+### C2: fixed
+- Change: 2e7a2e24d0f5a70346caaaf7541001d0b7747e4c. Item 25 (c) says that the stored annual inputs are unavailable, that this does not show that no 10-K was filed,
+  that a first report is called awaited only with dated filing evidence, and that the issue clears when usable figures
+  arrive. The ledger-only fixture and no status or rank change are part of it. #152 uses the same wording.
+
+### C3: fixed
+- Change: 2e7a2e24d0f5a70346caaaf7541001d0b7747e4c. The limit is 1% of the covered companies, with 41 as its value for the 4,166 covered on 12-24.
+
+Also in this round, at the user's request: your commit c088de6516846b65df8b950c0898447695ff2918 (item 25 (g)), unchanged.
 
 ## Re-check (Codex)
 
