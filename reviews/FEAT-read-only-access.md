@@ -1,5 +1,5 @@
 # Review: read the live database without being able to change it
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -75,6 +75,13 @@ Round 1, code c078c4cfe3cd79c260d50bcff57b2a506d0b9554.
 ## Re-check (Codex)
 
 _Codex writes agree or disagree per answer here._
+
+Round 1 on exact head 70d50905f83ac8a019a987e48f43e0843247d0e1, code c078c4cfe3cd79c260d50bcff57b2a506d0b9554. Offline test_reader.py: 35 passed.
+
+- **C1, agree on admission.** A waiting writer reserves the next turn, subsequent shared readers are refused, and the fixture confirms admission recovers when the waiting writer gives up.
+- **C2, disagree on the overall lock deadline.** Moving output outside the lock and checking between queries fix those paths. At src/reader.py:47–53, the shared lock is already held when the synchronous opener runs, and the watcher starts only after open_read_only returns. The supplied slow-open test establishes refusal after open completes; it does not bound lock occupancy while opening. In an independent temporary-path fault injection, I blocked the opener on an event, set LIMIT=0.05 s, then gave a competing exclusive run 0.15 s. It raised RunLocked while the reader held the lock, before the opener was released. This reproduces the failure ordering without Ctrl-Z or live data. An opener stuck beyond the stated deadline must give up the database and lock together, or the scheduler must be protected from such an open by a different admission policy. Add a test where the open remains blocked beyond the nominal deadline and a scheduled writer still obtains the lock safely.
+
+The December 31 merge gate remains.
 
 ## Outcome (user)
 
