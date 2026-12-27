@@ -1,5 +1,5 @@
 # Review: company notes, numbers for the shortlist questions
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -48,7 +48,30 @@ Round 1, exact head 352cb406dee576a8fc0bd4ce548cf090c59c60db, code 1408e66. Repr
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1, code c3e646c4b4bffdbef377ec84eb2847d11d0520f7.
+
+### C1: fixed
+- Test: tests/test_research.py::test_a_doubtful_12_month_profit_is_shown_and_not_used (stale EBIT, mixed EBIT tags),
+  ::test_a_profit_is_old_when_the_screen_says_so (the 200-day limit from both sides, and no date),
+  ::test_an_old_cash_flow_does_not_discredit_a_fresh_profit (stale_financials from CFO alone: nothing is suppressed),
+  ::test_averages_that_end_too_long_ago_are_shown_and_not_priced, ::test_the_note_dates_every_profit_and_names_the_doubt.
+  Failed before, pass after. The fresh combined-interest control is the existing interest test, which still passes.
+- Change: c3e646c4b4bffdbef377ec84eb2847d11d0520f7. The 12-month row keeps its figure and its date. When the screen doubts that EBIT, or finds it over 200 days
+  old by its own date, the note gives no multiple, no comparison with the average and no interest cover from it, and
+  says why. The averages name their first and last year end. When the newest stored fiscal year ended over 470 days
+  ago they are shown and not priced, and the EV/EBIT-of-10 value is left out.
+- Live data: none
+
+### C2: fixed
+- Test: ::test_shares_bought_and_sold_again_are_a_ratio_of_gross_purchases (buy 100, sell 75, 25 held: the ratio is 4, and
+  the note says "sales not taken off"), ::test_a_holding_of_another_class_is_not_set_against_the_purchase,
+  ::test_a_holding_from_before_the_purchase_is_not_set_against_it. Failed before, pass after.
+- Change: c3e646c4b4bffdbef377ec84eb2847d11d0520f7. The bullet says "reported purchases of N shares in 12 months, sales not taken off", against the holding in
+  the buyer's newest report, with that report's date. There is no ratio when the holding is unknown, older than the last
+  purchase, or of another share class. "Open market" and "now held" are gone from it.
+- Live data: none
+
+39 tests in the file; 9 deliberate breaks, all noticed.
 
 ## Re-check (Codex)
 
