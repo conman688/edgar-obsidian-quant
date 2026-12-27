@@ -1,5 +1,5 @@
 # Review: Quarantine.md, the number to read by hand and the filing that should have it
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -91,6 +91,21 @@ Round 2, code 0d25e85735ab8552a4046cb8a7a0c012aee46293.
 - Live data: none beyond C3.
 
 10 deliberate breaks of the wording, all noticed (one needed one more assertion).
+
+Round 3, code e85cfda43d008fb8c255cd5f3c1b7c9a1d508218.
+
+### C5: fixed
+- Test: tests/test_settle.py::test_the_share_counts_belong_to_the_price_shown (your $5.125, $5.1234, $37.92 stored as 37.91999816894531, $12.00, $0.0003): both
+  end counts pass at the price shown and the count next to each does not. ::test_the_share_counts_belong_to_the_limits_shown,
+  ::test_a_price_under_a_hundredth_of_a_cent_does_not_stop_the_page. Your cent-price and 1,000-share controls are unchanged.
+- Change: e85cfda43d008fb8c255cd5f3c1b7c9a1d508218. The price is shown with two to four decimals, and the counts come from the price and the limits as shown, in whole
+  numbers, not floats. Stored closes are rounded floats, so an ordinary cent price had the same fault.
+- Live data: the December 26 screen, read-only: 1 share range on the page, wrong at the price shown before, right now. Groups unchanged
+  (6, 24, 672, 101, 881).
+
+Also fixed, found on the way: with a net debt limit of 0 the page stopped with an OverflowError (::test_a_limit_no_number_can_meet_does_not_stop_the_page).
+
+35 tests in the file; 8 deliberate breaks, all noticed.
 
 ## Re-check (Codex)
 
