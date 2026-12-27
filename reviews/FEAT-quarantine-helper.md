@@ -1,5 +1,5 @@
 # Review: Quarantine.md, the number to read by hand and the filing that should have it
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -138,6 +138,13 @@ Round 2 on exact head 1b8d77a9f1f81a56299a69390660b9a557028f95, code 0d25e85735a
 - Test: Render the full relevant price precision, or label the shares illustrative and compute the displayed range using the price stated. Assert both endpoints and one adjacent count on each side for a four-decimal close, retaining the cent-price and 1,000-share controls.
 
 The December 31 merge gate remains.
+
+Re-check on 7dbb22b08ca61a1e56f89815754c91455aa8c298, code e85cfda43d008fb8c255cd5f3c1b7c9a1d508218. All 35 focused tests passed offline.
+
+- **C5, agree.** The page now computes the integer share range from the same price and dollar bounds it displays. At $5.125, the reported first passing count crosses the $1M floor at the price shown. The fixtures test both adjacent out-of-range counts, fractional prices and limits, and the independent 1,000-share floor.
+- The impossible zero-net-debt case returns the fails group without formatting an infinite limit. The screen is unchanged.
+
+The Dec 31 merge and deployment gate remains.
 
 ## Outcome (user)
 
