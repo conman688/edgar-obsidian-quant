@@ -90,3 +90,30 @@ def test_a_period_of_another_length_never_stands_in():
             fact("2026-06-01", "2026-09-20", 1500, *q2), fact("2025-06-01", "2025-09-30", 1129, *q2)]
     assert ttm("ebit", doc({tag: rows})) == [(5763, date(2026, 8, 30), "ttm_ytd_bridge")]
     assert ttm("ebit", doc({tag: [*rows, fact("2025-06-01", "2025-09-20", 1000, *q2)]})) == [(5963, date(2026, 9, 20), "ttm_ytd_bridge")]
+
+
+@pytest.mark.parametrize("rows, value, end, basis", [
+    ([("2025-03-11", "2025-06-30", 449.3)], 727.6, "2026-02-28", "fy"),
+    ([("2025-03-11", "2025-06-30", 449.3), ("2025-02-23", "2025-06-14", 400.0)], 591.2, "2026-06-20", "ttm_ytd_bridge")],
+    ids=["shifted only", "shifted and anchored"])
+def test_the_prior_weeks_start_with_the_fiscal_year(rows, value, end, basis):
+    """Codex C1: 16 weeks that start 16 days into the prior year are 355 days before at both ends, and another part of the year."""
+    q = ("2026-07-28", "q", "10-Q")
+    d = doc({("us-gaap", TAGS["ebit"], "USD"): [fact("2025-02-23", "2026-02-28", 727.6, "2026-04-20", "k"),
+                                               fact("2026-03-01", "2026-06-20", 263.6, *q), *(fact(*r, *q) for r in rows)]})
+    assert ttm("ebit", d) == [(pytest.approx(value), date.fromisoformat(end), basis)]
+
+
+def test_28_weeks_with_a_shifted_prior_leave_the_first_quarter_standing():
+    q1, q2 = ("2026-07-28", "q1", "10-Q"), ("2026-10-20", "q2", "10-Q")
+    d = doc({("us-gaap", TAGS["ebit"], "USD"): [
+        fact("2025-02-23", "2026-02-28", 727.6, "2026-04-20", "k"),
+        fact("2026-03-01", "2026-06-20", 263.6, *q1), fact("2025-02-23", "2025-06-14", 449.3, *q1),
+        fact("2026-03-01", "2026-09-12", 438.1, *q2), fact("2025-03-11", "2025-09-22", 744.6, *q2)]})
+    assert ttm("ebit", d) == [(pytest.approx(541.9), date(2026, 6, 20), "ttm_ytd_bridge")]
+
+
+@pytest.mark.parametrize("start, end, basis", [("2025-03-05", "2025-06-24", "ttm_ytd_bridge"), ("2025-03-06", "2025-06-25", "fy")])
+def test_the_prior_weeks_start_within_10_days_of_the_fiscal_year(start, end, basis):
+    d = one(("2025-02-23", "2026-02-28", 727.6), ("2026-03-01", "2026-06-20", 263.6), (start, end, 449.3))
+    assert ttm("ebit", d)[0][2] == basis
