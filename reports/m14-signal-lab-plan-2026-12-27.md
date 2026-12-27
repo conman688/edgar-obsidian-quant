@@ -1,4 +1,4 @@
-# M14 plan: a market-wide signal lab (draft 2, 2026-12-27)
+# M14 plan: a market-wide signal lab (draft 3, 2026-12-27)
 
 Plan only. Nothing here is built, loaded or run. It needs Codex's review, then the user's yes to build, and
 nothing starts before the 2026-12-31 forward record is saved and checked. It changes no screen filter, status,
@@ -6,8 +6,8 @@ rank, shortlist or forward-record method (AGENTS.md: M12 signals stay informatio
 `run forward` and never holds its lock.
 
 Asked by the user on 2026-12-27 ("what could we build next to try to find an edge?"); the user chose to have this
-drafted as a pull request the same day. Draft 2 answers Codex's round 1 findings C1 to C8
-(`reviews/M14-signal-lab-plan.md`).
+drafted as a pull request the same day. Draft 2 answered Codex's round 1 findings C1 to C8; draft 3 answers the
+round 1 re-check (C1, C4, C6, C8 and new C9) in `reviews/M14-signal-lab-plan.md`.
 
 ## Why
 
@@ -28,48 +28,79 @@ registration note, reviewed before any outcome is joined (Stage A below).
 
 ## Stage 0: build and calibrate the harness (the only stage this plan authorizes to build)
 
-### 0a. Hand-calculated fixture
+### Dates and names (Codex C9)
 
-A fixture of about 12 companies over 4 month-ends with made-up facts, splits, dividends and closes. Tests assert
-the exact signal values, ranks, quintile membership, weights and monthly long-short returns, worked by hand in the
-test file. This proves the harness's arithmetic. Agreement with a published series alone would not, since a
-wrong series such as 2 × reference + 1 point correlates perfectly (Codex C1).
+- **Formation month F:** the portfolio is formed at the last trading close of month F.
+- **Input cutoff for F:** an input counts for F only if its known-at date is on or before the session before
+  F's last trading session. Stored facts carry a filing date, not a time, so a filing dated on F's last session
+  is treated as after the close and first counts for F+1. The report states this as a timing difference against
+  the reference series.
+- **Return month R = F+1:** the portfolio's return runs from F's last close to R's last close (the reference
+  series dates it R's last trading day). Lab return month R is joined to reference date R.
+- **Momentum for formation F:** the compounded return over return months F-11 to F-1; month F itself is
+  skipped. Example: formation December 2020 uses January to November 2020 and joins the January 2021 reference
+  return. This matches the pinned `Mom12m.py` (v2.1.0), which compounds lags 1 to 11.
 
-### 0b. Two predictors, pinned
+### 0a. Hand-calculated fixtures
 
-- `AssetGrowth`: change in `us-gaap:Assets` between two matched annual observations, both filed on or before
-  the formation date.
-- `Mom12m`: cumulative return over months t-12 to t-2 (most recent month skipped) from stored closes, splits and
-  ex-date dividends, only with an unbroken price history over those 11 months.
-- Gross profitability, accruals and share issuance are not in Stage 0 (Codex's feasibility notes: narrower or
-  unaudited coverage, or a monthly security share series the stored cover snapshots do not provide).
+About 12 made-up companies over 4 formation months, with facts, splits, dividends and closes. Tests assert the
+exact signal values, ranks, quintiles, weights and monthly long-short returns, worked by hand in the test file.
+This proves the harness's arithmetic; agreement with a published series alone would not, since a wrong series
+such as 2 x reference + 1 point correlates perfectly (C1). Named timing fixtures:
+
+- Momentum offsets: +100% in December 2019 and -50% in November 2020, every other month flat. Formation December
+  2020 must give a momentum of -50% (the draft 1 offsets would have given +100%).
+- A 10-K dated on F's last trading session leaves F's asset-growth rank unchanged and first counts for F+1.
+
+### 0b. Two predictors
+
+- `AssetGrowth`: total assets (`us-gaap:Assets`) from the latest annual report over the matched prior annual
+  report, both within the input cutoff, minus 1. Its windows: formation months 2012-01 to 2020-12 only, so no fact
+  from a 10-K filed in 2021 to 2025 (item 20's reserved years) is read. That is 108 formation months.
+- `Mom12m`: as defined above, from stored closes, splits and ex-date dividends, only with all 11 return months
+  priced. Prices are not reserved by item 20, so formation months run 2012-01 to the reference file's last month.
+  The reference fills a missing month's return with 0; the lab does not, and the report states it.
+- Gross profitability, accruals and share issuance are not in Stage 0 (Codex's feasibility notes).
 
 ### 0c. External check against Open Source Asset Pricing
 
-- Release pinned: the October 2026 data release (code 2.1.0) from the project's Hugging Face dataset, with the
-  exact file name and sha256 recorded in the Stage 0 report at download. Predictor IDs `AssetGrowth` and
-  `Mom12m`, the sign from that release's `SignalDoc.csv`, and its own portfolio series and weighting as
-  documented there. Timing as its FAQ states: a signal dated month t predicts returns from that month's last
-  close onward.
-- The lab builds its series with the same portfolio rules as the pinned file (quantiles, weighting, sign). The
-  comparison covers the overlapping months from 2012-01 to the release's last month, at least 120 months.
-- Tolerances, fixed before the download: correlation of monthly long-short returns of at least 0.7; the lab's
-  mean within 0.25 percentage points a month of the reference mean and of the same sign; slope of lab on
-  reference between 0.5 and 1.5. The report also states the coverage and timing differences it knows of
-  (security universe, accounting availability lags, price source, return construction).
-- This is an external check, not a measure of survivorship. The return gap between the two series mixes coverage
-  with construction differences, so the plan makes no claim about delisted firms from it. (Draft 1's "side
-  result" is withdrawn.)
-- A failure of 0a stops the lab. A failure of 0c stops it until the cause is named in a dated note.
+Fixed before any download:
+
+- **File:** release `Data-Release-2026.10` (code 2.1.0) on the project's Hugging Face dataset,
+  `Portfolios/Full Sets Alt/PredictorAltPorts_QuintilesEW.parquet`. Its sha256 and size are recorded in the
+  Stage 0 report when downloaded; the comparison is run only on that file.
+- **Rows:** `signalname` in (`AssetGrowth`, `Mom12m`), `port = 'LS'`, one series per predictor. `ret` is in percent;
+  it is divided by 100 once. `date` is the return month's last trading day.
+- **Rules matched:** equal-weighted quintiles. The lab builds its long-short as the quintile the reference treats
+  as long minus the one it treats as short. Before the comparison, the downloaded file's own `LS` is checked
+  against its quintile rows (`port '05'` minus `'01'`, or the reverse) in every month to within 0.01 percentage
+  points; the direction found must agree with `SignalDoc.csv`'s `Sign` for the predictor. The lab applies that one
+  direction once. A mismatch stops the check.
+- **Overlap and tolerances:** `Mom12m` at least 120 return months; `AssetGrowth` at least 100 of its 108. For each:
+  correlation of monthly long-short returns at least 0.7; the lab's mean within 0.25 percentage points a month of
+  the reference mean and of the same sign; slope of lab on reference between 0.5 and 1.5. The report lists known
+  differences (universe, filing-date versus fixed accounting lags, price source, missing-month handling).
+- **Not a survivorship measure.** No claim about delisted firms is drawn from the gap (draft 1's claim withdrawn).
+- **If it fails:** one corrected rerun is allowed only for a coding defect shown by a new failing fixture test,
+  reviewed by Codex, with the file, rows, rules, months and tolerances unchanged. Any other failure, or a second
+  failure, ends Stage 0 under this plan; going on needs a new reviewed calibration plan. A failure of 0a stops the
+  lab.
 - The download is a non-SEC host: generic User-Agent (AGENTS.md), and it needs the user's yes as a live data load.
 
 ## The research panel (applies to every stage)
 
 Each month-end's panel is defined as of that date and never revised by later events (Codex C4):
 
-- **Active and priced:** the company's latest close is dated within 5 trading sessions before the month-end (a
-  stale last close does not qualify), at or above `MIN_PRICE` ($1), and no Form 25 or Form 15 exit (`exit_index`, as `src/survivorship.py`'s
-  `exit_events_sql` reads it) is filed on or before the date.
+- **Active and priced:** the priced security's latest close is dated within 5 trading sessions before the
+  month-end (a stale last close does not qualify) and is at or above `MIN_PRICE` ($1). This quote rule alone
+  decides eligibility.
+- **Exit filings are flags, not exclusions:** `exit_index` and `exit_events_sql` carry issuer, date and form only,
+  with no security class or effective date (`src/db/schema.py`, `src/survivorship.py`). A Form 25 or Form 15 filed
+  by the date is counted and reported as an index-only flag and excludes nothing. A company is treated as already
+  exited only with proof that the priced class's exit was effective by formation; no stored source gives that
+  proof today, so in practice the quote rule decides. Fixtures: a common class still quoting while the issuer files
+  a Form 15 for its preferred shares, and a common class quoting after a Form 25 filed before its effective date,
+  both stay eligible.
 - **Trusted matching inputs:** a row whose market cap, EV/EBIT or price history carries an untrusted issue
   (`MCAP_UNTRUSTED_ISSUES` in `src/screen.py`, `UNTRUSTED_SHARE_ISSUES` in `src/db/queries/holders.py`) is excluded from any match that uses
   that input, and counted.
@@ -99,6 +130,13 @@ is joined (Codex C5, C6, C7):
   outcomes.
 - **One event, one observation:** a 90-day flag or a quarterly holding that repeats across formation months is
   counted once per issuer-event in the primary test; repeated rows never count as independent positives.
+- **Matching (item 23):** the matched controls' dimensions, each read as of formation: industry (SIC as of the
+  date), size, cheapness (EV/EBIT bucket) and past price swings, with each bucket's or caliper's width; how many
+  controls per event; what happens to an event with no match inside the limits (dropped and counted); and a stop
+  limit (the hypothesis is not run if more than a fixed share of events, named in the note, has no match or a
+  failed input).
+- **Single-stock cap (item 23):** the most any one issuer may contribute to the primary estimate, fixed in the
+  note, with the result reported with and without that issuer as the forward criteria's concentration guard does.
 - **Inference:** standard errors clustered by issuer and by formation month (or a block bootstrap that resamples
   both); a null simulation with repeated issuers and overlapping windows run first to show the method holds its
   stated error rate.
@@ -107,14 +145,17 @@ is joined (Codex C5, C6, C7):
   hypothesis below that gate is not run.
 - **Family and decision:** one primary contrast per signal; any variants (each 8-K item, Form 144 versus cluster
   selling) named as secondary and exploratory. A hypothesis passes Stage A only if its primary contrast clears
-  Holm across the primary family at 0.05, shows the registered meaningful effect, and is repeated on independent
-  data (the repeat window below) under the frozen rules.
+  Holm across the primary family at 0.05, shows the registered meaningful effect, and passes a replication criterion
+  fixed in the note before the repeat is read. At minimum: on the repeat data alone, the effect has the same sign
+  as in development, at least half its size, and a one-sided p-value below 0.05 under the same inference. A repeat
+  with the opposite sign, or that misses any part of the criterion, is a fail, however strong development was.
 - **Holdout by formation and by label:** development uses formation dates and label-availability dates both
   before 2021-12-01; any row whose label matures or is first published on or after that date is purged from
   development. The repeat uses formation from 2021-12-01 with labels mature by the repeat's read date; rows whose
   12-month label is not yet mature (late 2026) are left out, not counted as negative. Item 20's reserved 10-Ks
   (filed 2021 to 2025) and their outcomes stay sealed: the lab reads none of them until item 20's frozen plan
-  allows it. Stage 0 choices are frozen before any reserved date is read.
+  allows it. Stage 0 reads only structured inputs outside that reserve (prices for `Mom12m`; facts from 10-Ks
+  filed before 2021 for `AssetGrowth`) and the published reference file; its choices are frozen in this plan.
 
 ## Stage B gate: prices (not authorized by this plan)
 
@@ -123,9 +164,11 @@ Stage B stays closed until all of these hold (Codex C8):
 - a Stage A pass and its independent repeat, as defined above;
 - the approvals the roadmap already requires: item 21's purchase condition (the filing-language pilot and repeat,
   plus the user's yes), item 22's approvals to build and to write live, and the user's yes for Stage B itself;
-- a written entry and exit rule inside the lab: the signal's cutoff is its source's known-at time; the first
-  executable price is the first close strictly after that time (a filing after the month-end close never buys
-  at that close); holding period stated; exits only at confirmed payouts by `src/survivorship.py`'s categories,
+- a written entry and exit rule inside the lab: the first executable price is the first close strictly after
+  the later of the portfolio's formation cutoff and the known-at time of every input it uses. A January 5 notice
+  used in a January 31 ranking enters at the first session after January 31, never on January 6 (fixture: a
+  January formation whose next session is February 2 enters on February 2). Separately, a filing dated on the
+  formation date after its close never buys at that close (its own fixture). Holding period stated; exits only at confirmed payouts by `src/survivorship.py`'s categories,
   with a missing terminal payout left unknown, never the last sale; factor returns aligned to the actual holding
   month.
 
@@ -149,11 +192,13 @@ Excluded:
 
 ## Acceptance for building Stage 0
 
-- Tests first: 0a's hand-worked fixture; for each input, a fixture with a filing dated after the formation date
-  that must not be seen; a stale last close, an unknown EV and a missing 8-K accession each failing only its own
-  eligibility check; same inputs, same outputs, including row order.
+- Tests first: 0a's hand-worked fixtures, including the momentum-offset and last-session 10-K fixtures; for each
+  input, a fixture with a filing dated after the input cutoff that must not be seen; a stale last close, an unknown
+  EV and a missing 8-K accession each failing only its own eligibility check; the two exit-filing fixtures
+  (preferred-only Form 15, Form 25 before its effective date) staying eligible; the reference file's `LS` versus
+  quintile direction check; same inputs, same outputs, including row order.
 - `lab calibrate` writes `reports/m14-calibration-<date>.md` with each predictor's tolerances, results, months
-  covered, panel drop counts, and the pinned release and sha256.
+  covered, panel drop counts, index-only exit flags, and the pinned file path, size and sha256.
 - Runs on a read-only copy of the database, never while `run forward` holds the lock. CI stays inside its
   60-minute limit; full runs are manual, like `backtest`.
 
@@ -169,7 +214,8 @@ Excluded:
   https://www.federalreserve.gov/econres/feds/open-source-cross-sectional-asset-pricing.htm
 - Open Source Asset Pricing data and release notes: https://www.openassetpricing.com/data/ ; timing and sign
   conventions: https://www.openassetpricing.com/faq/
-- Predictor code: https://github.com/OpenSourceAP/CrossSection/blob/master/Signals/pyCode/Predictors/AssetGrowth.py ,
-  https://github.com/OpenSourceAP/CrossSection/blob/master/Signals/pyCode/Predictors/Mom12m.py
+- Reference file: https://huggingface.co/datasets/OpenSourceAP/CrossSection/tree/Data-Release-2026.10/Portfolios/Full%20Sets%20Alt
+- Predictor code at the pinned version: https://github.com/OpenSourceAP/CrossSection/blob/v2.1.0/Signals/pyCode/Predictors/Mom12m.py ,
+  https://github.com/OpenSourceAP/CrossSection/blob/v2.1.0/Signals/pyCode/Predictors/AssetGrowth.py
 - McLean and Pontiff, "Does Academic Research Destroy Stock Return Predictability?" (CFA Institute summary):
   https://rpc.cfainstitute.org/research/cfa-digest/2016/06/does-academic-research-destroy-stock-return-predictability-digest-summary
