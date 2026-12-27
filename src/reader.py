@@ -8,10 +8,9 @@ and it is refused while a run is going or waiting.
 from __future__ import annotations
 
 import os
-import select
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 import duckdb
 
@@ -39,7 +38,8 @@ def reading():
     them. Print after this block, not in it: a reader that stops reading its pipe must not hold the lock.
 
     Python cannot stop a blocked open or close, and letting go of the run lock alone would leave DuckDB's own lock
-    on the file. So a read still going at LIMIT + GRACE ends the process, and the system frees both (Codex C2, #150)."""
+    on the file. So a read still going at LIMIT + GRACE ends the process, and the system frees both (Codex C2, #150).
+    leave() does only that: whatever could fail or wait, the interrupt and the message, has a thread of its own (C3)."""
     if not config.DB_PATH.exists():
         raise SystemExit(f"no database at {config.DB_PATH}; run this from the main project folder")
     from src.m13 import open_read_only
@@ -52,12 +52,23 @@ def reading():
             with using:
                 for con in live:
                     con.interrupt()
-            if time.monotonic() >= end + GRACE:
-                if select.select([], [2], [], 0)[1]:                 # a full pipe must not hold the lock either
-                    os.write(2, f"stopped after {LIMIT} s: the database did not answer\n".encode())
-                os._exit(1)
-    threading.Thread(target=stop, daemon=True).start()
+
+    def say():
+        with suppress(OSError):
+            os.write(2, f"stopped after {LIMIT} s: the database did not answer\n".encode())
+
+    def leave():
+        if over.wait(max(0.0, end + GRACE - time.monotonic())):
+            return
+        try:
+            message = threading.Thread(target=say, daemon=True)
+            message.start()
+            message.join(1)
+        finally:
+            os._exit(1)
     try:
+        for watch in (leave, stop):
+            threading.Thread(target=watch, daemon=True).start()
         with ops.run_lock(config.DB_PATH.with_name(".run.lock"), shared=True):
             try:
                 con = open_read_only(str(config.DB_PATH))
