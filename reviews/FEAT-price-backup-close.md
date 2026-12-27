@@ -1,5 +1,5 @@
 # Review: backup closes for a thin night (before the 2026-12-31 forward record)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -113,7 +113,13 @@ The merge gates outside this review are unchanged: Conor's key, a clean live com
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Round 2 at head ef2becaa903be83df3403041bcca0d6aecc3d8aa, code e65eff3075d835ba04ed18451d7215a83fbc0298. The local checkout and GitHub branch matched before review. All 205 tests passed across the five affected files using fakes and loopback.
+
+- **C1, agree.** Both dates use the current universe's exact CIK and primary ticker. Conflicting stored prices and ambiguous Massive symbols are excluded. The tests cover wrong-issuer evidence on both dates, same and differing duplicates, and sharing a mapped symbol.
+- **C2, agree.** The caller returns at cutoff without waiting for a stalled header or streamed body. The worker has no database connection. A reply that finishes late is rejected and the second fetch cannot start through the caller after cutoff.
+- **C3, agree.** The overlap gates apply on both dates. Tonight requires at least 20 comparable closes. Both dates require at least 90% overlap of usable unambiguous Yahoo evidence. The tests cover disjoint answers, 19 versus 20, and 89% versus 90%.
+
+Code review resolved. The separate Massive authorization and five-session comparison by Dec 30 still gate merge. Verification used synthetic data and loopback only.
 
 ## Outcome (user)
 
