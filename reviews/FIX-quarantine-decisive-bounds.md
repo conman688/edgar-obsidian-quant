@@ -1,5 +1,5 @@
 # Review: FIX quarantined rows that already fail EV/EBIT
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -83,7 +83,17 @@ Round 1, code 3aebd8cc67fa55c044aaf80d4ba929959eac2d19.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Round 2 on ef46a52b5c42fe7c580965d720261dfb314acdd0, code 3aebd8cc67fa55c044aaf80d4ba929959eac2d19.
+
+- **C1, agree for recognized single-letter classes.** Same-filing Class B title now vetoes a direct Class A symbol tag. Multiple single-letter classes and explicit preferred titles also veto the bound. The new pattern still leaves a distinct unrecognized class designation untreated.
+
+### C2. A cover title naming Class AA can still validate the incompatible Class A tag
+- Severity: medium
+- Where: src/db/queries/fundamentals.py:89–92, 261–274
+- Evidence: In the existing classes fixture with symbols=TAGGED, insert a same-accession cover title “Class AA common stock, par value $0.001.” The single-letter title regex yields no match. The direct A tag is retained, the EV/EBIT floor is 6.333333, and the row goes from quarantine to a verified fail. Reproduced in memory. The member pattern also only extracts one letter, so comparing the complete identifier matters on both sides.
+- Test: A named but unsupported class designation must not take the no-class-title branch. Test A versus AA and use full class identifiers, or fail closed for recognized class markers with unsupported identifiers. Retain controls for an absent title and an agreeing Class A title.
+
+The Dec 31 merge gate remains.
 
 ## Outcome (user)
 
