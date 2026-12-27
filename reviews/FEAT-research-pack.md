@@ -1,5 +1,5 @@
 # Review: company notes, numbers for the shortlist questions
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -88,6 +88,26 @@ Round 2, code fecb2d7b0b9bf93034937d97926c9125dc7cace9.
 - What is left: one class written two ways ("Class A Common Stock", "Class A Common Shares") gives no ratio. That is the safe side.
 
 53 tests in the file; 8 deliberate breaks, all noticed. A ninth had no effect: the hyphen handling it removed was needless, so I took it out.
+
+Round 3, code 2891cb70973bd169a460cd0ffbed488098295039.
+
+### C4: fixed
+- Test: tests/test_research.py::test_a_holding_of_another_class_is_not_set_against_the_purchase, now 26 pairs on buyer_stakes_sql itself: Common Stock and
+  Subordinate Common Stock both ways, and the same with a company name, ordinary shares, two titles with no known word, two fund names, a dollar amount
+  that is no par value, a year and a plus sign. ::test_two_reports_without_a_title_prove_nothing has a new case, a title that is only a dash. Ten of these
+  failed before the fix. ::test_two_equities_added_up_are_not_one_holding is new and covers a rule that was already there. ::test_the_ratio_needs_one_class
+  keeps A against A and A against B through the whole report.
+- Change: 2891cb70973bd169a460cd0ffbed488098295039. The rule is turned round. There is no list of words that mark another equity any more. A title is compared as a
+  whole, without its par value and punctuation, so any word nobody thought of makes another equity. Only a short list counts as one: Common, Common
+  Stock, Common Share(s), and "Share(s) of" before them. The par value is now cut as a phrase; before, "par", "value" and every dollar amount were cut anywhere.
+- One earlier answer changed: Common Stock against Acme Common Shares matched and now does not. The query cannot tell a company name from a qualifier.
+- Live data: the December 26 backup, read-only, every issuer with a purchase in the year (2,653): 4,522 buyers had a ratio, 4,477 have one now. 45 lost it, none
+  gained one, and no purchase figure changed. Among the 45: Depository Shares (spelled with an o, so the old list missed it) against ordinary shares, two
+  classes of Preference Shares, and restricted against plain common stock.
+- What is left: titles that mean the same but are written differently give no ratio, for example a spelling mistake such as "Commom Stock" (some of
+  the 45). That is the safe side; the gross purchases stay in the note.
+
+73 tests in the file; 9 deliberate breaks, all noticed (three needed new tests).
 
 ## Re-check (Codex)
 
