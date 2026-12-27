@@ -1,5 +1,5 @@
 # Review: read the live database without being able to change it
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -71,6 +71,22 @@ Round 1, code c078c4cfe3cd79c260d50bcff57b2a506d0b9554.
 - Live data: none
 
 35 tests in the file; 8 deliberate breaks, all noticed (one needed the closing test).
+
+Round 2, code 2224994dcfb60520819ba42f0fb4f25c9b7e0182.
+
+### C2: fixed
+- Test: tests/test_reader.py::test_a_read_that_is_stuck_gives_up_the_lock_and_the_database, four cases, each a real reader in its own process with a
+  run waiting for the lock: blocked in the open itself (the database path is a named pipe, so DuckDB waits in `open()`), stuck after DuckDB has
+  the file, stuck inside the read, and stuck in the close. The run gets the lock, and in the last three it also opens the database
+  for writing. Before the fix all four gave `RunLocked`. ::test_a_reader_whose_messages_nobody_reads_still_ends (standard error is a full pipe),
+  ::test_a_read_that_has_ended_is_left_alone, ::test_a_run_waits_longer_than_any_read_can_last.
+- Change: 2224994dcfb60520819ba42f0fb4f25c9b7e0182. The watch now starts before the lock is taken and lasts until it is released. A read still going
+  10 s after its limit (90 + 10; a run waits 120) ends its own process, so the system frees the run lock and DuckDB's own lock together. Letting go of the
+  run lock alone would have let a run start against a file DuckDB still holds. `reading()` is only used by the command line.
+- What is left: a process stopped with Ctrl-Z, or one the system itself cannot end because a disk does not answer.
+- Live data: none
+
+41 tests in the file; 8 deliberate breaks, all noticed.
 
 ## Re-check (Codex)
 
