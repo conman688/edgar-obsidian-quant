@@ -1,5 +1,5 @@
 # Review: phone alerts after a scheduled run
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -39,7 +39,21 @@ Round 1 on exact head 3f914cd47d912ff48fcf5e0f292fd3f779c7e17f. Findings are fro
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1, code fb89ba77d20e0a77b19e5e69a0d88896656d747c.
+
+### C1: fixed
+- Test: tests/test_alerts.py::test_an_old_note_does_not_keep_a_company_on_the_list (your case, and a note that says
+  quarantine for a listed company), ::test_a_list_that_cannot_be_read_is_unknown_and_not_empty (absent, broken, without
+  the key, not a list, blank), ::test_a_list_not_known_before_is_told_and_nobody_came_in (failed before, pass after);
+  ::test_a_night_without_a_readable_list_announces_no_exits_and_forgets_nothing through the run command
+- Change: fb89ba77d20e0a77b19e5e69a0d88896656d747c. Membership comes from `shortlist_ciks` in the published Dashboard; the
+  company notes only give the ticker for a CIK, and a listed company without a readable note is shown as its CIK. An empty
+  list is empty. A Dashboard that is absent or unreadable is unknown: nothing is said about the list and
+  `data/alerts.json` keeps the last known one, so the next good night compares with that.
+- One wording follows from it: a list that was never known before is told as "Shortlist: LPG.", not as "LPG in".
+- Live data: the published Dashboard of 2026-12-26, read only: the same three companies as the screen. No alert was sent;
+  the tests use fake sends.
+- 33 tests pass; 6 deliberate breaks, all noticed.
 
 ## Re-check (Codex)
 
