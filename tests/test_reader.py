@@ -1,8 +1,12 @@
 """Reading the live database without being able to change it, or to cost a scheduled run its night."""
 import builtins
 import hashlib
+import os
+import subprocess
+import sys
 import threading
 import time
+from pathlib import Path
 
 import duckdb
 import pytest
@@ -200,8 +204,94 @@ def test_opening_the_database_counts_towards_the_limit(db, monkeypatch):
         pass
 
 
+STUCK = {"the open": "",                                                       # the file is a pipe: DuckDB waits in open()
+         "after the open": "real = m13.open_read_only; m13.open_read_only = lambda p: (real(p), time.sleep(60))[0]",
+         "inside the read": "body = lambda con: time.sleep(60)",
+         "the close": "real = m13.open_read_only; m13.open_read_only = lambda p: Slow(real(p))"}
+
+
+@pytest.mark.parametrize("where", STUCK)
+def test_a_read_that_is_stuck_gives_up_the_lock_and_the_database(db, where):
+    """Codex C2: the lock was held for as long as the open took. Nothing in Python can stop a blocked open, so the process ends,
+    and the system frees both locks, the run's and DuckDB's own."""
+    if where == "the open":
+        db.unlink()
+        os.mkfifo(db)
+    child = subprocess.Popen([sys.executable, "-B", "-c", f"""
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from src import config, m13, ops, reader
+lock = ops.run_lock
+@contextmanager
+def told(*a, **k):
+    with lock(*a, **k):
+        print("held", flush=True)
+        yield
+ops.run_lock = told
+class Slow:
+    def __init__(self, con): self.con = con
+    def close(self): time.sleep(60)
+    def __getattr__(self, name): return getattr(self.con, name)
+body = lambda con: None
+config.DB_PATH, reader.LIMIT, reader.GRACE = Path({str(db)!r}), 1.0, 0.5
+{STUCK[where]}
+with reader.reading() as con:
+    body(con)
+"""], cwd=Path(__file__).parents[1], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        assert child.stdout.readline() == "held\n"
+        with ops.run_lock(db.parent / ".run.lock", wait=8):          # the scheduled run
+            if where != "the open":
+                connect(str(db)).close()                             # and it can write
+        assert child.wait(5) == 1 and "stopped after 1.0 s" in child.stderr.read()
+    finally:
+        child.kill()
+        child.communicate()
+
+
+def test_a_read_that_has_ended_is_left_alone(db, monkeypatch):
+    """The answer is printed after the read, and may take longer than the limit."""
+    ended = []
+    monkeypatch.setattr(reader, "LIMIT", 0.5)
+    monkeypatch.setattr(reader, "GRACE", 0.1)
+    monkeypatch.setattr(reader.os, "_exit", ended.append)
+    with reader.reading() as con:
+        con.execute("SELECT 1")
+    with ops.run_lock(db.parent / ".run.lock"), pytest.raises(SystemExit, match="try again later"), reader.reading():
+        pass
+    time.sleep(1)
+    assert ended == []
+
+
+def test_a_reader_whose_messages_nobody_reads_still_ends(db):
+    """The last message must not wait for a full pipe."""
+    r, w = os.pipe()
+    os.set_blocking(w, False)
+    try:
+        while True:
+            os.write(w, b"x" * 512)
+    except BlockingIOError:
+        os.set_blocking(w, True)
+    child = subprocess.Popen([sys.executable, "-B", "-c", f"""
+import time
+from pathlib import Path
+from src import config, reader
+config.DB_PATH, reader.LIMIT, reader.GRACE = Path({str(db)!r}), 0.5, 0.2
+with reader.reading():
+    time.sleep(60)
+"""], cwd=Path(__file__).parents[1], stderr=w)
+    try:
+        assert child.wait(20) == 1
+    finally:
+        child.kill()
+        child.wait()
+        os.close(r)
+        os.close(w)
+
+
 def test_a_run_waits_longer_than_any_read_can_last():
-    assert cli.READ_WAIT > reader.LIMIT + 10
+    assert cli.READ_WAIT >= reader.LIMIT + reader.GRACE + 10
 
 
 @pytest.mark.parametrize("argv", [["query", "SELECT 1"], ["query", "--tables"], ["stats"], ["facts", "1", "revenue"],
