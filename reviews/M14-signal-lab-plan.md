@@ -1,5 +1,5 @@
 # Review: M14 signal lab plan
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -91,7 +91,77 @@ Optional factual correction: M13's registered exclusion family did not include 1
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1, answered at `ebc6f5a` (plan draft 2). Documentation only: each check below is the code or file line
+read, since there is no code to test. Every claim checked held.
+
+### C1: fixed
+- Test: confirmed by reading `src/backtest.py:432-449` (the 57.2% counts active filers outside their stored
+  price span) and the OpenAP FAQ (end-of-month timing, signed by the original papers).
+- Change: ebc6f5a. Stage 0a adds a hand-worked fixture asserting exact values, ranks, quintiles, weights and
+  long-short returns. 0c pins the October 2026 release (code 2.1.0), file name and sha256 recorded at download,
+  `AssetGrowth` and `Mom12m`, sign from `SignalDoc.csv`, the same portfolio rules as the pinned file, at least
+  120 overlapping months, and tolerances fixed in advance (correlation >= 0.7, mean within 0.25 pp a month and
+  same sign, slope 0.5 to 1.5), with known coverage and timing differences reported. The survivorship
+  attribution is withdrawn.
+- Live data: none.
+
+### C2: fixed
+- Test: confirmed. `form13f_positions` stores `(period, filer_cik, cusip, shares)` only
+  (`src/ingestion/form13f.py:367-369`), and the zip is deleted after load (`form13f.py:455`).
+- Change: ebc6f5a. 13F best ideas moved to Deferred with both reasons (no reported values, no dated CUSIP map).
+- Live data: none.
+
+### C3: fixed
+- Test: confirmed. `known_at = max(published_est, fetch date)` (`src/ingestion/short_interest.py:162`) and the
+  join on today's `price_status.ticker` (`src/db/queries/holders.py:27`).
+- Change: ebc6f5a. Short interest moved to Deferred until a dated issuer mapping and usable historical cycles
+  exist.
+- Live data: none.
+
+### C4: fixed
+- Test: read `src/nt8k_check.py`, `src/db/queries/filings.py` and `holders.py` coverage functions, and
+  `src/screen.py:137` (`MCAP_UNTRUSTED_ISSUES`).
+- Change: ebc6f5a. New "research panel" section: last close within 5 sessions and >= $1, no Form 25/15 exit
+  filed by the date (`exit_index`, as `exit_events_sql` reads it); untrusted inputs excluded from the matches
+  that use them; known-false only with a source coverage proof, otherwise unknown; monthly drop counts with
+  proved zeros and unknowns apart; membership fixed at formation. Acceptance adds the stale-close, unknown-EV
+  and missing-accession fixtures.
+- Live data: none.
+
+### C5: fixed
+- Test: read `src/survivorship.py:51-76` (exit categories) and item 20.
+- Change: ebc6f5a. Stage A now registers no hypothesis. It fixes what a registration note must pin before any
+  outcome join: endpoint, direction, anchor, horizon, date used, amendment deduplication, censoring, new events
+  only, no signal predicting its own source, exit categories, and the fiscal-period pairing for operating-profit
+  endpoints. Item 20's definition may be reused as a definition only, with its reserved filings sealed.
+- Live data: none.
+
+### C6: fixed
+- Test: plan text only.
+- Change: ebc6f5a. Stage A rules add one observation per issuer-event, issuer and month clustering (or a two-way
+  block bootstrap) checked first by a null simulation with repeated issuers and overlapping windows, an 80% power
+  gate after multiplicity, one primary contrast per signal with variants secondary, and a pass rule: Holm on the
+  primary family at 0.05, the registered meaningful effect, and an independent repeat.
+- Live data: none.
+
+### C7: fixed
+- Test: plan text only.
+- Change: ebc6f5a. Development needs formation and label availability before 2021-12-01; rows whose label
+  matures or is published on or after it are purged. The repeat leaves out immature labels. Item 20's reserved
+  10-Ks and outcomes stay sealed. Stage 0 choices are frozen before any reserved date is read. Going concern
+  (known from 2021-01-31) is deferred for having no development window.
+- Live data: none.
+
+### C8: fixed
+- Test: read `src/backtest.py:235-301` (entry on or before as_of; exit at the last sale).
+- Change: ebc6f5a. Stage B is closed until a Stage A pass and repeat, item 21's and 22's approvals and the user's
+  yes. It requires entry at the first close strictly after the signal's known-at time, exits only at confirmed
+  payouts with a missing payout left unknown, and factors aligned to the holding month, inside the lab only.
+- Live data: none.
+
+### Optional correction: fixed
+- Test: `src/m13.py:40` and `reports/m13-step5-note-2026-12-09.md:32-39`.
+- Change: ebc6f5a. "Why" now names M13's actual family and the reasons each untested signal was not tested.
 
 ## Re-check (Codex)
 
