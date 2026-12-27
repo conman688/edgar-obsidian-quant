@@ -1,5 +1,5 @@
 # Review: which holdings share an industry or depend on the same thing
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -36,7 +36,18 @@ Round 1 on exact head 5f8bda5356f243a37323c9e1e35cad3771d9f33b. Findings are fro
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1, code 01b86c0b6e0b726a7446370aa1bc7cdbad8bb518.
+
+### C1: fixed
+- Test: tests/test_overlap.py::test_a_bus_line_does_not_depend_on_drug_approvals (SIC 4100 has no health link; 2834 and
+  8062 keep it; failed before, passes after)
+- Change: 01b86c0b6e0b726a7446370aa1bc7cdbad8bb518. SIC 4100 is out of the health group.
+- I read every other code in the table against the SEC descriptions stored in the sealed copy. One more was of the same
+  kind: 4950, 4953 and 4955 (sanitary services, refuse, hazardous waste) sat under power demand and regulated rates. They
+  are out too: ::test_waste_collection_does_not_depend_on_power_demand (failed before, passes after).
+- Live data: descriptions only, from the sealed copy 12-10b.
+
+The answers to #150 round 1 (70d50905f83ac8a019a987e48f43e0843247d0e1) are merged into this branch.
 
 ## Re-check (Codex)
 
