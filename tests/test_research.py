@@ -230,13 +230,34 @@ def titled(con, accn, title, code, shares, after, day):
 
 
 @pytest.mark.parametrize("bought, reported, ratio", [("Class A Common Stock", "Class A Common Stock", 0.1),
-                                                     ("Class A Common Stock", "Class B Common Stock", None)])
+                                                     ("Class A Common Stock", "Class B Common Stock", None),
+                                                     ("Class AA Common Stock", "Class AB Common Stock", None),
+                                                     ("Class AA Common Stock", "CLASS AA  COMMON STOCK, $0.01 par value per share", 0.1),
+                                                     ("Class A-1 Common Stock", "Class A-2 Common Stock", None),
+                                                     ("Class A Common Stock", "Class A-1 Common Stock", None),
+                                                     ("Institutional Class Shares", "Investor Class Shares", None),
+                                                     ("Series A Common Stock", "Series C Common Stock", None),
+                                                     ("Voting Common Stock", "Non-Voting Common Stock", None),
+                                                     ("Ordinary Shares", "American Depositary Shares", None),
+                                                     ("Class A Non-Voting Common Stock", "Class A Non Voting Common Stock", 0.1),
+                                                     ("Class AA Common Stock", "Common Stock", None),
+                                                     ("Common Stock", "Acme Common Shares, par value $.01", 0.1)])
 def test_a_holding_of_another_class_is_not_set_against_the_purchase(con, bought, reported, ratio):
     add_company(con, CIK, "ACME", company())
     titled(con, "b1", bought, "P", 1_000, 11_000, "2024-08-15")
     titled(con, "s1", reported, "S", 1_000, 10_000, "2024-08-20")
     [b] = research(con, [screen_rows(con)["ACME"]], AS_OF)[CIK]["buyers"]
     assert b["shares"] == 1_000 and b["bought_to_held"] == ratio
+
+
+@pytest.mark.parametrize("title", [None, "", " "])
+def test_two_reports_without_a_title_prove_nothing(con, title):
+    add_company(con, CIK, "ACME", company())
+    titled(con, "b1", "Common Stock", "P", 1_000, 11_000, "2024-08-15")
+    titled(con, "s1", "Common Stock", "S", 1_000, 10_000, "2024-08-20")
+    con.execute("UPDATE form4_transactions SET security_title = ?", [title])
+    [b] = research(con, [screen_rows(con)["ACME"]], AS_OF)[CIK]["buyers"]
+    assert b["shares"] == 1_000 and b["held"] is None and b["bought_to_held"] is None
 
 
 def test_a_holding_from_before_the_purchase_is_not_set_against_it(con):

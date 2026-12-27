@@ -214,6 +214,9 @@ STAKE_RECENT_DAYS = 730
 # Same pattern as the 13F share-class check (screen.INST_CLASS_RE): a class's shares are not a
 # share of the cover page's count of all shares.
 SHARE_CLASS_RE = r"\bCL(ASS)?\.?\s*[A-Z]\b"
+# Words that tell one of an issuer's equities from another. A title with one of them is only compared with the same title.
+EQUITY_MARK_RE = r"\b(CLASS|CLS?|SERIES|SER|VOTING|NONVOTING|DEPOSITARY|ADSS?|ADRS?|UNITS?|PARTNERSHIP|TRACKING)\b"
+PAR_VALUE_RE = r"\$\s*[0-9.,]+|\bNO PAR\b|\bPAR\b|\bVALUE\b|\bPER SHARE\b"
 # Securities some filers report in the non-derivative table that are not shares outstanding
 # (review C1; live 2026-12-05: 1,677 unit rows at 88 issuers in two years). "Restricted Stock" is
 # shares and is kept.
@@ -280,28 +283,36 @@ def insider_stake_sql() -> str:
     """
 
 
+def _equity_sql(title: str) -> str:
+    """Which of an issuer's equities `title` names: '' for plain common shares; the whole title, without its par value, when it
+    has a mark (AA is not AB, nor A-1 A-2, and no list of class names is needed); '?' when there is no title."""
+    whole = f"regexp_replace(regexp_replace(upper({title}), '{PAR_VALUE_RE}', ' ', 'g'), '[^A-Z0-9]+', ' ', 'g')"
+    return f"CASE WHEN trim({title}) <> '' THEN CASE WHEN regexp_matches({whole}, '{EQUITY_MARK_RE}') THEN trim({whole}) ELSE '' END ELSE '?' END"
+
+
 def buyer_stakes_sql(window_days: int) -> str:
     """Per issuer in $ciks and buyer: the reported purchases of the window (conviction_buys_sql) added up, sales
     not taken off, beside the shares held after the buyer's newest filing and that holding's date. `shares` and
     `held` are on today's split basis. `held` is NULL when no holding is known, when the known one is older than
-    the last purchase, and when the two are not of one share class. Binds $as_of and $ciks. Informational only."""
-    letter = r"regexp_extract(upper(coalesce(security_title, '')), '\bCL(?:ASS)?\.?\s*([A-Z])\b', 1)"      # SHARE_CLASS_RE's class
+    the last purchase, and when the two are not provably of one equity (_equity_sql). Binds $as_of and $ciks.
+    Informational only."""
+    equities = f"list(DISTINCT {_equity_sql('security_title')})"
     return f"""{_owner_holdings_ctes()},
     b AS (
         SELECT c.issuer_cik, c.owner_cik, sum(c.usd) AS usd, sum(c.shares * split_factor(c.issuer_cik, c.txn_date)) AS shares,
-               max(c.txn_date) AS last_bought, list(DISTINCT {letter}) AS classes
+               max(c.txn_date) AS last_bought, {equities} AS equities
         FROM ({conviction_buys_sql(window_days)}) c
         JOIN (SELECT accn, line_no, owner_cik, security_title FROM form4_transactions) t USING (accn, line_no, owner_cik)
         WHERE list_contains($ciks, c.issuer_cik)
         GROUP BY c.issuer_cik, c.owner_cik
     ),
     h AS (
-        SELECT issuer_cik, owner_cik, max(held_on) AS held_on, list(DISTINCT {letter}) AS classes
+        SELECT issuer_cik, owner_cik, max(held_on) AS held_on, {equities} AS equities
         FROM acct GROUP BY issuer_cik, owner_cik
     )
     SELECT b.issuer_cik AS cik, b.owner_cik, b.usd, b.shares, owner.shares_today AS held, h.held_on
     FROM b LEFT JOIN h ON h.issuer_cik = b.issuer_cik AND h.owner_cik = b.owner_cik
-                      AND h.held_on >= b.last_bought AND len(h.classes) = 1 AND h.classes = b.classes
+                      AND h.held_on >= b.last_bought AND len(h.equities) = 1 AND h.equities = b.equities AND h.equities <> ['?']
     LEFT JOIN owner ON owner.issuer_cik = h.issuer_cik AND owner.owner_cik = h.owner_cik
     ORDER BY b.issuer_cik, b.usd DESC, b.owner_cik
     """
