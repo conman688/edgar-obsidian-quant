@@ -1,5 +1,5 @@
 # Review: company notes, numbers for the shortlist questions
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -72,6 +72,22 @@ Round 1, code c3e646c4b4bffdbef377ec84eb2847d11d0520f7.
 - Live data: none
 
 39 tests in the file; 9 deliberate breaks, all noticed.
+
+Round 2, code fecb2d7b0b9bf93034937d97926c9125dc7cace9.
+
+### C3: fixed
+- Test: tests/test_research.py::test_a_holding_of_another_class_is_not_set_against_the_purchase, now 13 pairs: your AA and AB, A-1 and A-2, and also A and A-1,
+  Institutional and Investor Class, Series A and Series C, voting and non-voting, ordinary shares and depositary shares, a class and no
+  class. AA against AA with a par value, plain common against plain common, A against A and A against B keep their answers.
+  ::test_two_reports_without_a_title_prove_nothing.
+- Change: fecb2d7b0b9bf93034937d97926c9125dc7cace9. No class name is parsed any more. A title with a word that tells equities apart (class, series, voting, depositary, units and
+  the like) is only compared with the same title, its par value and punctuation left out. Plain common titles match each other. A missing title
+  matches nothing. The gross purchases stay in the note either way.
+- Live data: the December 26 backup, read-only, every issuer with a purchase in the year: 4,551 buyers had a ratio, 4,522 have one now. 29 lost it, none gained
+  one, and no purchase figure changed. Among the 29: Series B purchases beside a Series C holding, and depositary shares beside ordinary shares.
+- What is left: one class written two ways ("Class A Common Stock", "Class A Common Shares") gives no ratio. That is the safe side.
+
+53 tests in the file; 8 deliberate breaks, all noticed. A ninth had no effect: the hyphen handling it removed was needless, so I took it out.
 
 ## Re-check (Codex)
 
