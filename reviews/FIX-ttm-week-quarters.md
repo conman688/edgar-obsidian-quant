@@ -1,5 +1,5 @@
 # Review: trailing 12 months for quarters counted in weeks (ROADMAP item 25 (g))
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -65,7 +65,11 @@ The two pinned hashes moved again. 6 deliberate breaks, all noticed.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Re-check on c992dbbcf28dec392ffb864c9f3590ac492b36ab, code db3490a117e31ceafb18bf70d49f8783fc2b8032. All 21 focused checks passed offline, including the SQL hash checks.
+
+- **C1, agree.** Both eligibility and final prior-period selection require matching week counts and a start within ten days of the selected prior fiscal-year start. The shifted-only case falls back, the mixed case selects the anchored period, an invalid newer bridge leaves the prior valid bridge standing, and the 10/11-day boundary is tested. The relevant new week spans all classify as other, so the selection guard applies to them.
+
+The Dec 31 merge and deployment gate remains.
 
 ## Outcome (user)
 
