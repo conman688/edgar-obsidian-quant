@@ -25,7 +25,7 @@ A missed month-end is never filled in later.
 | Price history of companies that left (21) | Source chosen, not bought | Both filing-language tests passing |
 | Record of why a company left (22) | Plan only | The 12-31 record and the user's yes |
 | Standard for new tests (23) | Written | The next new test |
-| Fewer names in quarantine (25) | (a) and (b) in build; (c) to (f) planned | The 12-31 record; (e) and (f) also need the user's yes before deploy |
+| Fewer names in quarantine (25) | (a) and (b) in build; (c) to (g) planned | The 12-31 record; (e) and (f) also need the user's yes before deploy |
 
 **Closed.** The insider-buying test (2026-12-23, item 24): not to be reopened.
 
