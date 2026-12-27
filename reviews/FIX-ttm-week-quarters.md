@@ -1,5 +1,5 @@
 # Review: trailing 12 months for quarters counted in weeks (ROADMAP item 25 (g))
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -48,7 +48,20 @@ Round 1 on exact head b31993969fe4f40d98f4bd79a6e55ded4d3f634e, code 950811de900
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1, code db3490a117e31ceafb18bf70d49f8783fc2b8032.
+
+### C1: fixed
+- Test: tests/test_ttm_week_quarters.py::test_the_prior_weeks_start_with_the_fiscal_year (your case, shifted only: the fiscal year stands; shifted and
+  anchored together: the anchored one is used), ::test_28_weeks_with_a_shifted_prior_leave_the_first_quarter_standing (eligibility: the first
+  quarter's pair is not displaced), ::test_the_prior_weeks_start_within_10_days_of_the_fiscal_year (10 days in, 11 out). Your case gave 541.9 before.
+  The real 53-week Albertsons cases are unchanged.
+- Change: db3490a117e31ceafb18bf70d49f8783fc2b8032. The prior weeks must start within 10 days of the fiscal year's own start, both when the bridge is judged
+  available and when the prior is picked. It is the rule the current period already follows. Quarters, half years and nine months are
+  as before.
+- Live data: the December 26 backup, read-only, operating profit of 13,753 companies: no value, date or basis differs from the reviewed code, so no
+  stored filing has this shape there and the four companies of the request stand.
+
+The two pinned hashes moved again. 6 deliberate breaks, all noticed.
 
 ## Re-check (Codex)
 
