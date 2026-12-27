@@ -1,5 +1,5 @@
 # Review: Quarantine.md, the number to read by hand and the filing that should have it
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -73,7 +73,22 @@ Round 1, code da3fecd18de7451536d52131d932f8f61ff691bd.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Round 2 on 218d0368da24731b479e18c82dd513655de44c76, code da3fecd18de7451536d52131d932f8f61ff691bd. All 19 focused tests passed against temporary data.
+
+- **C1, agree on the interval intersections and the strict/inclusive endpoint logic for EV and net debt.** Two additional issues affect what a reader can conclude from the rendered range.
+- **C2, agree.** “No annual figures stored” describes the observed inputs and leaves whether an annual report was filed open.
+
+### C3. Dollar formatting changes the meaning of a reported limit
+- Severity: medium
+- Where: src/settle.py:54–61
+- Evidence: With market cap $20M, cash and NCI zero, and EBIT (20,000,000 + 123.40)/6, settle returns an exclusive debt bound about $123.40. The page says “under $123.” Exactly $123 passes the computed bound but fails the displayed one. An inclusive $5,000,000.50 bound similarly renders “at most $5,000,000.”
+- Test: Preserve the fractional boundary or label an approximation and retain exact inclusion guidance. Check just inside, at, and outside both a fractional inclusive and fractional exclusive bound.
+
+### C4. The share-count floor can fail inside the stated market-cap range
+- Severity: medium
+- Where: src/settle.py:45–61 and src/db/queries/fundamentals.py:584
+- Evidence: A synthetic screen with 999 shares at $2,000, cash and debt both $1M, and $3M EBIT reports $1.998M market cap and EV/EBIT 0.666 but quarantines for implausible_shares. With missing_shares as the issue, the page says $1M through under $18M passes, or 500 to 9,000 shares at $2,000. The screen separately requires at least 1,000 shares. A market cap in range cannot settle that requirement.
+- Test: Include the independent share-count threshold alongside the market-cap range. Assert 999 fails the share check and 1,000 satisfies it in a synthetic case with the other inputs unchanged.
 
 ## Outcome (user)
 
