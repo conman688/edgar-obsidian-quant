@@ -5,7 +5,9 @@ with which the company would still pass. It reads the screen's rows and changes 
 """
 from __future__ import annotations
 
-from src.db.queries.fundamentals import MIN_MCAP
+import math
+
+from src.db.queries.fundamentals import MIN_MCAP, MIN_SHARES
 from src.screen import Filters
 
 DEBT = ("missing_debt", "stale_debt", "debt_sources_disagree", "debt_scope_unproved")
@@ -47,15 +49,26 @@ def settle(r: dict, f: Filters) -> dict | None:
             "fails": low > high or (low == high and not (low_in and high_in))}
 
 
+def _cents(limit: float, passes: bool, up: bool) -> tuple[str, bool]:
+    """A limit in dollars, or in cents when it has any, and whether the amount shown passes. A limit between two cents
+    becomes the nearest cent that passes, so every amount in cents falls on the same side as in `settle`."""
+    cents = round(limit * 100)
+    if abs(cents / 100 - limit) > max(1e-6, abs(limit) * 4e-15):       # more than the noise of a float
+        cents, passes = math.ceil(limit * 100) if up else math.floor(limit * 100), True
+    return f"${cents // 100:,}" + (f".{cents % 100:02d}" if cents % 100 else ""), passes
+
+
 def _passes(s: dict, close: float) -> str:
-    """The limits of `settle` in words, to the dollar: rounding would move a limit that itself passes or fails."""
-    low, high = (f"${s[k]:,.0f}" for k in ("low", "high"))
+    """The limits of `settle` in words, and for shares the screen's own least count, which no market cap settles."""
+    (low, low_in), (high, high_in) = _cents(s["low"], s["low_in"], up=True), _cents(s["high"], s["high_in"], up=False)
+    top = f"{'at most' if high_in else 'under'} {high}"
     if s["kind"] == "debt":
-        top = f"{'at most' if s['high_in'] else 'under'} {high}"
-        return top if s["low"] == 0 and s["low_in"] else f"over {low} and {top}"
-    least = f"of {low} or more" if s["low_in"] else f"over {low}"
-    return (f"a market cap {least} and under {high}, all classes together; that is {s['low'] / close:,.0f} to "
-            f"{s['high'] / close:,.0f} shares if every class is worth ${close:,.2f}")
+        return top if s["low"] == 0 and s["low_in"] else f"{f'{low} or more' if low_in else f'over {low}'} and {top}"
+    n, m = math.ceil(s["low"] / close), math.floor(s["high"] / close)                      # whole shares inside the range
+    n, m = max(n + (n * close == s["low"] and not s["low_in"]), MIN_SHARES), m - (m * close == s["high"] and not s["high_in"])
+    return (f"a market cap {f'of {low} or more' if low_in else f'over {low}'} and {top}, all classes together, and at least "
+            f"{MIN_SHARES:,} shares; {f'that is {n:,} to {m:,} shares' if n <= m else 'no such count fits'} if every class is worth "
+            f"${close:,.2f}")
 
 
 def _url(r: dict) -> str:

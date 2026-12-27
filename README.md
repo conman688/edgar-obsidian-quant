@@ -154,7 +154,7 @@ sync), `Dashboard.md` with Dataview tables (shortlist, quarantine, new insider b
 due; needs the Dataview plugin) and a then-vs-now table of decisions, and `Quarantine.md`: for each
 quarantined company the number to read by hand and the filing that should have it. Where one number
 is all that is missing it also gives the values that would pass the screen's EV and debt limits (total debt, or a
-market cap of all classes together), or says that none would (`src/settle.py`). Reading one there changes nothing in the screen. Each company note also
+market cap of all classes together, beside the screen's least count of 1,000 shares), or says that none would (`src/settle.py`). Reading one there changes nothing in the screen. Each company note also
 lists a year of officer and director sales (10b5-1 plan, discretionary or routine, with EDGAR
 links), the window's net insider flow, and `signals` (`cluster_sell`: two or more discretionary
 sellers; `buy_while_peers_sell`: a cluster buy while another insider sells). These are for

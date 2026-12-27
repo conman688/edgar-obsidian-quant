@@ -140,14 +140,51 @@ def test_what_is_on_file_is_shown_beside_the_number():
     ({"ebit_ttm": 2e6}, "under $6,000,000"),
     ({"mcap": 20e6, "cash_like": 100e6, "ebit_ttm": 10e6}, "over $80,000,000 and at most $105,000,000"),
     ({"issues": ["missing_shares"], "mcap": None, "shares_adj": None, "debt": 9e6},
-     "a market cap of $12,000,000 or more and under $15,000,000, all classes together; "
-     "that is 1,000,000 to 1,250,000 shares if every class is worth $12.00"),
+     "a market cap of $12,000,000 or more and under $15,000,000, all classes together, and at least 1,000 shares; "
+     "that is 1,000,000 to 1,249,999 shares if every class is worth $12.00"),
     ({"issues": ["missing_shares"], "mcap": None, "shares_adj": None, "debt": 1e6}, "a market cap over $5,000,000 and under $23,000,000, "
-     "all classes together; that is 416,667 to 1,916,667 shares if every class is worth $12.00")],
+     "all classes together, and at least 1,000 shares; that is 416,667 to 1,916,666 shares if every class is worth $12.00")],
     ids=["at most", "under", "over", "market cap", "market cap over"])
 def test_the_page_says_whether_the_limit_itself_passes(kw, text):
     [x] = helper([row(**kw)], Filters())["one"]
     assert x["passes"] == text
+
+
+@pytest.mark.parametrize("kw, text, inside, outside", [
+    ({"mcap": 20e6, "cash_like": 0.0, "ebit_ttm": (20e6 + 123.40) / 6}, "under $123.40", 123.39, 123.40),
+    ({"cash_like": 2_000_000.50}, "at most $5,000,000.50", 5_000_000.50, 5_000_000.51),
+    ({"mcap": 12_000_000.02}, "at most $9,000,000", 9_000_000.00, 9_000_000.01),                    # the limit is 9,000,000.005
+    ({"mcap": 20e6, "cash_like": 0.0, "ebit_ttm": (20e6 + 123.405) / 6}, "at most $123.40", 123.40, 123.41),
+    ({"mcap": 20.0, "cash_like": 100.005, "ebit_ttm": 10.0}, "$80.01 or more and at most $105", 80.01, 80.00)])
+def test_an_amount_in_cents_is_on_the_right_side_of_the_limit_shown(kw, text, inside, outside):
+    """Codex C3: "under $123" left out $123, which passes. A limit between two cents becomes the last cent that passes."""
+    r = row(**kw)
+    assert helper([r], Filters())["one"][0]["passes"] == text
+    s = settle(r, Filters())
+    ok = [(s["low"] < x or s["low_in"] and x == s["low"]) and (x < s["high"] or s["high_in"] and x == s["high"]) for x in (inside, outside)]
+    assert ok == [True, False]
+
+
+def test_the_least_share_count_is_said_beside_the_market_cap():
+    """Codex C4: 999 shares at $2,000 are a market cap in the range, and the screen refuses the count."""
+    r = row(issues=["missing_shares"], mcap=None, shares_adj=None, debt=1e6, cash_like=1e6, close_raw=2000.0)
+    assert helper([r], Filters())["one"][0]["passes"] == (
+        "a market cap of $1,000,000 or more and under $18,000,000, all classes together, and at least 1,000 shares; "
+        "that is 1,000 to 8,999 shares if every class is worth $2,000.00")
+    assert helper([r | {"close_raw": 20_000.0}], Filters())["one"][0]["passes"] == (
+        "a market cap of $1,000,000 or more and under $18,000,000, all classes together, and at least 1,000 shares; "
+        "no such count fits if every class is worth $20,000.00")
+    r = row(issues=["missing_shares"], mcap=None, shares_adj=None, debt=1e6, close_raw=10.0)          # over $5M and under $23M
+    assert "that is 500,001 to 2,299,999 shares" in helper([r], Filters())["one"][0]["passes"]
+
+
+@pytest.mark.parametrize("shares, held", [(999, True), (1_000, False)])
+def test_the_screen_refuses_fewer_shares_than_the_page_says(shares, held):
+    con = connect(":memory:")
+    tags = cheap_company() | {COVER: [inst("2024-07-25", shares)]}
+    add_company(con, CIK, "ACME", tags, 2000.0)
+    r = screen_rows(con)["ACME"]
+    assert ("implausible_shares" in r["issues"]) is held
 
 
 def test_missing_annual_figures_are_not_called_a_missing_report():
@@ -172,7 +209,7 @@ def test_a_sync_writes_the_page_and_the_dashboard_links_it(tmp_path):
     assert "2 companies" in text and "Nothing read here changes the screen" in text
     assert "EV above zero, EV/EBIT under 6.0 and net debt at or under 25.0% of market cap" in text and "\n\n## One number" in text
     assert "| [[ACME]] | total debt" in text and "| at most $9,000,000 |" in text
-    assert "| [[NOCOVER]] | shares of every class" in text and "under $23,000,000, all classes together" in text and "to 1,916,667 shares" in text
+    assert "| [[NOCOVER]] | shares of every class" in text and "under $23,000,000, all classes together" in text and "to 1,916,666 shares" in text
     assert "[[Quarantine]]" in (tmp_path / "Dashboard.md").read_text()
 
 
