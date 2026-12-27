@@ -31,6 +31,13 @@ def note(vault, cik, ticker, status):
     (vault / "Companies" / f"{ticker}.md").write_text(f"---\ncik: {cik}\nticker: {ticker}\nstatus: {status}\n---\nx\n")
 
 
+def dashboard(vault, *ciks, text=None):
+    """The published list. The notes only give the names."""
+    vault.mkdir(parents=True, exist_ok=True)
+    listed = "".join(f"- {c}\n" for c in ciks) or "[]\n"
+    (vault / "Dashboard.md").write_text(text or f"---\ntype: dashboard\nshortlist_ciks:{chr(10) if ciks else ' '}{listed}---\nx\n")
+
+
 @pytest.fixture
 def con():
     return connect(":memory:")
@@ -43,7 +50,27 @@ def test_the_shortlist_is_the_published_one(con, tmp_path):
     note(tmp_path, 2, "AN", "quarantine")
     note(tmp_path, 3, "DINO", "shortlist")
     (tmp_path / "Companies" / "broken.md").write_text("---\n[\n---\n")          # one bad note hides no other
+    dashboard(tmp_path, 1, 3)
     assert alerts.known(con, tmp_path, TODAY)["shortlist"] == {"1": "LPG", "3": "DINO"}
+
+
+def test_an_old_note_does_not_keep_a_company_on_the_list(con, tmp_path):
+    """Codex C1: a sync rewrites only the companies in the screen, so the note of one that left it still says shortlist."""
+    note(tmp_path, 1, "OLD", "shortlist")
+    dashboard(tmp_path)
+    assert alerts.known(con, tmp_path, TODAY)["shortlist"] == {}
+    note(tmp_path, 3, "DINO", "quarantine")                                     # the dashboard decides, not the note
+    dashboard(tmp_path, 3, 4)
+    assert alerts.known(con, tmp_path, TODAY)["shortlist"] == {"3": "DINO", "4": "CIK 4"}
+
+
+@pytest.mark.parametrize("text", [None, "---\n[\n---\n", "no frontmatter", "---\ntype: dashboard\n---\nx\n",
+                                  "---\nshortlist_ciks: soon\n---\nx\n", "---\nshortlist_ciks:\n---\nx\n"])
+def test_a_list_that_cannot_be_read_is_unknown_and_not_empty(con, tmp_path, text):
+    note(tmp_path, 1, "LPG", "shortlist")
+    if text is not None:
+        dashboard(tmp_path, text=text)
+    assert "shortlist" not in alerts.known(con, tmp_path, TODAY)
 
 
 def test_a_cluster_is_three_insiders_and_a_million_dollars_in_thirty_days(con, tmp_path):
@@ -120,6 +147,13 @@ def test_the_first_alert_says_alerts_are_on_and_does_not_list_every_cluster():
     assert alerts.lines("forward", None, None, None, None) == ["Phone alerts are on."]
 
 
+def test_a_list_not_known_before_is_told_and_nobody_came_in():
+    before = {"clusters": OLD["clusters"]}
+    assert alerts.lines("daily", ok(), None, before, OLD) == ["Shortlist: DINO, LPG."]
+    assert alerts.lines("weekly", ok("weekly"), None, before, OLD) == ["Shortlist: DINO, LPG.", "The weekly run is done."]
+    assert alerts.lines("daily", ok(), None, OLD, before) == [] == alerts.lines("daily", ok(), None, before, before)
+
+
 # --- the run command ------------------------------------------------------------------
 
 @pytest.fixture
@@ -130,10 +164,16 @@ def run(tmp_path, monkeypatch):
     for k, v in {"DATA_DIR": db.parent, "DB_PATH": db, "VAULT_DIR": tmp_path / "vault", "ALERT_LIST": "Quant"}.items():
         monkeypatch.setattr(config, k, v)
     monkeypatch.setitem(cli.RUN_STEPS, "daily", [["stats"]])
-    note(tmp_path / "vault", 1, "LPG", "shortlist")
+    publish((1, "LPG"))
     sent = []
     monkeypatch.setattr(alerts, "send", lambda ls: sent.append(ls) or True)
     return sent
+
+
+def publish(*companies):
+    for cik, ticker in companies:
+        note(config.VAULT_DIR, cik, ticker, "shortlist")
+    dashboard(config.VAULT_DIR, *(cik for cik, _ in companies))
 
 
 def state():
@@ -143,16 +183,27 @@ def state():
 def test_a_change_is_sent_once(run):
     for _ in range(2):
         cli.main(["run", "daily"])
-    note(config.VAULT_DIR, 3, "DINO", "shortlist")
+    publish((1, "LPG"), (3, "DINO"))
     for _ in range(2):
         cli.main(["run", "daily"])
     assert run == [["Phone alerts are on. Shortlist: LPG."], ["Shortlist: DINO in. Now DINO, LPG."]]
     assert state()["shortlist"] == {"1": "LPG", "3": "DINO"}
 
 
+def test_a_night_without_a_readable_list_announces_no_exits_and_forgets_nothing(run):
+    cli.main(["run", "daily"])
+    good = (config.VAULT_DIR / "Dashboard.md").read_text()
+    (config.VAULT_DIR / "Dashboard.md").unlink()
+    cli.main(["run", "daily"])
+    assert len(run) == 1 and state()["shortlist"] == {"1": "LPG"}
+    (config.VAULT_DIR / "Dashboard.md").write_text(good)
+    cli.main(["run", "daily"])
+    assert len(run) == 1
+
+
 def test_a_change_that_could_not_be_sent_is_sent_by_the_next_run(run, monkeypatch):
     cli.main(["run", "daily"])
-    note(config.VAULT_DIR, 3, "DINO", "shortlist")
+    publish((1, "LPG"), (3, "DINO"))
     with monkeypatch.context() as m:
         m.setattr(alerts, "send", lambda ls: False)
         cli.main(["run", "daily"])
@@ -200,7 +251,7 @@ def test_the_forward_job_is_quiet_when_there_is_no_record_to_make(run, monkeypat
         cli.main(["run", "forward"])
     assert run == [["Phone alerts are on."]]
     cli.main(["run", "daily"])                                                 # the first shortlist is news too
-    assert run[1:] == [["Shortlist: LPG in. Now LPG."]]
+    assert run[1:] == [["Shortlist: LPG."]]
 
 
 # --- the reminder ---------------------------------------------------------------------

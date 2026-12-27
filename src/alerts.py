@@ -38,21 +38,27 @@ SCRIPT = """on run {listName, theTitle, theBody}
 end run"""
 
 
-def _shortlist(vault: Path) -> dict[str, str]:
-    """CIK -> ticker of the company notes that say shortlist: what the last sync-vault published."""
-    out = {}
-    for p in sorted((vault / "Companies").glob("*.md")):
-        try:
-            meta = split_note(p.read_text(encoding="utf-8"))[0]
-        except Exception:                      # a note edited by hand into something unreadable
-            continue
-        if meta.get("status") == "shortlist":
-            out[str(meta.get("cik"))] = str(meta.get("ticker"))
-    return out
+def _meta(note: Path) -> dict:
+    """A note's frontmatter; nothing for one that is missing or was edited by hand into something unreadable."""
+    try:
+        return split_note(note.read_text(encoding="utf-8"))[0]
+    except Exception:
+        return {}
+
+
+def _shortlist(vault: Path) -> dict[str, str] | None:
+    """CIK -> ticker of the shortlist on the published Dashboard. None when that cannot be read: unknown, not
+    empty. The company notes only give the names: the note of a company that left the screen is not rewritten
+    and can say shortlist for good."""
+    ciks = _meta(vault / "Dashboard.md").get("shortlist_ciks")
+    if not isinstance(ciks, list):
+        return None
+    names = {str(m.get("cik")): m.get("ticker") for m in map(_meta, sorted((vault / "Companies").glob("*.md")))} if ciks else {}
+    return {str(c): str(names.get(str(c)) or f"CIK {c}") for c in ciks}
 
 
 def known(con, vault: Path | None, today: date) -> dict:
-    """The published shortlist (when there is a vault) and the live clusters of the screened companies."""
+    """The published shortlist (when a vault has one) and the live clusters of the screened companies."""
     tickers = {cik: t for cik, t, _ in universe(con)}
     clusters = con.execute(
         f"SELECT issuer_cik, n_insiders, usd_bought FROM ({cluster_buys_sql(CLUSTER['days'])}) "
@@ -60,7 +66,8 @@ def known(con, vault: Path | None, today: date) -> dict:
         {"as_of": today, "n": CLUSTER["insiders"], "usd": CLUSTER["usd"]}).fetchall()
     out = {"clusters": {str(cik): f"{tickers[cik]} ({n} insiders, ${usd / 1e6:.1f}M)"
                         for cik, n, usd in clusters if cik in tickers}}
-    return out if vault is None else {"shortlist": _shortlist(vault), **out}
+    listed = None if vault is None else _shortlist(vault)
+    return out if listed is None else {"shortlist": listed, **out}
 
 
 def after_steps(con, vault: Path | None, today: date) -> dict | None:
@@ -102,8 +109,11 @@ def lines(job: str, r: dict | None, error: BaseException | None, old: dict | Non
     shown = "" if now is None else f" Shortlist: {_names(now)}."
     if old is None:
         return [*out, f"Phone alerts are on.{shown}"]
-    before = old.get("shortlist", {})
-    if now is not None and now.keys() != before.keys():
+    before = old.get("shortlist")
+    if now is not None and before is None:                            # not known before: nobody came in or left
+        out.append(shown.strip())
+        shown = ""
+    elif now is not None and before is not None and now.keys() != before.keys():
         came = ", ".join(sorted(now[c] for c in now.keys() - before.keys()))
         left = ", ".join(sorted(before[c] for c in before.keys() - now.keys()))
         out.append(f"Shortlist: {', '.join([f'{came} in'] * bool(came) + [f'{left} out'] * bool(left))}. Now {_names(now)}.")
@@ -139,7 +149,7 @@ def after_run(job: str, r: dict | None, error: BaseException | None, new: dict |
             return
         if new is not None or old is None:
             tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(new or {}, indent=1), encoding="utf-8")
+            tmp.write_text(json.dumps({**(old or {}), **(new or {})}, indent=1), encoding="utf-8")   # keeps what is unknown now
             os.replace(tmp, path)
     except Exception as e:
         print(f"alert not sent: {type(e).__name__}: {e}")
