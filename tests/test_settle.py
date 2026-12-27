@@ -1,5 +1,7 @@
 """Quarantine helper: what to read by hand for each quarantined company, and where."""
+import re
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -176,6 +178,36 @@ def test_the_least_share_count_is_said_beside_the_market_cap():
         "no such count fits if every class is worth $20,000.00")
     r = row(issues=["missing_shares"], mcap=None, shares_adj=None, debt=1e6, close_raw=10.0)          # over $5M and under $23M
     assert "that is 500,001 to 2,299,999 shares" in helper([r], Filters())["one"][0]["passes"]
+
+
+@pytest.mark.parametrize("close, shown, price", [(5.125, "$5.125", "5.125"), (5.1234, "$5.1234", "5.1234"), (37.91999816894531, "$37.92", "37.92"),
+                                                 (12.0, "$12.00", "12"), (0.0003000000142492354, "$0.0003", "0.0003")])
+def test_the_share_counts_belong_to_the_price_shown(close, shown, price):
+    """Codex C5: counts for $5.125 beside "$5.12". A stored close is a rounded float: 37.92 is on file as 37.91999816894531."""
+    r = row(issues=["missing_shares"], mcap=None, shares_adj=None, debt=1e6, cash_like=1e6, close_raw=close)      # $1M or more, under $18M
+    text = helper([r], Filters())["one"][0]["passes"]
+    assert text.endswith(f"if every class is worth {shown}")
+    n, m = (int(x.replace(",", "")) for x in re.search(r"that is ([\d,]+) to ([\d,]+) shares", text).groups())
+    fits = [1_000_000 <= count * Decimal(price) < 18_000_000 for count in (n - 1, n, m, m + 1)]
+    assert fits == [False, True, True, False]
+
+
+def test_the_share_counts_belong_to_the_limits_shown():
+    """A market cap limit of $18,000,000.005 is shown as "at most $18,000,000", so the count worth exactly that is in."""
+    r = row(issues=["missing_shares"], mcap=None, shares_adj=None, debt=1e6, cash_like=1e6, ebit_ttm=3e6 + 0.005 / 6)
+    text = helper([r], Filters())["one"][0]["passes"]
+    assert "and at most $18,000,000, " in text and "to 1,500,000 shares if every class is worth $12.00" in text
+
+
+def test_a_price_under_a_hundredth_of_a_cent_does_not_stop_the_page():
+    r = row(issues=["missing_shares"], mcap=None, shares_adj=None, debt=1e6, cash_like=1e6, close_raw=0.00002)
+    assert helper([r], Filters())["one"][0]["passes"].endswith("that is 10,000,000,000 to 179,999,999,999 shares if every class is worth $0.0001")
+
+
+def test_a_limit_no_number_can_meet_does_not_stop_the_page():
+    """No net debt allowed, and there is some: no market cap is high enough."""
+    r = row(issues=["missing_shares"], mcap=None, shares_adj=None, debt=7e6)
+    assert [x["ticker"] for x in helper([r], Filters(max_net_debt_to_mcap=0))["fails"]] == ["ACME"]
 
 
 @pytest.mark.parametrize("shares, held", [(999, True), (1_000, False)])

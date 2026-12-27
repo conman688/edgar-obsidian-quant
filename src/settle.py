@@ -49,26 +49,35 @@ def settle(r: dict, f: Filters) -> dict | None:
             "fails": low > high or (low == high and not (low_in and high_in))}
 
 
-def _cents(limit: float, passes: bool, up: bool) -> tuple[str, bool]:
-    """A limit in dollars, or in cents when it has any, and whether the amount shown passes. A limit between two cents
-    becomes the nearest cent that passes, so every amount in cents falls on the same side as in `settle`."""
+def _cents(limit: float, passes: bool, up: bool) -> tuple[int, bool]:
+    """A limit in whole cents, and whether that amount passes. A limit between two cents becomes the nearest cent that
+    passes, so every amount in cents falls on the same side as in `settle`."""
     cents = round(limit * 100)
     if abs(cents / 100 - limit) > max(1e-6, abs(limit) * 4e-15):       # more than the noise of a float
         cents, passes = math.ceil(limit * 100) if up else math.floor(limit * 100), True
-    return f"${cents // 100:,}" + (f".{cents % 100:02d}" if cents % 100 else ""), passes
+    return cents, passes
+
+
+def _usd(cents: int) -> str:
+    return f"${cents // 100:,}" + (f".{cents % 100:02d}" if cents % 100 else "")
 
 
 def _passes(s: dict, close: float) -> str:
-    """The limits of `settle` in words, and for shares the screen's own least count, which no market cap settles."""
-    (low, low_in), (high, high_in) = _cents(s["low"], s["low_in"], up=True), _cents(s["high"], s["high_in"], up=False)
+    """The limits of `settle` in words, and for shares the screen's own least count, which no market cap settles.
+    The whole shares inside the range are counted from the limits and the price as shown. A stored close is a rounded
+    float (37.92 is 37.91999816894531), so the price shown has at most four decimals."""
+    (least, low_in), (most, high_in) = _cents(s["low"], s["low_in"], up=True), _cents(s["high"], s["high_in"], up=False)
+    low, high = _usd(least), _usd(most)
     top = f"{'at most' if high_in else 'under'} {high}"
     if s["kind"] == "debt":
         return top if s["low"] == 0 and s["low_in"] else f"{f'{low} or more' if low_in else f'over {low}'} and {top}"
-    n, m = math.ceil(s["low"] / close), math.floor(s["high"] / close)                      # whole shares inside the range
-    n, m = max(n + (n * close == s["low"] and not s["low_in"]), MIN_SHARES), m - (m * close == s["high"] and not s["high_in"])
+    price = max(round(close * 10_000), 1)                                                  # in hundredths of a cent, as the limits below
+    n = max(-(-least * 100 // price) if low_in else least * 100 // price + 1, MIN_SHARES)
+    m = most * 100 // price if high_in else (most * 100 - 1) // price
+    shown = f"{price // 10_000:,}." + f"{price % 10_000:04d}"[:2] + f"{price % 10_000:04d}"[2:].rstrip("0")
     return (f"a market cap {f'of {low} or more' if low_in else f'over {low}'} and {top}, all classes together, and at least "
             f"{MIN_SHARES:,} shares; {f'that is {n:,} to {m:,} shares' if n <= m else 'no such count fits'} if every class is worth "
-            f"${close:,.2f}")
+            f"${shown}")
 
 
 def _url(r: dict) -> str:
@@ -102,7 +111,7 @@ def helper(rows: list[dict], f: Filters) -> dict[str, list[dict]]:
             out["no_annual"].append(x)
         elif s := settle(r, f):
             out["fails" if s["fails"] else "one"].append(
-                {**x, **s, "passes": _passes(s, r["close_raw"]), "on_file": _on_file(r, s["kind"])})
+                {**x, **s, "passes": None if s["fails"] else _passes(s, r["close_raw"]), "on_file": _on_file(r, s["kind"])})
         else:
             out["several"].append({**x, "read": list(dict.fromkeys(READ[i] for i in r["issues"] if i in READ)),
                                    "other": [i for i in r["issues"] if i not in READ]})
