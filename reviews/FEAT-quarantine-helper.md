@@ -1,5 +1,5 @@
 # Review: Quarantine.md, the number to read by hand and the filing that should have it
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -70,6 +70,27 @@ Round 1, code da3fecd18de7451536d52131d932f8f61ff691bd.
 - Live data: 19 companies in that group on the sealed copy.
 
 79 tests pass in `test_settle`, `test_m6_vault`, `test_m11_issue_checks` and `test_daily_publish`.
+
+Round 2, code 0d25e85735ab8552a4046cb8a7a0c012aee46293.
+
+### C3: fixed
+- Test: tests/test_settle.py::test_an_amount_in_cents_is_on_the_right_side_of_the_limit_shown (your $123.40 and
+  $5,000,000.50, a limit between two cents of either kind, and a lower limit; one amount just inside and one just outside
+  each). Failed before, pass after.
+- Change: 0d25e85735ab8552a4046cb8a7a0c012aee46293. A limit is shown to the cent when it has cents. One that falls between two cents is shown as the nearest cent
+  that passes ("at most $123.40" for a limit of $123.405), so every amount in cents is on the side the screen puts it.
+- Live data: on the sealed copy (as of 12-09) I read each worded range back from its text: 5 ranges, the cent inside passes and the
+  cent outside does not, 0 wrong. The limits themselves: 32 checked, 0 wrong. Groups unchanged (5, 27, 26, 19, 46).
+
+### C4: fixed
+- Test: ::test_the_least_share_count_is_said_beside_the_market_cap (your $2,000 case: "at least 1,000 shares; that is 1,000 to
+  8,999 shares"; at $20,000 no such count fits), ::test_the_screen_refuses_fewer_shares_than_the_page_says (999 is
+  `implausible_shares` in the screen, 1,000 is not). Failed before, pass after.
+- Change: 0d25e85735ab8552a4046cb8a7a0c012aee46293. The market-cap range now comes with the screen's own least count, and the example gives whole shares strictly
+  inside the range. It said "to 9,000", which is at the limit and fails.
+- Live data: none beyond C3.
+
+10 deliberate breaks of the wording, all noticed (one needed one more assertion).
 
 ## Re-check (Codex)
 
