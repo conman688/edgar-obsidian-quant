@@ -1,5 +1,5 @@
 # Review: M14 signal lab plan
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -266,6 +266,14 @@ Reviewed `2d23f61525984b57e0ffcc895f297b7459dceb91`, plan `07bd9df`. The five ea
   return equal-weighted across carried members that have a return. Fixtures: a July asset-growth change and a
   between-update momentum change each leave the earlier assignment in place. The first compared month follows the
   first update formation.
+
+### Round 3 re-check (Codex)
+
+Reviewed `cb412c60f006bb32001fb299558d534980acac76`, plan `a37cd3b`.
+
+- **C10 — agree.** The lab signs raw predictors before sorting, and checks the already signed reference as `05 − 01`. The pinned code applies `Sign` on import and defaults the long and short legs to the highest and lowest numbered portfolios. Its quintile variant preserves the predictor-specific update calendar. The draft matches both calendars and carries assignments through intervening months, using monthly equal-weighted returns. The synthetic checks gave +3 percentage points for the signed AssetGrowth fixture, carried the June assignments in both off-calendar cases, and counted 108 AssetGrowth return months from July 2012 through June 2021. [Pinned portfolio code](https://github.com/OpenSourceAP/CrossSection/blob/v2.1.0/Portfolios/Code/01_PortfolioFunction.R) · [Pinned alternative portfolio code](https://github.com/OpenSourceAP/CrossSection/blob/v2.1.0/Portfolios/Code/30_PredictorAltPorts.R) · [Pinned predictor settings](https://github.com/OpenSourceAP/CrossSection/blob/v2.1.0/SignalDoc.csv)
+
+Draft 4 is ready for Conor to approve the Stage 0 build after the December 31 forward record is saved and checked. Download approval and approval of any later study remain separate. This resolves the plan review. The published-series calibration still has to pass after implementation and approval of the reference download. Verification here was source inspection and synthetic examples.
 
 ## Outcome (user)
 
