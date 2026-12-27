@@ -1,5 +1,5 @@
 # Review: Quarantine.md, the number to read by hand and the filing that should have it
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -44,7 +44,32 @@ Round 1 on exact head dc445bb22fba17076e054a3dd3cdb80321a518d9. Findings are fro
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1, code da3fecd18de7451536d52131d932f8f61ff691bd.
+
+### C1: fixed
+- Test: tests/test_settle.py::test_ev_must_stay_above_zero and ::test_one_value_that_passes_is_not_a_failure (your two
+  cases), ::test_the_limits_are_where_the_screen_changes_its_mind (ten companies through the real screen, each exactly on
+  a limit or one step beyond it: net debt, EV/EBIT, EV at zero, fewest and most shares),
+  ::test_the_page_says_whether_the_limit_itself_passes (failed before, pass after)
+- Change: da3fecd18de7451536d52131d932f8f61ff691bd. `settle` gives each limit with whether the limit itself passes, and
+  EV above zero is one of the limits. `fails` is an empty range only: your zero-debt case now passes. A shares case is a
+  market cap for all classes together, with the share counts shown as what it is at one price ("if every class is worth
+  $12.00"); its least value is also the screen's own `MIN_MCAP`. The page writes "at most", "under", "over" and full
+  dollars, because $9.0M can be rounded across a limit. The screen is unchanged.
+- Live data: sealed copy, as of 2026-12-09: 32 limits put back into the screen's three conditions with exact fractions, 0
+  wrong (`quarantine-2026-12-24/settle_check.py`). The groups are the same as before: 5, 27, 26, 19, 46.
+- 19 deliberate breaks; one wording break was not noticed at first and now has its case.
+
+### C2: fixed
+- Test: tests/test_settle.py::test_missing_annual_figures_are_not_called_a_missing_report (failed before, passes after)
+- Change: da3fecd18de7451536d52131d932f8f61ff691bd. The group is "No annual figures stored". The page says what the stored
+  data has and lacks, that it does not show whether a 10-K was filed (missing, not loaded, or without the tags the screen
+  reads), and to look at the filing list. The same wording goes into #145 C2.
+- What it does not do: the test gives the observed reason `no_annual_in_stored_facts`, which carries no ledger evidence
+  either way. The page does not look the ledger up; it claims nothing about it.
+- Live data: 19 companies in that group on the sealed copy.
+
+79 tests pass in `test_settle`, `test_m6_vault`, `test_m11_issue_checks` and `test_daily_publish`.
 
 ## Re-check (Codex)
 
