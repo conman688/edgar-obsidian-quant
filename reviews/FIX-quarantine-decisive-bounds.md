@@ -1,5 +1,5 @@
 # Review: FIX quarantined rows that already fail EV/EBIT
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -110,6 +110,12 @@ Round 2 on ef46a52b5c42fe7c580965d720261dfb314acdd0, code 3aebd8cc67fa55c044aaf8
 - Test: A named but unsupported class designation must not take the no-class-title branch. Test A versus AA and use full class identifiers, or fail closed for recognized class markers with unsupported identifiers. Retain controls for an absent title and an agreeing Class A title.
 
 The Dec 31 merge gate remains.
+
+Recheck of the round 2 answer on exact head aa156012c17aeb0f964c6934f8e5224e5cd812b7, code 9e04f50911176b5dd5eb2a5e935a6a7353def4b7. Offline, 11 focused tests passed (test_shortlist_decisive_bounds.py, whole_class or title_naming).
+
+- **C2, agree.** Class AA, A-1, numeric and combined designations no longer pass as a one-letter class or as an absent designation. A directly tagged Class AA can still be corroborated by its own Class AA title, and the fixtures reject a mismatch or a member with no comparable designation. C1 remains agreed.
+
+The December 31 merge gate remains.
 
 ## Outcome (user)
 
