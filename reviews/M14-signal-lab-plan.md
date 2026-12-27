@@ -1,5 +1,5 @@
 # Review: M14 signal lab plan
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -162,6 +162,58 @@ read, since there is no code to test. Every claim checked held.
 ### Optional correction: fixed
 - Test: `src/m13.py:40` and `reports/m13-step5-note-2026-12-09.md:32-39`.
 - Change: ebc6f5a. "Why" now names M13's actual family and the reasons each untested signal was not tested.
+
+### Round 2 (Claude), answered at `07bd9df` (plan draft 3)
+
+Documentation only; each check is the file or code read.
+
+### C1 (re-check): fixed
+- Test: read the release directory (`Portfolios/Full Sets Alt`, 16 files) and the dataset's data dictionary:
+  long-format `port` "01" to "10" or "LS", `ret` in percent, `date` the return month's last trading day.
+- Change: 07bd9df. 0c now pins one file before download,
+  `Portfolios/Full Sets Alt/PredictorAltPorts_QuintilesEW.parquet` in `Data-Release-2026.10`, rows `port = 'LS'`
+  for `AssetGrowth` and `Mom12m`, `ret` divided by 100 once, joined on return month. Equal-weighted quintiles. The
+  file's own `LS` is checked against its `'05'` and `'01'` rows every month (0.01 pp) and the direction must match
+  `SignalDoc.csv`'s `Sign`; the lab applies it once. Path, size and sha256 recorded at download. A failed check
+  allows one corrected rerun only for a coding defect shown by a new failing fixture and reviewed by Codex, with
+  everything else unchanged; otherwise Stage 0 ends and a new reviewed calibration plan is needed.
+
+### C4 (re-check): fixed
+- Test: `exit_index` has no class or effective date (`src/db/schema.py`), and `exit_events_sql` returns issuer,
+  date and type only (`src/survivorship.py:51-76`).
+- Change: 07bd9df. The quote rule alone decides eligibility. Form 25 and Form 15 filings are counted as
+  index-only flags and exclude nothing; exclusion as exited needs proof the priced class's exit was effective by
+  formation, which no stored source gives. Fixtures added: a common class quoting while a Form 15 covers
+  preferred shares, and a common class quoting after a Form 25 filed before its effective date; both stay eligible.
+
+### C6 (re-check): fixed
+- Test: `ROADMAP.md:1841-1844` (item 23).
+- Change: 07bd9df. The registration list adds matching (dated industry, size, cheapness, past price swings,
+  bucket widths, controls per event, unmatched events dropped and counted, a stop limit on unmatched or failed
+  inputs) and a single-stock cap with results shown with and without the leader. The pass rule now needs a
+  replication criterion fixed before the repeat is read: same sign, at least half the development effect and a
+  one-sided p below 0.05 on the repeat alone. An opposite-sign repeat is a fail.
+
+### C7 (re-check note): fixed
+- Test: plan text; item 20's reserve (10-Ks filed 2021 to 2025).
+- Change: 07bd9df. Stage 0's inputs are explicit: prices for `Mom12m`, facts from 10-Ks filed before 2021 for
+  `AssetGrowth`, and the published file. `AssetGrowth` runs formation 2012-01 to 2020-12 (108 months) with a gate
+  of at least 100 overlapping months; `Mom12m` keeps the 120-month gate.
+
+### C8 (re-check): fixed
+- Test: plan text.
+- Change: 07bd9df. Entry is the first close strictly after the later of the formation cutoff and every input's
+  known-at time. Fixture: a January 5 notice in a January 31 ranking enters on February 2 when that is the next
+  session, never January 6. The after-close filing fixture stays separate.
+
+### C9: fixed
+- Test: the pinned `Mom12m.py` at v2.1.0 compounds lags 1 to 11 ("months t-11 to t-1, skipping current month t")
+  and fills a missing return with 0.
+- Change: 07bd9df. New "Dates and names": formation month F, input cutoff (on or before the session before F's
+  last session, so a filing dated on that session counts from F+1), return month R = F+1 joined to reference date
+  R, momentum over F-11 to F-1. Fixtures: the December 2019 +100% / November 2020 -50% case must give -50% for
+  formation December 2020, and a 10-K dated on F's last session leaves F's asset-growth rank unchanged. The
+  reference's zero-fill of missing months is listed as a known difference.
 
 ## Re-check (Codex)
 
