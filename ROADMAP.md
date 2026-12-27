@@ -1,6 +1,6 @@
 # Roadmap
 
-## Status (2026-12-24, Mountain time)
+## Status (2026-12-26, Mountain time)
 
 **Running.** Main `00299d0` is deployed. The 12-24 daily was ok: 4,157 of 4,166 covered companies have that
 session's close. Milestones M0 to M12 are built except the parts marked deferred, and so are M13's three items.
@@ -10,14 +10,15 @@ session's close. Milestones M0 to M12 are built except the parts marked deferred
 diagnostic with real closes for 26 of 29 unpriced picks did not show one either (item 9, 2026-12-21). The picks
 stay a research list. Only the forward record can change that, and it is read no earlier than 2030-11-30.
 
-**Next date: Thursday 2026-12-31**, slot 1 of the 36 in the forward record. That night at most 41 covered
-companies may lack the session's close. Yahoo left out more than that on 4 of the 8 sessions from 12-15 to 12-24.
+**Next date: Thursday 2026-12-31**, slot 1 of the 36 in the forward record. That night at most 1% of the
+covered companies may lack the session's close: 41 of the 4,166 covered on 12-24, and the count can change by then.
+Yahoo left out more than 1% on 4 of the 8 sessions from 12-15 to 12-24.
 A missed month-end is never filled in later.
 
 | Open work (`## Order` item) | State | Waits for |
 |---|---|---|
 | Same-night price retry (18) | Live since 12-24; not yet needed, so untried on a thin night | A thin night |
-| Second source for missing closes (19) | Draft #144, off | The user's Massive account and key, five sessions that agree, and Codex's review, all by 12-30; otherwise it stays out |
+| Second source for missing closes (19) | Draft #144, off. Not on course: its first real comparison was not clean | By 12-30: Massive's written answer that its terms allow use in the forward benchmark, a clean comparison over five sessions, and Codex's review. Otherwise it stays out |
 | Two small Yahoo tests (18) | Approved, waiting | The nights of 12-28 to 12-30 |
 | Three screen data fixes (17) | Planned | The 12-31 record; (b) and (c) also need the user's yes before deploy |
 | Filing-language pilot (20) | Plan and scripts written, download approved | The 12-31 record, saved and checked |
@@ -1804,11 +1805,17 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-24):
       changes the nightly job.
 19. Before that record (user, 2026-12-24): a second source for closes still missing after the retries.
     Built in draft #144 (`feat/price-backup-close`), off without a key. It only fills a missing close, marks
-    its source and never overwrites a Yahoo close. No request to Massive, the source it uses, has been sent.
-    - Merged only if, by 2026-12-30, the user has made the account and key, five past sessions agree with
-      Yahoo, and Codex's review is resolved. Otherwise it stays out.
-    - For the user to weigh: Massive's terms bar using its data to create a benchmark without a licence,
-      and the forward record writes a private benchmark file.
+    its source and never overwrites a Yahoo close. The forward record's method is unchanged.
+    - Merged only if, by 2026-12-30, all three hold; otherwise it stays out and the record runs without it:
+      (1) permission, (2) a clean comparison over five past sessions, (3) Codex's review resolved.
+    - Permission is separate from access. The user made the account and key on 2026-12-26, which gives access.
+      Section 5(d) of Massive's market data terms (https://massive.com/legal/market-data-terms-of-service)
+      covers creating or calculating a benchmark, not only publishing one, and the forward record calculates
+      a private one from these closes. The user asked Massive about this use on 2026-12-26; no answer yet.
+    - Comparison so far (2026-12-26, one of five sessions, ten requests): on 12-09 no close filled from Massive
+      differs from Yahoo's. With the companies hidden that Yahoo left out on 12-23, 45 of 2,400 stay empty and
+      12 had no close anyway: 57 missing against 41 allowed. Of the 45, 25 had no trade that day, 14 moved more
+      than 1.5 times, and 6 had no trade the day before. So the backup alone would not have saved that night.
     - Tiingo is ruled out: its free plan may not store the data, and its terms prohibit using it to
       validate another dataset. Its saved prices were deleted on 2026-12-24.
 20. After the 2026-12-31 record is saved and checked: the filing-language pilot. Question: when a company
@@ -1851,10 +1858,13 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-24):
       worth. About 7 names. The class comes from the symbol's own tag or its title on the same cover page.
     - (a) and (b) only move a name from quarantine to fail, so they cannot change the shortlist. Measured on the
       2026-12-10 copy as of 12-09: 123 quarantined become 92, 31 of them now fail, and no rank or issue changes.
-    - (c) New companies: say what they wait for. 23 names have a 10-Q and no annual report in the stored facts,
-      so no 12-month figure exists. The 22 that could be checked first filed in 2026. Show "waiting for the first
-      annual report" in the note and the Dashboard, in a group of their own. No status changes: the first 10-K
-      clears the issue by itself, for most of them by spring 2027.
+    - (c) No annual figures stored: say so. For 23 names the stored facts have a 10-Q and no annual figures, so
+      the inputs for a 12-month figure are unavailable. That does not show that no 10-K was filed: it can also be
+      not loaded, or without the tags the screen reads. Show "no annual figures stored" in the note and the
+      Dashboard, in a group of their own. Say that a first annual report is awaited only where the dated list of
+      the company's filings shows it; the 22 that could be checked first filed in 2026. No status or rank
+      changes. The issue clears when usable annual figures arrive. Keep a test of a company whose 10-K is in the
+      filing ledger and has no usable facts.
     - (d) Foreign companies: a separate list, "annual reports only". 45 names are flagged `foreign_filer`; GRAB,
       JBS and AUNA have the same gaps without the flag, so check their forms first. No status changes. Reading
       IFRS tags is not planned: 15 of the 45 have 2025 IFRS figures stored, but those are past the 200-day limit,
