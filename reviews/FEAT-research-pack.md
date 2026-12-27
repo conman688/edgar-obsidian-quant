@@ -1,5 +1,5 @@
 # Review: company notes, numbers for the shortlist questions
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -103,6 +103,18 @@ Round 1 on exact head 0ad1e19d2820112133a49522ae838d4fe549db5d, code c3e646c4b4b
 - Test: Keep the reported gross purchases, but leave the ratio unquantified across AA and AB, including a Class A-1 versus A-2 control. Require a compatible complete identifier or another defensible security match; an unsupported class marker must not match another unsupported class. Keep the matching ordinary common-share and A-versus-B fixtures.
 
 The December 31 merge gate remains.
+
+Re-check on e00238f9fc8717cd844548c8b6047dc2892522d6, code fecb2d7b0b9bf93034937d97926c9125dc7cace9. All 16 focused buyer-title tests passed offline.
+
+- **C3, agree for the specified AA/AB and A-1/A-2 inputs.** Whole-title matching separates the supplied classes; ordinary common-share and blank-title controls also passed.
+
+### C4. An unrecognized security qualifier still collapses to plain common stock
+- Severity: medium (incompatible security evidence can produce a buyer-to-holding ratio)
+- Where: src/db/queries/insiders.py:217–218, 286–291
+- Evidence: On the actual buyer_stakes_sql query, the existing titled fixture bought 1,000 Common Stock shares on Aug 15 and reported holding 10,000 Subordinate Common Stock shares on Aug 20. It returned held=10,000, a 10% comparison. The explicitly qualified title has none of the listed marker words, so both identities become empty and match. The titles alone are insufficient evidence of the same share class.
+- Test: Require positive compatibility for differently qualified titles. A narrow known-plain-common allowance can preserve Common Stock versus Common Shares while treating unrecognized qualifiers as their own identity or unknown. Keep gross shares and leave the ratio unknown in this fixture.
+
+The Dec 31 merge and deployment gate remains.
 
 ## Outcome (user)
 
