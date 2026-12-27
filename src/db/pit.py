@@ -82,6 +82,11 @@ def concept(
     return con.sql(concept_sql(policy), params={"as_of": as_of, "concept": name})
 
 
+# Year-to-date spans of filers whose quarters are 12 or 16 weeks (PepsiCo, Albertsons): 16, 24, 28 and 36 weeks. They fall
+# between the lengths of 3, 6 and 9 months, so their period_kind is 'other'. 12 and 40 weeks have a kind of their own.
+WEEK_SPANS = (112, 168, 196, 252)
+
+
 def ttm_flow_sql(policy: Policy, source: str | None = None) -> str:
     """Trailing-twelve-month value for a duration concept, as of $as_of.
 
@@ -89,6 +94,8 @@ def ttm_flow_sql(policy: Policy, source: str | None = None) -> str:
     so summing four quarters silently fails; the YTD bridge does not. YTD rows are
     matched on fiscal-year start (+/-10 days), not calendar dates, so non-December
     and 52/53-week fiscal years align. Falls back to the plain FY value.
+    A YTD of WEEK_SPANS counts only when the prior year has one of the same length; without
+    it the newest YTD of a known kind stands.
 
     `source` is SQL yielding one concept's resolved rows (default: concept_sql, which
     binds $concept). `accns` lists the filings the value came from; `same_tag` is FALSE
@@ -103,6 +110,10 @@ def ttm_flow_sql(policy: Policy, source: str | None = None) -> str:
 
     def pick(t: str) -> str:
         return f"{t}.period_end DESC, {t}.filed {way}, {t}.accn {way}, {t}.period_start DESC"
+
+    def year_before(p: str, y: str) -> str:
+        return (f"datediff('day', {p}.period_start, {y}.period_start) BETWEEN 355 AND 375 "
+                f"AND datediff('day', {p}.period_end, {y}.period_end) BETWEEN 355 AND 375")
     return f"""
     WITH c AS ({source or concept_sql(policy)}),
     fy AS (
@@ -111,9 +122,12 @@ def ttm_flow_sql(policy: Policy, source: str | None = None) -> str:
         QUALIFY row_number() OVER (PARTITION BY cik ORDER BY {pick('c')}) = 1
     ),
     ytd AS (
-        SELECT c.cik, c.value, c.period_start, c.period_end, c.period_kind, c.tag, c.accn
+        SELECT c.cik, c.value, c.period_start, c.period_end, c.period_days, c.period_kind, c.tag, c.accn
         FROM c JOIN fy USING (cik)
-        WHERE c.period_kind IN ('quarterly', 'semiannual', 'ytd9m')
+        WHERE (c.period_kind IN ('quarterly', 'semiannual', 'ytd9m')
+               OR (c.period_days IN {WEEK_SPANS}
+                   AND EXISTS (SELECT 1 FROM c p WHERE p.cik = c.cik AND p.period_days = c.period_days
+                               AND {year_before('p', 'c')})))
           AND c.period_end > fy.period_end
           AND abs(datediff('day', fy.period_end, c.period_start)) <= 10
         QUALIFY row_number() OVER (PARTITION BY c.cik ORDER BY {pick('c')}) = 1
@@ -121,8 +135,8 @@ def ttm_flow_sql(policy: Policy, source: str | None = None) -> str:
     ytd_prior AS (
         SELECT p.cik, p.value, p.tag, p.accn
         FROM c p JOIN ytd y ON p.cik = y.cik AND p.period_kind = y.period_kind
-        WHERE datediff('day', p.period_start, y.period_start) BETWEEN 355 AND 375
-          AND datediff('day', p.period_end, y.period_end) BETWEEN 355 AND 375
+        WHERE {year_before('p', 'y')}
+          AND (y.period_kind <> 'other' OR p.period_days = y.period_days)
         QUALIFY row_number() OVER (PARTITION BY p.cik ORDER BY {pick('p')}) = 1
     )
     SELECT fy.cik,

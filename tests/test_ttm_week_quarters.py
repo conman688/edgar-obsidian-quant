@@ -55,3 +55,38 @@ def test_an_unmatched_or_midyear_period_is_rejected(kw):
     """Then the newest matched pair stands: the first quarter here, and the fiscal year when there is none."""
     assert ttm("ebit", pepsi("ebit", first_quarter=True, **kw)) == [(12_128, date(2026, 3, 21), "ttm_ytd_bridge")]
     assert ttm("ebit", pepsi("ebit", **kw)) == [(11_498, date(2025, 12, 27), "fy")]
+
+
+def one(year, ytd, prior):
+    """Operating profit from one 10-K and one 10-Q: (start, end, value) each."""
+    return doc({("us-gaap", TAGS["ebit"], "USD"): [fact(*year, "2026-07-20", "k"), fact(*ytd, "2026-10-20", "q", "10-Q", fp="Q2"),
+                                                   fact(*prior, "2026-10-20", "q", "10-Q", fp="Q2")]})
+
+
+@pytest.mark.parametrize("year, ytd, prior, value", [
+    (("2025-02-23", "2026-02-28", 727.6), ("2026-03-01", "2026-06-20", 263.6), ("2025-02-23", "2025-06-14", 449.3), 541.9),
+    (("2024-12-29", "2025-12-27", 11_498), ("2025-12-28", "2026-06-13", 7_236), ("2024-12-29", "2025-06-14", 4_372), 14_362),
+    (("2025-02-23", "2026-02-28", 727.6), ("2026-03-01", "2026-09-12", 438.1), ("2025-02-23", "2025-09-06", 744.6), 421.1)],
+    ids=["16 weeks, Albertsons", "24 weeks, PepsiCo", "28 weeks, Albertsons"])
+def test_the_other_week_lengths(year, ytd, prior, value):
+    """0001646972-26-000046, 0000077476-26-000035 and 0001646972-26-000065. Albertsons' prior year had 53 weeks."""
+    assert ttm("ebit", one(year, ytd, prior)) == [(pytest.approx(value), date.fromisoformat(ytd[1]), "ttm_ytd_bridge")]
+
+
+@pytest.mark.parametrize("ytd, prior", [
+    (("2026-06-01", "2026-09-30", 1611), ("2025-06-01", "2025-09-30", 1129)),          # FedEx: four months of a changed fiscal year
+    (("2026-06-01", "2026-09-20", 1500), ("2025-06-01", "2025-09-30", 1129)),          # 16 weeks against four months
+    (("2026-06-01", "2026-09-30", 1611), ("2025-06-02", "2025-09-21", 1000))])         # and the other way round
+def test_only_whole_weeks_against_as_many_weeks(ytd, prior):
+    assert ttm("ebit", one(("2025-06-01", "2026-05-31", 5463), ytd, prior)) == [(5463, date(2026, 5, 31), "fy")]
+
+
+def test_a_period_of_another_length_never_stands_in():
+    """16 weeks beside four months of the same prior year. The first quarter's pair stands until 16 weeks are on file, and then
+    those are used, though the four months end later."""
+    tag, q1, q2 = ("us-gaap", TAGS["ebit"], "USD"), ("2026-09-25", "q1", "10-Q"), ("2026-10-20", "q2", "10-Q")
+    rows = [fact("2025-06-01", "2026-05-31", 5463, "2026-07-20", "k"),
+            fact("2026-06-01", "2026-08-30", 1200, *q1), fact("2025-06-01", "2025-08-30", 900, *q1),
+            fact("2026-06-01", "2026-09-20", 1500, *q2), fact("2025-06-01", "2025-09-30", 1129, *q2)]
+    assert ttm("ebit", doc({tag: rows})) == [(5763, date(2026, 8, 30), "ttm_ytd_bridge")]
+    assert ttm("ebit", doc({tag: [*rows, fact("2025-06-01", "2025-09-20", 1000, *q2)]})) == [(5963, date(2026, 9, 20), "ttm_ytd_bridge")]
