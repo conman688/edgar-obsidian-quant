@@ -1,9 +1,10 @@
 # Roadmap
 
-## Status (2026-12-27, Mountain time)
+## Status (2026-12-28, Mountain time)
 
-**Running.** Main `00299d0` is deployed. The 12-24 daily was ok: 4,157 of 4,166 covered companies have that
-session's close. Milestones M0 to M12 are built except the parts marked deferred, and so are M13's three items.
+**Running.** Main `57f378b` is deployed (#154, 2026-12-27; #155 after it changes documents only).
+The 12-24 daily was ok: 4,157 of 4,166 covered companies have that session's close. Milestones M0 to M12 are built
+except the parts marked deferred, and so are M13's three items.
 
 **No edge is proven.** The backtest's 12-month excess (E) is 16.8% (95% interval -0.1% to 44.1%), and 12.4%
 (-0.2% to 33.5%) after the survivorship correction (`## Order`, item 9). Both intervals include zero. A later
@@ -26,12 +27,12 @@ A missed month-end is never filled in later.
 | Record of why a company left (22) | Plan only | The 12-31 record and the user's yes |
 | Standard for new tests (23) | Written | The next new test |
 | Fewer names in quarantine (25) | (a) and (b) in build; (c) to (g) planned | The 12-31 record; (e) and (f) also need the user's yes before deploy |
-| Market-wide signal lab, M14 (26) | Plan reviewed by Codex (resolved) and merged in #155 (2026-12-28). Nothing built | The 12-31 record, saved and checked, then the user's yes to build Stage 0; the reference-data download needs its own yes |
+| Market-wide signal lab, M14 (26) | Plan reviewed by Codex (resolved) and merged in #155 (2026-12-27). Nothing built, and nothing approved to build | The 12-31 record, saved and checked, then the user's yes to build Stage 0; the reference-data download needs its own yes |
 
 **Closed.** The insider-buying test (2026-12-23, item 24): not to be reopened.
 
-**Open PRs** (2026-12-28): #144 (item 19), #146 (item 25 (a) and (b)), #148 to #152, #153 (item 25 (g)), #157 (closes from Yahoo's reply
-headers), this update, and #52 (Codex's startup brief). #155 (M14 plan) merged 2026-12-28.
+**Open PRs.** #144 (item 19), #146 (item 25 (a) and (b)), #148 to #152, #153 (item 25 (g)), #157 (closes from Yahoo's reply
+headers), this update, and #52 (Codex's startup brief).
 
 ## Outcome
 
@@ -1396,23 +1397,24 @@ data, and supporting libraries. Ranked by value against effort, with point-in-ti
 rate-limit notes and every unverified claim flagged. Full report:
 [reviews/R2-data-sources.md](reviews/R2-data-sources.md). Its findings are scheduled as M12.
 
-### M14 Market-wide signal lab (size: M; plan only, nothing built)
+### M14 Market-wide signal lab (size: M; plan only, nothing built, no build approved)
 
 Asked by the user 2026-12-27 ("what could we build next to try to find an edge?"). Plan of record:
 `reports/m14-signal-lab-plan-2026-12-27.md` (draft 4), review `reviews/M14-signal-lab-plan.md` (resolved after
-three rounds, 2026-12-27), PR #155.
+three rounds) and merged in #155, both on 2026-12-27.
 - Why: M13 tested its signals only as exclusions on the 2-3 name `default` list; the lab measures one signal at a
   time across every eligible company.
-- Authorized to build: Stage 0 only. A hand-worked fixture, then `AssetGrowth` and `Mom12m` against the pinned
-  Open Source Asset Pricing file (`Data-Release-2026.10`, `PredictorAltPorts_QuintilesEW.parquet`, `LS` rows) with
-  tolerances fixed in the plan. One corrected rerun at most; any other failure ends Stage 0 under this plan.
-- Not authorized: Stage A (business outcomes) runs only from a separate reviewed registration note; Stage B
+- What the plan covers: Stage 0 only, and it is not approved to be built yet (see the last point). A hand-worked
+  fixture, then `AssetGrowth` and `Mom12m` against the pinned Open Source Asset Pricing file
+  (`Data-Release-2026.10`, `PredictorAltPorts_QuintilesEW.parquet`, `LS` rows) with tolerances fixed in the plan. One
+  corrected rerun at most; any other failure ends Stage 0 under this plan.
+- Outside the plan: Stage A (business outcomes) runs only from a separate reviewed registration note; Stage B
   (prices) stays closed until a Stage A pass and repeat, items 21 and 22's approvals and the user's yes.
 - Deferred: 13F best ideas (no stored position values), short interest (backfilled cycles known only from their
   fetch date) and going concern (known from 2021-01-31 only). Insider buying stays closed (item 24); filing
   language stays with item 20.
-- Needs the user's yes, separately: building Stage 0 (not before the 12-31 record is saved and checked) and the
-  reference-data download.
+- Needs the user's yes, separately, and has neither yet: building Stage 0 (not before the 12-31 record is saved and
+  checked) and the reference-data download.
 
 ## Order
 
@@ -1426,7 +1428,7 @@ M12 HIGH PRIORITY: Phase A right after M10's first live weekly run
 M11 after M12 Phase A (reuses M10's instance fetcher and ledger)
 M12 Phase B after M11, Phase C optional
 M13 after shortlist fixes 2-6
-M14 Stage 0 after the 2026-12-31 forward record is saved and checked
+M14 Stage 0 after the 2026-12-31 forward record is saved and checked, and the user's yes
 ```
 
 M1 and M3 can run in parallel. M5 (backtest) should finish before trusting M4's defaults.
