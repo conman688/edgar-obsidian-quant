@@ -2,8 +2,8 @@
 
 connect() migrates and syncs on every open, so a question asked through it writes, and one asked at 21:00 could
 cost the daily its night. reading() cannot write, reaches no file, network or setting outside the database, and
-ends after LIMIT seconds: a read that cannot be stopped ends its process GRACE seconds later. It shares the run lock with other reads: a scheduled run waits for it (cli.READ_WAIT),
-and it is refused while a run is going or waiting.
+ends after LIMIT seconds: a read that cannot be stopped ends its process GRACE seconds later. It holds the run lock alone:
+a scheduled run waits for it (cli.READ_WAIT), and it is refused while a run is going or waiting, or another read is open.
 """
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ def reading():
     try:
         for watch in (leave, stop):
             threading.Thread(target=watch, daemon=True).start()
-        with ops.run_lock(config.DB_PATH.with_name(".run.lock"), shared=True):
+        with ops.run_lock(config.DB_PATH.with_name(".run.lock"), read=True):
             try:
                 con = open_read_only(str(config.DB_PATH))
             except RuntimeError as e:                    # its schema or macros are not this code's
@@ -86,6 +86,6 @@ def reading():
                     live.clear()
                 con.close()
     except (ops.RunLocked, duckdb.IOException):          # IOException: a command outside the runs is writing
-        raise SystemExit("the database is in use by a run; try again later") from None
+        raise SystemExit("the database is in use by a run or another read; try again later") from None
     finally:
         over.set()

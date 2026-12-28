@@ -91,9 +91,21 @@ def test_a_read_is_refused_while_a_run_holds_the_lock(db, capsys):
         query(capsys, "SELECT 1")
 
 
-def test_two_reads_can_share_the_lock(db, capsys):
-    with ops.run_lock(db.parent / ".run.lock", shared=True):          # another process reading
-        assert query(capsys, "SELECT 1 AS one") == "one\n1\n"
+def test_two_processes_never_read_at_the_same_time(db, capsys):
+    """Codex C4: AGENTS.md allows one process at a time in the database, and each reader has a 2 GB limit of its own."""
+    first = stuck_reader(db, "reader.LIMIT = 60; body = lambda con: (print(con.execute('SELECT 42').fetchall(), flush=True), time.sleep(60))")
+    try:
+        assert first.stdout.readline() + first.stdout.readline() == "held\n[(42,)]\n"
+        second = stuck_reader(db, "body = lambda con: print(con.execute('SELECT 42').fetchall(), flush=True)")
+        out, err = second.communicate(timeout=20)
+        assert (out, second.returncode) == ("", 1) and "in use by a run or another read; try again later" in err
+        with pytest.raises(SystemExit, match="try again later"):
+            query(capsys, "SELECT 1")
+        assert first.poll() is None                                   # and the first read goes on
+    finally:
+        first.kill()
+        first.communicate()
+    assert query(capsys, "SELECT 1 AS one") == "one\n1\n"
 
 
 def test_a_scheduled_run_waits_for_a_read_to_end(db, monkeypatch):
@@ -117,7 +129,7 @@ def test_a_scheduled_run_waits_for_a_read_to_end(db, monkeypatch):
 
 
 def test_a_new_read_does_not_overtake_a_run_that_is_waiting(db, capsys):
-    """Codex C1: reads that overlap one another would keep the lock from the run until its wait is over."""
+    """Codex C1: one read after another would keep the lock from the run until its wait is over."""
     lock, got, held = db.parent / ".run.lock", [], threading.Event()
 
     def run():
@@ -125,12 +137,12 @@ def test_a_new_read_does_not_overtake_a_run_that_is_waiting(db, capsys):
             got.append("run")
             held.wait(5)
     t = threading.Thread(target=run)
-    with ops.run_lock(lock, shared=True):                            # read A, there before the run
+    with ops.run_lock(lock, read=True):                            # read A, there before the run
         t.start()
         time.sleep(0.3)                                              # the run waits
-        with pytest.raises(SystemExit, match="try again later"):     # read B, after it
-            query(capsys, "SELECT 1")
-        assert got == []
+    # Read A has ended and the run looks again only once a second: read B comes first, and must not get in.
+    with pytest.raises(SystemExit, match="try again later"):
+        query(capsys, "SELECT 1")
     end = time.monotonic() + 5
     while not got and time.monotonic() < end:
         time.sleep(0.05)
@@ -142,10 +154,10 @@ def test_a_new_read_does_not_overtake_a_run_that_is_waiting(db, capsys):
 
 def test_a_run_that_gives_up_waiting_lets_reads_in_again(db, capsys):
     lock = db.parent / ".run.lock"
-    with ops.run_lock(lock, shared=True):
+    with ops.run_lock(lock, read=True):
         with pytest.raises(ops.RunLocked), ops.run_lock(lock, wait=0.3):
             pass
-        assert query(capsys, "SELECT 1 AS one") == "one\n1\n"
+    assert query(capsys, "SELECT 1 AS one") == "one\n1\n"
 
 
 def test_a_read_that_fails_to_open_leaves_both_locks_free(db, monkeypatch):
@@ -212,7 +224,7 @@ STUCK = {"the open": "",                                                       #
 
 
 def stuck_reader(db, setup, stderr=subprocess.PIPE):
-    """A reader in its own process, stopped 1.5 s after it starts. It says "held" once it has the shared lock."""
+    """A reader in its own process, stopped 1.5 s after it starts. It says "held" once it has the lock."""
     return subprocess.Popen([sys.executable, "-B", "-c", f"""
 import os, threading, time
 from contextlib import contextmanager
