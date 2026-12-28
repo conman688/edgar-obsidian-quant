@@ -112,6 +112,18 @@ def universe(con: duckdb.DuckDBPyConnection, exchanges: tuple[str, ...] = EXCHAN
     return rows
 
 
+def action(kind: str, day: date, ratio: float | None = None) -> tuple:
+    """A split (with its ratio) or a dividend, so that a reported one can be compared with a stored one."""
+    return kind, day, ratio and round(ratio, 6)
+
+
+def reported(df: pd.DataFrame) -> set[tuple]:
+    """The splits and dividends in one ticker's frame."""
+    splits, dividends = df["Stock Splits"], df["Dividends"]
+    return {action("split", d.date(), float(r)) for d, r in splits[splits > 0].items()} \
+        | {action("dividend", d.date()) for d in dividends.index[dividends > 0]}
+
+
 def to_raw(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
     """Undo Yahoo's split adjustment for one ticker.
 
@@ -201,12 +213,12 @@ def _download_until(tickers: list[str], start: date, until: float | None,
     on (a backoff can oversleep: the Mac slept), and a reply or an error that is not in by then is not
     taken. The thread left behind only finishes its requests; it holds no database connection, and what
     it still collects does not reach `headers`."""
-    seen: dict = {}
+    seen = type(headers)() if headers is not None else None
     ask = _download if headers is None else functools.partial(_download, headers=seen)
     if until is None:
         frames = ask(tickers, start)
         if headers is not None:
-            headers.update(seen)
+            headers.take(seen)
         return frames
     if time.time() >= until:
         raise OutOfTime(f"no time to ask for {len(tickers)} tickers")
@@ -226,7 +238,7 @@ def _download_until(tickers: list[str], start: date, until: float | None,
     if "error" in out:
         raise out["error"]
     if headers is not None:
-        headers.update(seen)
+        headers.take(seen)
     return out["frames"]
 
 
@@ -444,7 +456,8 @@ def load(con: duckdb.DuckDBPyConnection, exchanges: tuple[str, ...] = EXCHANGES,
     answers do not count. None tries every batch.
     retry: what this second ask may store, and when it stops (Retry). An answer set aside leaves the
     company as it is but for its status message.
-    headers: filled with the header of each company's reply (reply_close), which this does not read.
+    headers: a reply_close.Headers, filled with the header of each company's reply and the splits and dividends
+    in it, those of an answer that is not stored included. This does not read it.
     """
     t0, stats = time.monotonic(), PriceStats()
     todo = universe(con, exchanges, tickers)
@@ -485,6 +498,9 @@ def load(con: duckdb.DuckDBPyConnection, exchanges: tuple[str, ...] = EXCHANGES,
         # A batch downloads from its earliest start; trim each company to its own window.
         frames = {t: df[df.index >= pd.Timestamp(s)] for t, df in frames.items() if t not in failed
                   for _, tk, s in batch if tk == t}
+        if headers is not None:
+            for t, df in frames.items():
+                headers.report(t, reported(df))
         if retry:
             aside = {}
             for cik, t, s in batch:

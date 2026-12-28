@@ -346,8 +346,9 @@ With `EOQ_REPLY_CLOSE=1` (off by default: not yet proven on a thin night of ours
 missing, if that is more than 1%, from the header of the same replies: Yahoo's last regular trade and its time
 (`src/ingestion/reply_close.py`; no extra request). The headers are used only if at least 20 companies have both a bar
 and a header that night and at most 0.5% of them (one is always allowed) differ by more than a cent or 0.1%. A company
-is filled only if its last regular trade is of that session, at or after the close (13:00 on a half day), it has no
-split that day, and the price is within 1.5 times its last close of the week before. The rest are counted by reason in
+is filled only if its last regular trade is of that session, at the close (13:00 on a half day) or at most 5 minutes
+later, it has no split that day, no reply of the night reported a split or dividend for it that is not stored, and the
+price is within 1.5 times its last close of the week before. Nothing is filled before those 5 minutes are over. The rest are counted by reason in
 the log. Those rows have source `yahoo_header`, Health counts them, and Yahoo's own bar replaces them at the next
 refresh. A past session is never filled, and no problem here fails the step.
 Only after both are complete does it run `sync-vault`, which recomputes the screen. A failed step

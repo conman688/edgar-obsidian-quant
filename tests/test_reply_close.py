@@ -11,7 +11,7 @@ import requests
 from src import cli, config, ops
 from src.db.calendar import close_time
 from src.ingestion import prices, reply_close
-from src.ingestion.reply_close import Header
+from src.ingestion.reply_close import Header, Headers
 from tests.test_price_coverage import THU, WED, gap, seeded
 from tests.test_price_retry import clock, night  # noqa: F401  (fixtures)
 from tests.test_prices import yahoo
@@ -25,15 +25,15 @@ SENT = set(T[:30])                      # the bars Yahoo did send tonight
 class Provider:
     """In place of yfinance: bars of `day` at 11 for SENT, and a header for every ticker (11 at 16:00:01),
     except as `heads` says; None leaves the header out."""
-    def __init__(self, sent=SENT, day=THU, **heads):
-        self.sent, self.day, self.heads, self.collected = sent, day, heads, []
+    def __init__(self, sent=SENT, day=THU, prev=WED, **heads):
+        self.sent, self.day, self.prev, self.heads, self.collected = sent, day, prev, heads, []
 
     def __call__(self, tickers, start, until=None, headers=None):
         self.collected.append(headers is not None)
         for t in tickers if headers is not None else ():
             if h := self.heads.get(t, Header(11.0, at(self.day))):
                 headers[t] = h
-        return {t: yahoo([(WED.isoformat(), 10.0, 100.0, 0.0, 0.0)]
+        return {t: yahoo([(self.prev.isoformat(), 10.0, 100.0, 0.0, 0.0)]
                          + ([(self.day.isoformat(), 11.0, 100.0, 0.0, 0.0)] if t in self.sent else [])) for t in tickers}
 
 
@@ -77,6 +77,8 @@ def test_a_normal_night_is_not_touched(night, on):
     (Header(11.0, at(WED)), "no trade that day"),
     (Header(11.0, at(THU, 15, 59, 59)), "last trade before the close"),
     (Header(11.0, at(date(2026, 12, 18), 9, 31)), "of a later day"),
+    (Header(11.0, at(THU, 16, 5, 1)), "last trade too long after the close"),
+    (Header(11.0, at(THU, 20, 0, 0)), "last trade too long after the close"),
     (Header(15.1, at(THU)), "too far from the previous close"),     # over 1.5 times 10
     (Header(6.6, at(THU)), "too far from the previous close"),      # under 10 / 1.5
 ])
@@ -85,6 +87,95 @@ def test_a_header_that_does_not_prove_the_close_is_left_out_and_counted(night, o
     r, _ = night(con, Provider(T50=head))
     assert set(filled(con)) == set(T[30:]) - {"T50"}
     assert f"1 {why}" in capsys.readouterr().out
+
+
+def test_the_closing_window_ends_five_minutes_after_the_close(night, on):
+    con = seeded(100, 0)
+    night(con, Provider(T50=Header(11.0, at(THU, 16, 5, 0)), T51=Header(11.0, at(THU, 16, 0, 0))))
+    assert {"T50", "T51"} <= set(filled(con))
+
+
+def test_headers_from_after_the_closing_window_vouch_for_nothing(night, on, capsys):
+    """Codex C1: the companies compared are held to the same times as those filled."""
+    con = seeded(100, 0)
+    night(con, Provider(**{t: Header(11.0, at(THU, 20)) for t in SENT}))
+    assert filled(con) == {} and "headers not used: only 0 companies" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("now", [at(THU, 8), at(THU, 15, 59, 59)])
+def test_a_run_before_the_close_fills_nothing(night, on, clock, capsys, now):
+    """Codex C1: at 06:00 Mountain the retries were skipped and 70 closes dated ten hours ahead were stored."""
+    con = seeded(100, 0)
+    clock.now = now.timestamp()
+    r, _ = night(con, Provider())
+    assert filled(con) == {} and "70 missing" in gap(r)[0] and "the session has not closed yet" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("trade, n", [(at(date(2026, 12, 24), 13), 70), (at(date(2026, 12, 24), 12, 59, 59), 0),
+                                      (at(date(2026, 12, 24), 13, 5, 1), 0), (at(date(2026, 12, 24), 16), 0)])
+def test_a_half_day_closes_at_13_00(night, on, clock, trade, n):
+    day, prev = date(2026, 12, 24), date(2026, 12, 23)
+    con = seeded(100, 0, session=day, before=prev)
+    clock.now = at(day, 23).timestamp()
+    night(con, Provider(day=day, prev=prev, **{t: Header(11.0, trade) for t in T[30:]} | {t: Header(11.0, at(day, 13)) for t in SENT}), today=day)
+    assert len(filled(con, day)) == n
+
+
+@pytest.mark.parametrize("now, n", [((13, 4, 59), 0), ((13, 5, 0), 70)])
+def test_nothing_is_filled_before_the_closing_window_ends(night, on, clock, now, n):
+    """On a half day, when the retries do not wait until then: they go by 16:00."""
+    day, prev = date(2026, 12, 24), date(2026, 12, 23)
+    con = seeded(100, 0, session=day, before=prev)
+    clock.now = at(day, *now).timestamp()
+    night(con, Provider(day=day, prev=prev, **{t: Header(11.0, at(day, 13)) for t in T}), today=day)
+    assert len(filled(con, day)) == n
+
+
+NAN = float("nan")
+
+
+def reporting(p, *answers, ticker="T50"):
+    """Provider p, but its answers for `ticker` are these, one per ask, the last repeated (None: p's own)."""
+    left = list(answers)
+
+    def provider(tickers, start, until=None, headers=None):
+        frames = p(tickers, start, until, headers)
+        if ticker in tickers and (rows := left.pop(0) if len(left) > 1 else left[0]):
+            frames[ticker] = yahoo(rows)
+        return frames
+    return provider
+
+
+SPLIT = [(WED.isoformat(), 7.5, 100.0, 0.0, 0.0), (THU.isoformat(), NAN, 0.0, 0.0, 4 / 3)]
+
+
+@pytest.mark.parametrize("answers", [
+    (None, SPLIT),                                                                                  # Codex C2
+    (None, SPLIT, None),                                                                            # a later answer is silent about it
+    (None, [(WED.isoformat(), 7.5, 100.0, 0.0, 4 / 3)]),                                            # dated the session before
+    (None, [(WED.isoformat(), 9.9, 100.0, 0.0, 0.0), (THU.isoformat(), NAN, 0.0, 0.1, 0.0)]),       # a dividend
+    ([(WED.isoformat(), NAN, 0.0, 0.0, 0.0), (THU.isoformat(), NAN, 0.0, 0.0, 4 / 3)], None),       # the first refresh, no close in it
+], ids=["split", "split, then silent", "split on Wednesday", "dividend", "first refresh"])
+def test_a_split_or_dividend_in_an_answer_that_was_not_stored_leaves_the_gap(night, on, capsys, answers):
+    """Codex C2: the answer was set aside and its split with it, and the header's $7.50 was stored beside a $10 close."""
+    con = seeded(100, 0)
+    r, _ = night(con, reporting(Provider(T50=Header(7.5, at(THU))), *answers))
+    assert set(filled(con)) == set(T[30:]) - {"T50"} and "1 missing" in ops.render_health(r)
+    assert con.execute("SELECT count(*) FROM splits").fetchall() == con.execute("SELECT count(*) FROM dividends").fetchall() == [(0,)]
+    assert "1 a split or dividend that is not stored" in capsys.readouterr().out
+
+
+def test_a_split_with_another_ratio_than_the_stored_one_leaves_the_gap(night, on):
+    con = seeded(100, 0)
+    first = [(WED.isoformat(), 10.0, 100.0, 0.0, 2.0)]
+    night(con, reporting(Provider(), first, [(WED.isoformat(), 10.0, 100.0, 0.0, 3.0)]))
+    assert con.execute("SELECT ratio FROM splits").fetchall() == [(2.0,)] and "T50" not in filled(con)
+
+
+def test_a_dividend_that_was_stored_does_not_keep_the_close_out(night, on):
+    con = seeded(100, 0)
+    night(con, reporting(Provider(), [(WED.isoformat(), 10.0, 100.0, 0.0, 0.0), (THU.isoformat(), NAN, 0.0, 0.1, 0.0)]))
+    assert con.execute("SELECT count(*) FROM dividends").fetchall() == [(1,)] and filled(con)["T50"] == 11.0
 
 
 def test_a_split_that_day_is_left_out(night, on, capsys):
@@ -238,7 +329,7 @@ def web(monkeypatch):
 
 def test_the_header_is_read_from_the_reply_whose_bar_yfinance_drops(web):
     web.answers |= {"T1": reply(), "T2": reply("T2", regularMarketPrice=7.5)}
-    heads = {}
+    heads = Headers()
     frames = prices._download_with_retry(["T1", "T2"], WED, headers=heads)
     assert [d.date() for d in frames["T1"]["Close"].dropna().index] == [WED]        # the library shows no THU close
     assert heads == {"T1": Header(11.0, at(THU)), "T2": Header(7.5, at(THU))}
@@ -250,9 +341,9 @@ def test_the_header_is_read_from_the_reply_whose_bar_yfinance_drops(web):
 @pytest.mark.parametrize("meta", [
     {"symbol": "OTHER"}, {"currency": "CAD"}, {"regularMarketPrice": None}, {"regularMarketPrice": 0}, {"regularMarketPrice": -1},
     {"regularMarketPrice": True}, {"regularMarketPrice": "11"}, {"regularMarketPrice": float("nan")},
-    {"regularMarketTime": None}])
+    {"regularMarketTime": None}, {"regularMarketTime": 4_102_444_800}])        # the last: a trade in 2100
 def test_a_header_that_is_not_a_price_is_not_kept_and_the_bars_are(web, meta):
-    web.answers["T1"], heads = reply(**meta), {}
+    web.answers["T1"], heads = reply(**meta), Headers()
     frames = prices._download_with_retry(["T1"], WED, headers=heads)
     assert isinstance(frames["T1"], pd.DataFrame) and heads == {}
 
@@ -264,16 +355,45 @@ def test_a_reply_that_is_not_a_chart_disturbs_nothing(monkeypatch, body):
     """yfinance itself judges the reply; what cannot be read here is only not kept."""
     r = SimpleNamespace(status_code=200, json=lambda: body)
     monkeypatch.setattr("yfinance.multi.new_session", lambda: SimpleNamespace(get=lambda url: r))
-    heads = {}
+    heads = Headers()
     s = reply_close.session(heads)
     assert s.get("https://query2.finance.yahoo.com/v8/finance/chart/T1") is r and heads == {}
     assert s.get(url="https://query1.finance.yahoo.com/v1/test/getcrumb") is r and heads == {}
 
 
+EVENTS = {"splits": {"1": {"date": int(at(THU, 9, 30, 0).timestamp()), "numerator": 4, "denominator": 3, "splitRatio": "4:3"}},
+          "dividends": {"1": {"date": int(at(WED, 9, 30, 0).timestamp()), "amount": 0.1}}}
+
+
+@pytest.mark.parametrize("until", [None, 60])
+def test_the_splits_and_dividends_of_a_reply_are_kept_even_when_yfinance_gives_no_frame(web, until):
+    """Codex C2: with no close at all in the reply its split is in no frame."""
+    import time
+    some, none = reply(), reply("T2")
+    for r in (some, none):
+        r["chart"]["result"][0]["events"] = EVENTS
+    none["chart"]["result"][0]["indicators"]["quote"][0]["close"] = [None, None]
+    web.answers |= {"T1": some, "T2": none, "T3": reply("T3")}
+    heads = Headers()
+    frames = prices._download_with_retry(["T1", "T2", "T3"], WED, until=until and time.time() + until, headers=heads)
+    both = {("split", THU, 1.333333), ("dividend", WED, None)}
+    assert "T2" not in frames and set(heads) == {"T1", "T2", "T3"}
+    assert heads.actions == {"T1": both, "T2": both, "T3": set()} and prices.reported(frames["T1"]) == both
+
+
+def test_actions_add_up_over_the_replies_of_a_night():
+    night, later = Headers(), Headers()
+    night.report("T1", {("split", THU, 2.0)})
+    later.report("T1", {("dividend", THU, None)})
+    later["T1"] = Header(11.0, at(THU))
+    night.take(later)
+    assert night == {"T1": Header(11.0, at(THU))} and night.actions == {"T1": {("split", THU, 2.0), ("dividend", THU, None)}}
+
+
 def test_a_ticker_that_failed_has_no_header(web, clock):
     from yfinance.exceptions import YFRateLimitError
     web.answers |= {"T1": reply(), "T2": YFRateLimitError()}
-    heads = {}
+    heads = Headers()
     frames = prices._download_with_retry(["T1", "T2"], WED, headers=heads)
     assert isinstance(frames["T2"], prices.TickerError) and set(heads) == {"T1"}
 
@@ -288,7 +408,7 @@ def test_a_header_from_a_reply_that_came_too_late_is_not_used(monkeypatch):
         done.set()
         return {}
     monkeypatch.setattr(prices, "_download", slow)
-    heads = {}
+    heads = Headers()
     with pytest.raises(prices.OutOfTime):
         prices._download_until(["T1"], WED, time.time() + 0.2, heads)
     release.set()

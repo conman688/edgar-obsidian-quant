@@ -7,9 +7,10 @@ the replies the refresh receives anyway: no other source and not one request mor
 
 Whether the header is right on our own thin nights is not known (2026-12-27), so this is off unless
 EOQ_REPLY_CLOSE=1, and nothing is taken on trust. The night's headers are used only if they agree with the
-bars Yahoo did send that night, and a company's only if its last regular trade is of that session, at or
-after its close, and the price is a plausible next one. A header stuck earlier in the day cannot be told
-from a stock that stopped trading then, so both are left out.
+bars Yahoo did send that night, and a company's only if its last regular trade is of that session, within
+CLOSING of its close, and the price is a plausible next one. A header stuck earlier in the day cannot be told
+from a stock that stopped trading then, so both are left out. So is a company for which any reply of the night
+reported a split or dividend that is not stored: a retry's answer set aside takes its actions with it (Codex C2, #157).
 
 It adds a close where a company has no row for the session. It never changes a row, never fills a past
 session, and leaves price_status alone, so the next refresh asks for the same days and Yahoo's own bar
@@ -19,14 +20,14 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 import duckdb
 
 from src.db.calendar import close_time
-from src.ingestion.prices import HEADER_SOURCE, REFRESH_OVERLAP, SOURCE, USABLE, universe
+from src.ingestion.prices import HEADER_SOURCE, REFRESH_OVERLAP, SOURCE, USABLE, action, universe
 
 CHART = "/v8/finance/chart/"
 # Fixed before any thin night's headers were seen (2026-12-27). Two closes agree within a cent or 0.1%.
@@ -35,6 +36,10 @@ MAX_OFF = 0.005            # of those, at most this share may disagree (one comp
 # Left out when tonight's close is more than this many times the previous one, or less than one over it:
 # that catches a 2-for-1 split Yahoo has not reported yet.
 MAX_MOVE = 1.5
+# A closing price is dated at the close or up to this much later, and nothing is filled before then (Codex C1, #157).
+# NYSE's and Nasdaq's closing auctions both run at the close (NBER conference paper f145281, section 2). How late their
+# prints can come was in no source found, so this is a choice, fixed 2026-12-28; a later one is left out and counted.
+CLOSING = timedelta(minutes=5)
 
 
 class Header(NamedTuple):
@@ -42,23 +47,53 @@ class Header(NamedTuple):
     traded: datetime        # the last regular trade, New York time
 
 
+class Headers(dict):
+    """{ticker: Header} of the night's replies, the newest one of each. `actions`: every split and dividend that any of
+    them reported, by ticker (prices.action), whether or not that answer was stored."""
+
+    def __init__(self):
+        super().__init__()
+        self.actions: dict[str, set[tuple]] = {}
+
+    def report(self, ticker: str, actions: set[tuple]) -> None:
+        self.actions.setdefault(ticker, set()).update(actions)
+
+    def take(self, other: Headers) -> None:
+        self.update(other)
+        for ticker, actions in other.actions.items():
+            self.report(ticker, actions)
+
+
 class NotUsed(RuntimeError):
     """Tonight's headers are not used."""
 
 
-def _header(ticker: str, reply: dict) -> Header | None:
-    """The header of a chart reply, or None if it is not a dollar price of that ticker."""
-    meta = reply["chart"]["result"][0]["meta"]
+def _day(stamp: int) -> datetime:
+    return datetime.fromtimestamp(stamp, ZoneInfo("America/New_York"))
+
+
+def _actions(result: dict) -> set[tuple]:
+    """The splits and dividends of a chart reply. Read here too, not only from the frames: yfinance gives no frame, and so
+    no split, when every close of the reply is empty."""
+    events = result.get("events") or {}
+    return {action("split", _day(e["date"]).date(), e["numerator"] / e["denominator"]) for e in (events.get("splits") or {}).values()} \
+        | {action("dividend", _day(e["date"]).date()) for e in (events.get("dividends") or {}).values()}
+
+
+def _header(ticker: str, result: dict) -> Header | None:
+    """The header of a chart reply, or None if it is not a dollar price of that ticker at a time already past."""
+    meta = result["meta"]
     price, traded = meta["regularMarketPrice"], meta["regularMarketTime"]
     if (meta["symbol"] != ticker or meta["currency"] != "USD" or type(price) not in (int, float)
-            or type(traded) is not int or not math.isfinite(price) or price <= 0):
+            or type(traded) is not int or not math.isfinite(price) or price <= 0
+            or traded > datetime.now(timezone.utc).timestamp()):
         return None
-    return Header(float(price), datetime.fromtimestamp(traded, ZoneInfo("America/New_York")))
+    return Header(float(price), _day(traded))
 
 
-def session(headers: dict[str, Header]):
-    """The session yfinance would make itself, which also keeps the header of each chart reply in
-    `headers` ({ticker: Header}). Reading one never disturbs the download it came with."""
+def session(headers: Headers):
+    """The session yfinance would make itself, which also keeps the header and the actions of each chart
+    reply in `headers`. Reading one never disturbs the download it came with."""
     from yfinance.multi import new_session
     s = new_session()
     get = s.get
@@ -67,9 +102,12 @@ def session(headers: dict[str, Header]):
         r = get(*args, **kwargs)
         try:
             ticker = (args[0] if args else kwargs["url"]).split(CHART)[1]
-            if r.status_code == 200 and (h := _header(ticker, r.json())):
-                headers[ticker] = h
-        except (LookupError, ValueError, TypeError, AttributeError, OverflowError, OSError):
+            if r.status_code == 200:
+                result = r.json()["chart"]["result"][0]
+                headers.report(ticker, _actions(result))
+                if h := _header(ticker, result):
+                    headers[ticker] = h
+        except (LookupError, ValueError, TypeError, AttributeError, OverflowError, OSError, ZeroDivisionError):
             pass                    # not a chart, or no usable header: the company counts as without one
         return r
     s.get = keeping
@@ -81,10 +119,13 @@ def _agree(a: float, b: float) -> bool:
 
 
 def plan(con: duckdb.DuckDBPyConnection, day: date, missing: list[str],
-         headers: dict[str, Header]) -> tuple[list[tuple[int, str, date, float]], str]:
-    """The closes to add for `missing` (tickers from ops.closes) for the session `day`, and what to log."""
+         headers: Headers, now: datetime) -> tuple[list[tuple[int, str, date, float]], str]:
+    """The closes to add for `missing` (tickers from ops.closes) for the session `day`, and what to log.
+    `now`: timezone-aware."""
     close = close_time(day)
-    proves = lambda h: h is not None and h.traded.date() == day and h.traded >= close
+    if now < close + CLOSING:
+        raise NotUsed("the session has not closed yet, or only just")
+    proves = lambda h: h is not None and close <= h.traded <= close + CLOSING
     names = {cik: t for cik, t, _ in universe(con)}
     bars = [(c, headers[t].price) for cik, t, c in con.execute(
                 f"SELECT cik, ticker, close_raw FROM prices WHERE price_date = ? AND source = ? AND {USABLE}", [day, SOURCE]).fetchall()
@@ -99,6 +140,11 @@ def plan(con: duckdb.DuckDBPyConnection, day: date, missing: list[str],
         f"SELECT cik, ticker, arg_max(close_raw, price_date) FROM prices WHERE price_date < $day AND price_date >= $day - $days::INTEGER "
         f"AND {USABLE} GROUP BY cik, ticker", {"day": day, "days": REFRESH_OVERLAP.days}).fetchall()}
     split = {c for (c,) in con.execute("SELECT cik FROM splits WHERE ex_date = ?", [day]).fetchall()}
+    since = day - 2 * REFRESH_OVERLAP            # as far back as prices.stored
+    known: dict[int, set[tuple]] = {}
+    for cik, kind, d, ratio in con.execute("SELECT cik, 'split', ex_date, ratio FROM splits WHERE ex_date >= $since UNION ALL "
+                                           "SELECT cik, 'dividend', ex_date, NULL FROM dividends WHERE ex_date >= $since", {"since": since}).fetchall():
+        known.setdefault(cik, set()).add(action(kind, d, ratio))
     stored = {c for (c,) in con.execute("SELECT cik FROM prices WHERE price_date = ?", [day]).fetchall()}
 
     def refuse(cik: int, t: str) -> str | None:
@@ -108,11 +154,13 @@ def plan(con: duckdb.DuckDBPyConnection, day: date, missing: list[str],
         if h.traded.date() != day:
             return "no trade that day" if h.traded.date() < day else "of a later day"
         if not proves(h):
-            return "last trade before the close"
+            return "last trade before the close" if h.traded < close else "last trade too long after the close"
         if cik in stored:
             return "a row that is not a close"
         if cik in split:
             return "split that day"
+        if {a for a in headers.actions.get(t, ()) if a[1] >= since} - known.get(cik, set()):
+            return "a split or dividend that is not stored"
         if last is None:
             return "no recent close to compare"
         return None if 1 / MAX_MOVE <= h.price / last <= MAX_MOVE else "too far from the previous close"
@@ -124,9 +172,9 @@ def plan(con: duckdb.DuckDBPyConnection, day: date, missing: list[str],
     return rows, "; ".join([said] + [f"left out: {', '.join(f'{n:,} {why}' for why, n in left.most_common())}"] * bool(left))
 
 
-def fill(con: duckdb.DuckDBPyConnection, day: date, missing: list[str], headers: dict[str, Header]) -> str:
+def fill(con: duckdb.DuckDBPyConnection, day: date, missing: list[str], headers: Headers, now: datetime) -> str:
     """Store what `plan` found, all or nothing; returns the line for the log."""
-    rows, said = plan(con, day, missing, headers)
+    rows, said = plan(con, day, missing, headers, now)
     if rows:
         con.begin()
         try:

@@ -42,7 +42,8 @@ locks the database.
   10-K text: a redline compares the latest two 10-Ks with `filed <= as_of`.
 - Prices are stored raw. Shares are multiplied by `split_factor`, prices divided.
 - A close from the header of Yahoo's reply (`prices.source = 'yahoo_header'`, off unless `EOQ_REPLY_CLOSE=1`) only
-  fills a company with no row for today's session, after that night's headers agree with the bars Yahoo did send.
+  fills a company with no row for today's session, after that night's headers agree with the bars Yahoo did send. Its
+  last trade must be within 5 minutes after the close, and no reply may report a split or dividend that is not stored.
   It never changes a row or a past session, and makes no request of its own.
 - Missing or stale inputs are named in `issues` and quarantined; they never pass as good values.
 - The SEC User-Agent (it names the user) goes only to SEC hosts. Other sources (FINRA, FRED, Cboe,
