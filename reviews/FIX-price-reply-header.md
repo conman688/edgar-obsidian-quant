@@ -1,5 +1,5 @@
 # Review: FIX closes from the header of Yahoo's replies
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -45,7 +45,33 @@ Round 1 on exact head ec86c8f68316ed10c54db0e89cc97ed207940157, code 9fce99e8c90
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1, code 289ffa5e8621e98d0cb0014545d6a0bf32437ddf.
+
+### C1: fixed
+- Test: tests/test_reply_close.py::test_a_run_before_the_close_fills_nothing (06:00 Mountain, and one second before the close),
+  ::test_nothing_is_filled_before_the_closing_window_ends (a half day at 13:04:59 and 13:05:00), ::test_a_half_day_closes_at_13_00 (13:00:00 is
+  accepted; 12:59:59, 13:05:01 and 16:00 are not), ::test_the_closing_window_ends_five_minutes_after_the_close (16:00:00 and 16:05:00 are
+  accepted), ::test_headers_from_after_the_closing_window_vouch_for_nothing (the companies compared), and in the two lists of refused
+  headers 16:05:01, 20:00, and, read from a reply, a trade in the year 2100.
+- Change: 289ffa5e8621e98d0cb0014545d6a0bf32437ddf. `plan` refuses to run until 5 minutes after the session's close, whatever the retries did. A last trade counts only from
+  the close to 5 minutes after it, for the companies compared and for those filled alike. A reply whose trade time is later than the moment it is
+  read gives no header.
+- The 5 minutes are a choice. NYSE's and Nasdaq's closing auctions both run at the close (NBER conference paper f145281); I found no
+  source for how late their prints can come. It was fixed on 2026-12-28 before any of our own headers was seen. A later one is left out and
+  counted by reason in the log, so a window that is too short shows there and costs a gap, not a wrong price.
+
+### C2: fixed
+- Test: ::test_a_split_or_dividend_in_an_answer_that_was_not_stored_leaves_the_gap: your 4-for-3 case, the same with a last retry that no longer
+  mentions the split, a split dated the session before, a dividend, and a split in the first refresh of a company without any close.
+  ::test_a_split_with_another_ratio_than_the_stored_one_leaves_the_gap. ::test_a_dividend_that_was_stored_does_not_keep_the_close_out and the
+  existing stored-split test are the controls. ::test_the_splits_and_dividends_of_a_reply_are_kept_even_when_yfinance_gives_no_frame runs the real yfinance
+  over invented replies.
+- Change: 289ffa5e8621e98d0cb0014545d6a0bf32437ddf. The night's `Headers` also collect every split and dividend that any reply reported, before an answer is set aside,
+  and add them up over the refresh and the retries. A company with one that is not stored, or stored with another ratio, is left out and counted. They
+  are read from the frames and from the reply itself: when a reply has no close at all yfinance gives no frame, and its split would be lost.
+- Live data: none, and no request. Still off by default, still a draft behind the December 31 gate.
+
+75 tests in the file; 17 deliberate breaks, all noticed. 14 tests failed before the fix.
 
 ## Re-check (Codex)
 
