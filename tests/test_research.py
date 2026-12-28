@@ -287,6 +287,81 @@ def test_two_equities_added_up_are_not_one_holding(con, first, second):
     assert stake(con) == (2_000, None)
 
 
+def balances(con, *lines):
+    """1,000 Common Stock bought, 11,000 held after it; then one filing with a sale per line (title, shares, held after, D or I, nature)."""
+    titled(con, "b1", lines[0][0], "P", 1_000, 11_000, "2024-08-15")
+    xml = form4_xml(501, "OWNER 501", "Director", [("2024-08-20", "S", sh, 12.0, "D", after, form, nature, False)
+                                                   for _, sh, after, form, nature in lines], doc_flag=0)
+    for title, *_ in lines:
+        xml = xml.replace(b">Common Stock<", f">@{title}<".encode(), 1)
+    store(con, parse_form4(xml.replace(b">@", b">"), "s1", date(2024, 8, 20)))
+    assert con.execute("SELECT list(security_title ORDER BY line_no) FROM form4_transactions WHERE accn = 's1'").fetchall() == [([x[0] for x in lines],)]
+
+
+@pytest.mark.parametrize("first, second", [("Common Stock", "Common Stock"), ("Common Stock", "Common Shares, par value $0.01"),
+                                           ("Common Shares, par value $0.01", "Common Stock"), ("Common", "Shares of Common Stock"),
+                                           ("Class A Common Stock", "CLASS A COMMON STOCK, $0.01 par value")])
+def test_an_account_counts_once_however_its_title_is_written(con, first, second):
+    """Codex C5: 10,500 and then 10,000 in one direct account came out as 20,500."""
+    balances(con, (first, 500, 10_500, "D", ""), (second, 500, 10_000, "D", ""))
+    assert stake(con) == (1_000, 10_000)
+
+
+def test_separate_accounts_are_still_added(con):
+    balances(con, ("Common Stock", 500, 10_500, "D", ""), ("Common Shares", 500, 10_000, "D", ""),
+             ("Common Stock", 100, 5_100, "I", "By Trust"), ("Common Shares", 100, 5_000, "I", "By:  Trust"),
+             ("Common Stock", 100, 700, "I", "By Spouse"), ("Common Stock", 100, 40, "I", ""))
+    assert stake(con) == (1_000, 15_740)
+
+
+def test_two_direct_holdings_that_may_be_one_account_give_no_ratio(con):
+    """Direct is one account, yet some filers describe it, or put a trust's shares there: one balance or two cannot be told."""
+    balances(con, ("Common Stock", 500, 10_500, "D", "ITF"), ("Common Stock", 500, 10_000, "D", ""))
+    assert stake(con) == (1_000, None)
+
+
+def listed(con, line, balance, form="D", nature=""):
+    """A holding row (no trade) in the filing `balances` wrote; the parser numbers these from 0 again."""
+    con.execute("""INSERT INTO form4_transactions SELECT * REPLACE (? AS line_no, true AS is_holding, NULL AS txn_date, NULL AS txn_code,
+                   ? AS shares_owned_following, ? AS ownership_form, ? AS nature_of_ownership)
+                   FROM form4_transactions WHERE accn = 's1' AND line_no = 0 AND NOT is_holding""", [line, balance, form, nature])
+
+
+def test_a_holding_listed_beside_the_trades_is_added(con):
+    balances(con, ("Common Stock", 500, 10_000, "D", ""))
+    listed(con, 0, 5_000, "I", "By Trust")
+    assert stake(con) == (1_000, 15_000)
+
+
+@pytest.mark.parametrize("form, nature, line", [("D", "", 0), ("D", "", 1), ("I", "See note", 0)])
+def test_a_holding_listed_under_the_same_description_as_a_trade_gives_no_ratio(con, form, nature, line):
+    """One filing, one description, two balances (issuers 898171 and 1086222): not the same account, and the last row was a toss-up."""
+    balances(con, ("Common Stock", 500, 10_000, form, nature))
+    listed(con, line, 9_516, form, nature)
+    assert stake(con) == (1_000, None)
+
+
+@pytest.mark.parametrize("kind", ["is_holding", "is_derivative"])
+def test_a_purchase_is_not_doubled_by_another_table_row_with_its_number(con, kind):
+    """Trades, holdings and derivatives are each numbered from 0."""
+    titled(con, "b1", "Common Stock", "P", 1_000, 11_000, "2024-08-15")
+    con.execute(f"INSERT INTO form4_transactions SELECT * REPLACE (true AS {kind}, 'Stock Option' AS security_title) FROM form4_transactions")
+    assert stake(con) == (1_000, 11_000)
+
+
+def test_the_sums_do_not_depend_on_the_order_of_the_rows():
+    """A DOUBLE sum differs in its last digit by the order of its rows, and that order is not fixed."""
+    def once(order):
+        con = connect(":memory:")
+        for i in order:
+            titled(con, f"b{i}", "Common Stock", "P", 1_000, 5_000, "2024-08-15")
+        con.execute("UPDATE form4_transactions SET shares = 1000 + 0.1 * right(accn, 1)::INT, ownership_form = 'I', "
+                    "nature_of_ownership = accn, shares_owned_following = 0.1 * right(accn, 1)::INT")
+        [row] = con.execute(buyer_stakes_sql(365), {"as_of": AS_OF, "ciks": [CIK]}).fetchall()
+        return row[2:5]
+    assert once((1, 2, 3, 6, 7)) == once((7, 6, 3, 2, 1)) == once((3, 7, 1, 6, 2))
+
+
 @pytest.mark.parametrize("title", [None, "", " ", "-"])
 def test_two_reports_without_a_title_prove_nothing(con, title):
     titled(con, "b1", "Common Stock", "P", 1_000, 11_000, "2024-08-15")

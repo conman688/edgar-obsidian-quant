@@ -225,9 +225,10 @@ NOT_SHARES_RE = (r"PREFERRED|RESTRICTED STOCK UNIT|\bRSUS?\b|\bUNITS?\b.*\b(PERF
                  r"\bNOTES?\b|DEBENTURE|\bRIGHTS?\b")
 
 
-def _owner_holdings_ctes() -> str:
+def _owner_holdings_ctes(account: str = "ownership_form, nature_of_ownership, upper(trim(coalesce(security_title, '')))") -> str:
     """Per issuer and owner, the shares held after the owner's newest filing (CTE `owner`; the rules are
-    insider_stake_sql's). Binds $as_of."""
+    insider_stake_sql's). `account`: the columns that tell an owner's balances apart; the last of each counts (CTE `acct`).
+    Binds $as_of."""
     return f"""
     WITH f AS (
         SELECT *, least(coalesce(txn_date, filed), filed) AS held_on   -- a later trade date is a typo
@@ -243,8 +244,7 @@ def _owner_holdings_ctes() -> str:
     acct AS (
         SELECT * FROM f
         QUALIFY row_number() OVER (
-            PARTITION BY issuer_cik, owner_cik, ownership_form, nature_of_ownership,
-                         upper(trim(coalesce(security_title, '')))
+            PARTITION BY issuer_cik, owner_cik, {account}
             ORDER BY held_on DESC, filed DESC, accn DESC, line_no DESC) = 1
     ),
     owner AS (
@@ -283,37 +283,55 @@ def insider_stake_sql() -> str:
     """
 
 
+def _words_sql(text: str) -> str:
+    """`text` in capitals, with one space for each run of punctuation and spaces."""
+    return f"trim(regexp_replace(upper({text}), '[^\\pL\\pN+$]+', ' ', 'g'))"
+
+
 def _equity_sql(title: str) -> str:
     """Which of an issuer's equities `title` names: the whole title without its par value and punctuation. Only the titles of
     PLAIN_COMMON_RE count as one; a word not known there, whatever it is, makes another equity. '' when there is no title."""
-    whole = f"regexp_replace(regexp_replace(upper(coalesce({title}, '')), '{PAR_VALUE_RE}', ' ', 'g'), '[^\\pL\\pN+$]+', ' ', 'g')"
-    return f"regexp_replace(trim({whole}), '{PLAIN_COMMON_RE}', 'COMMON STOCK')"
+    whole = _words_sql(f"regexp_replace(upper(coalesce({title}, '')), '{PAR_VALUE_RE}', ' ', 'g')")
+    return f"regexp_replace({whole}, '{PLAIN_COMMON_RE}', 'COMMON STOCK')"
 
 
 def buyer_stakes_sql(window_days: int) -> str:
     """Per issuer in $ciks and buyer: the reported purchases of the window (conviction_buys_sql) added up, sales
     not taken off, beside the shares held after the buyer's newest filing and that holding's date. `shares` and
-    `held` are on today's split basis. `held` is NULL when no holding is known, when the known one is older than
-    the last purchase, and when the two are not provably of one equity (_equity_sql). Binds $as_of and $ciks.
-    Informational only."""
+    `held` are on today's split basis. An account is direct or indirect, its description, and the equity, however its
+    title is written; its last balance counts, once (Codex C5, #148). Binds $as_of and $ciks. Informational only.
+
+    `held` is NULL when no holding is known, when the known one is older than the last purchase, when the two are not
+    provably of one equity (_equity_sql), and when two balances cannot be told to be one account or two: direct holdings
+    with different descriptions, or a holding listed (no trade) under the description of another row of its filing.
+    """
     equities = f"list(DISTINCT {_equity_sql('security_title')})"
-    return f"""{_owner_holdings_ctes()},
+    account = ", ".join(["ownership_form", _words_sql("nature_of_ownership"), _equity_sql("security_title")])
+    total = lambda x: f"sum({x} ORDER BY {x})"          # a DOUBLE sum depends on the order of its rows
+    return f"""{_owner_holdings_ctes(account)},
     b AS (
-        SELECT c.issuer_cik, c.owner_cik, sum(c.usd) AS usd, sum(c.shares * split_factor(c.issuer_cik, c.txn_date)) AS shares,
+        SELECT c.issuer_cik, c.owner_cik, {total("c.usd")} AS usd, {total("c.shares * split_factor(c.issuer_cik, c.txn_date)")} AS shares,
                max(c.txn_date) AS last_bought, {equities} AS equities
         FROM ({conviction_buys_sql(window_days)}) c
-        JOIN (SELECT accn, line_no, owner_cik, security_title FROM form4_transactions) t USING (accn, line_no, owner_cik)
+        JOIN (SELECT accn, line_no, owner_cik, security_title FROM form4_transactions WHERE NOT is_holding AND NOT is_derivative) t
+             USING (accn, line_no, owner_cik)
         WHERE list_contains($ciks, c.issuer_cik)
         GROUP BY c.issuer_cik, c.owner_cik
     ),
     h AS (
-        SELECT issuer_cik, owner_cik, max(held_on) AS held_on, {equities} AS equities
+        SELECT issuer_cik, owner_cik, max(held_on) AS held_on, {equities} AS equities,
+               {total("shares_owned_following * split_factor(issuer_cik, held_on)")} AS held,
+               count(*) FILTER (WHERE ownership_form = 'D') AS direct
         FROM acct GROUP BY issuer_cik, owner_cik
+    ),
+    unclear AS (
+        SELECT issuer_cik, owner_cik FROM f GROUP BY issuer_cik, owner_cik, accn, {account}
+        HAVING bool_or(is_holding) AND count(*) > 1
     )
-    SELECT b.issuer_cik AS cik, b.owner_cik, b.usd, b.shares, owner.shares_today AS held, h.held_on
-    FROM b LEFT JOIN h ON h.issuer_cik = b.issuer_cik AND h.owner_cik = b.owner_cik
-                      AND h.held_on >= b.last_bought AND len(h.equities) = 1 AND h.equities = b.equities AND h.equities <> ['']
-    LEFT JOIN owner ON owner.issuer_cik = h.issuer_cik AND owner.owner_cik = h.owner_cik
+    SELECT b.issuer_cik AS cik, b.owner_cik, b.usd, b.shares, h.held, h.held_on
+    FROM b LEFT JOIN (SELECT * FROM h ANTI JOIN unclear USING (issuer_cik, owner_cik)) h
+           ON h.issuer_cik = b.issuer_cik AND h.owner_cik = b.owner_cik
+          AND h.held_on >= b.last_bought AND len(h.equities) = 1 AND h.equities <> [''] AND h.equities = b.equities AND h.direct <= 1
     ORDER BY b.issuer_cik, b.usd DESC, b.owner_cik
     """
 
