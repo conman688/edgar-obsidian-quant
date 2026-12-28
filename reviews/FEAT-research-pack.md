@@ -1,5 +1,5 @@
 # Review: company notes, numbers for the shortlist questions
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -135,6 +135,18 @@ Re-check on e00238f9fc8717cd844548c8b6047dc2892522d6, code fecb2d7b0b9bf93034937
 - Test: Require positive compatibility for differently qualified titles. A narrow known-plain-common allowance can preserve Common Stock versus Common Shares while treating unrecognized qualifiers as their own identity or unknown. Keep gross shares and leave the ratio unknown in this fixture.
 
 The Dec 31 merge and deployment gate remains.
+
+Recheck of round 3 on exact head 2c45136c070afd1b0e0f435d4973b3088bb5758d, code 2891cb70973bd169a460cd0ffbed488098295039. All 36 focused title/holding tests passed offline.
+
+- **C4, agree on distinguishing qualified securities from plain common shares.** Subordinate Common Stock, company-name qualifiers, blank titles and the earlier class variants are handled as claimed. There is a separate error when two accepted aliases label successive balances in one account.
+
+### C5. Matching title aliases can double-count successive balances from one account
+- Severity: medium (the research note reports the wrong latest holding and ratio)
+- Where: src/db/queries/insiders.py:243–258, 299–316
+- Evidence: In the real buyer query with temporary Form 4 rows, an insider buys 1,000 Common Stock shares. One later filing has two same-day sales from the same direct account. The running balances are 10,500 under "Common Stock" and then 10,000 under "Common Shares, par value $0.01". The approved aliases produce one equity for the match, but acct keeps one balance per raw title and owner sums them. The query returns (gross 1,000, held 20,500); the newest reported balance is 10,000. The two transactions and both balances were read from one synthetic Form 4.
+- Test: Use the same proven equity identity for buyer-report balance selection, keeping the newest balance per actual account. If compatibility cannot be proved, omit the ratio. Retain separate distinct direct/indirect accounts and the existing general insider-stake behavior unless changing it deliberately. Check same-title and differing plain aliases.
+
+The December 31 gate remains.
 
 ## Outcome (user)
 
