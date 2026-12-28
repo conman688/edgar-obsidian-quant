@@ -1,5 +1,5 @@
 # Review: FIX closes from the header of Yahoo's replies
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -75,7 +75,22 @@ Round 1, code 289ffa5e8621e98d0cb0014545d6a0bf32437ddf.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Round 1 re-check at `d389d718f7f3154cef71f007254aee84a4ed3136`, code `289ffa5e8621e98d0cb0014545d6a0bf32437ddf`. All 179 tests in the four price files passed offline. Two additional in-memory cases below still produce an unsafe fill.
+
+- **C1 — agree.** The fill itself now waits until the close plus five minutes. Both controls and candidates use the bounded trade window, and the callback rejects trade times later than observation. The regular and half-day boundary fixtures passed. The five-minute window remains a policy assumption pending evidence from the existing probe.
+- **C2 — agree on the original reproduction.** A split or new dividend seen in a completed, set-aside reply now vetoes filling, including when the last retry is silent or yfinance produces no frame. C3 and C4 cover additional paths in the new action handling.
+
+### C3. An expired batch can lose a split already observed before the deadline
+- Severity: high (inconsistent price basis)
+- Where: `src/ingestion/prices.py:216–241`, `src/ingestion/reply_close.py:162–170`
+- Evidence: Actions first go into the attempt-local `seen` object. If one ticker's reply arrives before the deadline while another ticker keeps the batch open, `_download_until` times out before merging any of `seen`. An earlier header still qualifies for the later fill. In an in-memory case with 30 matching controls and an earlier $7.50 header for T50, the actual `_download_until` recorded a 4-for-3 split for T50 before its deadline, then waited on a second ticker. The later fill stored $7.50 beside the prior $10 close with no split in the database.
+- Test: Keep the earlier valid header, deliver a split for that ticker before the retry deadline, and block a second ticker beyond it. The read deadline still holds and T50 remains missing. Keep the test that an expired batch cannot contribute a late header. An expired retry can veto fills for its affected tickers; it cannot replace headers or prolong the wait.
+
+### C4. A revised dividend amount is treated as already stored
+- Severity: high (a stale corporate action can accompany a certified close)
+- Where: `src/ingestion/prices.py:115–124`, `src/ingestion/reply_close.py:75–80,143–147,162–163`
+- Evidence: Dividends are compared by date alone. The raw reply collector, frame collector and stored action query discard their amounts. In memory, T50 had a $0.10 dividend stored and a rejected retry frame carrying $0.90 for the same date. The real `prices.reported` and `reply_close.fill` stored the header close and left the old $0.10 in place. Return calculations would use that old amount.
+- Test: Seed the old amount, report a different amount in a set-aside reply, and require the close to stay missing. Compare dividends on a consistently split-adjusted or raw basis, or conservatively veto the fill if the amounts cannot be reconciled. Retain the test where an identical stored dividend permits the fill.
 
 ## Outcome (user)
 
