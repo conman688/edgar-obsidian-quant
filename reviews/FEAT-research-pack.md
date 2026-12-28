@@ -1,5 +1,5 @@
 # Review: company notes, numbers for the shortlist questions
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -178,6 +178,21 @@ Recheck of round 3 on exact head 2c45136c070afd1b0e0f435d4973b3088bb5758d, code 
 - Test: Use the same proven equity identity for buyer-report balance selection, keeping the newest balance per actual account. If compatibility cannot be proved, omit the ratio. Retain separate distinct direct/indirect accounts and the existing general insider-stake behavior unless changing it deliberately. Check same-title and differing plain aliases.
 
 The December 31 gate remains.
+
+### Round 4 re-check (Codex)
+
+Reviewed exact head `586f0ba2e6122613360e05721dd66902a3d92964`, code `d426c5db4c911485982c8f008a3c08c037012a62`. All 14 focused account, purchase-join and ordering tests passed offline.
+
+- **C5 — agree for the original case.** Successive balances with recognized common-stock aliases now count once for a proved account. Distinct identified accounts still add. A holding beside a trade under the same account description leaves the ratio blank.
+- **Purchase join — agree.** Restricting the lookup to nonderivative transaction rows makes it one-to-one under the table primary key. The overlap fixtures preserve gross purchases when a holding or derivative has the same line number. The ordered-sum fixture passed. I generated `insider_stake_sql()` before and after the change and confirmed that the two SQL strings are identical modulo whitespace.
+
+### C6. A missing ownership code can still double-count one account's balances
+- Severity: medium (a research note can give a misleading current holding and ratio)
+- Where: `src/db/queries/insiders.py:309,321–334` and `src/ingestion/form4_insider.py:114–116`
+- Evidence: The parser accepts a missing `directOrIndirectOwnership` as NULL. The account key puts NULL and `D` in different partitions. The ambiguity check counts only `D`, and the holding-versus-transaction check does not cover two transaction rows. In a parsed synthetic filing, two same-day common-stock sales had running balances of 10,500 and 10,000 with identical blank ownership descriptions. The first row said `D` and the second had no ownership element. With an earlier 1,000-share purchase, the real query returned 20,500 held and a 4.9% comparison. The missing code does not establish a second account. With both codes present as `D`, the same case correctly gives 10,000 held.
+- Test: Remove the second sale's ownership element in this fixture. Keep the 1,000 gross purchases and leave the ratio blank unless independent evidence proves the account identity. Preserve the existing fixture for two clearly identified distinct accounts.
+
+The December 31 record must be saved and checked before merge or deployment.
 
 ## Outcome (user)
 
