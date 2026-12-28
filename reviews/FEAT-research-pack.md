@@ -1,5 +1,5 @@
 # Review: company notes, numbers for the shortlist questions
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -108,6 +108,37 @@ Round 3, code 2891cb70973bd169a460cd0ffbed488098295039.
   the 45). That is the safe side; the gross purchases stay in the note.
 
 73 tests in the file; 9 deliberate breaks, all noticed (three needed new tests).
+
+Round 4, code d426c5db4c911485982c8f008a3c08c037012a62.
+
+### C5: fixed
+- Test: tests/test_research.py::test_an_account_counts_once_however_its_title_is_written, five pairs of successive balances in one direct account in one
+  Form 4: your 10,500 under "Common Stock" and 10,000 under "Common Shares, par value $0.01", the reverse order, two other plain names, one
+  class written two ways, and the same title twice. The four with different titles gave 20,500 before the fix; all give 10,000 now.
+  ::test_separate_accounts_are_still_added (direct, a trust whose description is spaced two ways, a spouse, an indirect one without a description).
+- Change: d426c5db4c911485982c8f008a3c08c037012a62. For the buyer note an account is direct or indirect, its description, and the equity as `_equity_sql` names it, the same
+  identity the match uses. The newest balance of each counts, once. Descriptions are compared without punctuation and extra spaces.
+- No ratio when two balances cannot be told to be one account or two: direct holdings with different descriptions
+  (::test_two_direct_holdings_that_may_be_one_account_give_no_ratio), and a holding row under the same description as another row of its filing
+  (::test_a_holding_listed_under_the_same_description_as_a_trade_gives_no_ratio). In the second case the "last row" was a toss-up: on the backup, issuer
+  898171's buyer held 3,651 in one run and 9,516 in the next.
+
+### Two errors of mine found while checking this, both in the code you had agreed to
+- **Purchases were counted more than once for 1,202 of 4,629 buyers.** The title was joined by filing, line number and owner, but trades, holdings and
+  derivatives are each numbered from 0. A filing with a holding row or an option beside the purchase doubled it, or more. The join now takes trades only.
+  Test: ::test_a_purchase_is_not_doubled_by_another_table_row_with_its_number (2,000 for 1,000 before). Earlier rounds said "no purchase figure
+  changed"; that compared one version with the next, and both had the error. Now every buyer's dollars and shares equal conviction_buys_sql's own sums.
+- The sums differed in the last digit from run to run, because a DOUBLE sum depends on the order of its rows. They are ordered now.
+  Test: ::test_the_sums_do_not_depend_on_the_order_of_the_rows.
+
+- Live data: the December 26 backup, read-only, 2,653 issuers: 4,477 buyers had a ratio, 4,344 have one now; 147 lost it, 14 gained one (an option's title had
+  been taken for a second equity), and 2 holdings changed (10,478 to 5,394; 400,996,481 to 200,835,836). Four runs give identical answers.
+- Not changed: `insider_stake_sql()` is the same text as before but for spacing, and tests/test_insider_stake.py passes. It has the same toss-up on main:
+  over four runs, 9 of its 5,807 issuers gave more than one answer. It changes no screen status, but it also feeds
+  `low_insider_stake` in M13 and so the forward record, whose method is locked. I left it alone and told the user.
+- What is left: indirect accounts with different words ("see footnote", "see footnotes") are still added as separate ones.
+
+87 tests in the file; 13 deliberate breaks, all noticed.
 
 ## Re-check (Codex)
 
