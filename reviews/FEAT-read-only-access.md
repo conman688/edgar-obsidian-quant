@@ -1,5 +1,5 @@
 # Review: read the live database without being able to change it
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -103,6 +103,23 @@ Round 3, code 9eeec47e13c0f6e31d8250098814d6cfbea00b53.
 - Live data: none
 
 48 tests in the file; 9 deliberate breaks, all noticed (one needed the slow message).
+
+Round 4, code da3d7c32044d709ccb2289c1a64d5251db9bc9f3.
+
+### C4: fixed
+- Test: tests/test_reader.py::test_two_processes_never_read_at_the_same_time: two real reader processes on one temporary database. The first has its
+  answer and stays open; the second must end with status 1, no answer and "try again later", and so must a query from a third process. The
+  first goes on, and once it has ended the next read gets in. Before the fix the second printed `[(42,)]` and ended with 0. It replaces
+  test_two_reads_can_share_the_lock, which expected the opposite.
+  ::test_a_new_read_does_not_overtake_a_run_that_is_waiting now asks for read B just after read A has ended, before the run looks again (it looks once
+  a second). While A is open, B is refused by A itself, so the old order no longer proved the run's priority.
+- Change: da3d7c32044d709ccb2289c1a64d5251db9bc9f3. The project rule stays as it is. A read takes the run lock exclusively, as a run does; it still never waits, and
+  still has to find the waiting run's second lock free. The parameter is called `read` instead of `shared`. The message says "in use by a run or
+  another read; try again later". README says one read at a time. The exit, its thread and the time limits are not changed.
+- What is left: the lock binds the commands that use it, as before. A `duckdb.connect` outside them is what AGENTS.md and README tell agents not to do.
+- Live data: none
+
+48 tests in the file; 4 deliberate breaks of the admission rule, all noticed (three needed the changed test above).
 
 ## Re-check (Codex)
 
