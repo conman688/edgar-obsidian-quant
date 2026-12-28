@@ -26,12 +26,12 @@ A missed month-end is never filled in later.
 | Record of why a company left (22) | Plan only | The 12-31 record and the user's yes |
 | Standard for new tests (23) | Written | The next new test |
 | Fewer names in quarantine (25) | (a) and (b) in build; (c) to (g) planned | The 12-31 record; (e) and (f) also need the user's yes before deploy |
-| Market-wide signal lab, M14 (26) | Plan reviewed by Codex (resolved) in #155; set to merge once its tests pass. Nothing built | The 12-31 record, saved and checked, then the user's yes to build Stage 0; the reference-data download needs its own yes |
+| Market-wide signal lab, M14 (26) | Plan reviewed by Codex (resolved) and merged in #155 (2026-12-28). Nothing built | The 12-31 record, saved and checked, then the user's yes to build Stage 0; the reference-data download needs its own yes |
 
 **Closed.** The insider-buying test (2026-12-23, item 24): not to be reopened.
 
-**Open PRs** (2026-12-27): #144 (item 19), #146 (item 25 (a) and (b)), #148 to #152, #153 (item 25 (g)), #155 (M14 plan,
-auto-merge on), this update, and #52 (Codex's startup brief).
+**Open PRs** (2026-12-28): #144 (item 19), #146 (item 25 (a) and (b)), #148 to #152, #153 (item 25 (g)), #157 (closes from Yahoo's reply
+headers), this update, and #52 (Codex's startup brief). #155 (M14 plan) merged 2026-12-28.
 
 ## Outcome
 
@@ -1921,7 +1921,7 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-24):
         December 31 forward record on its locked method and use the existing review and approval steps for
         any later screen change.
     - About 28 names have several unrelated problems and stay in quarantine.
-26. M14, a market-wide signal lab (user, 2026-12-27). Plan reviewed and resolved in #155 (see `### M14`). Stage 0
+26. M14, a market-wide signal lab (user, 2026-12-27). Plan reviewed, resolved and merged in #155 (see `### M14`). Stage 0
     only: build after the 2026-12-31 record is saved and checked and the user says yes; the reference-data download
     needs its own yes. It changes no screen filter, status, rank, shortlist or forward-record method.
 
