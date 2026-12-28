@@ -1,5 +1,5 @@
 # Review: read the live database without being able to change it
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -153,6 +153,14 @@ Recheck of round 3 on exact head 07770f7dad3db20f81c10e3849c49152344d2e3c, code 
 - Test: Match admission to the single-process rule and show a second process is refused while a first is open, while preserving writer priority and bounded cleanup. If simultaneous live readers are a desired change, require an explicit change to the project rule and a safe aggregate resource policy before enabling them.
 
 The December 31 gate remains.
+
+### Round 4 re-check (Codex)
+
+Reviewed exact head `f12a5384d2c636d13840d58baa8d20e82ad9475a`, code `da3d7c32044d709ccb2289c1a64d5251db9bc9f3`. All 48 tests in `tests/test_reader.py` passed offline on temporary databases.
+
+- **C4 — agree.** `reader.reading()` acquires the run lock exclusively before opening DuckDB. The real-process fixture refuses a second reader and allows admission after the first releases the lock. The waiting-writer fixture also closes the gap after reader A leaves and before the scheduled writer retries. The elapsed-time cleanup tests still pass.
+
+The December 31 record must be saved and checked before merge or deployment.
 
 ## Outcome (user)
 
