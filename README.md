@@ -342,6 +342,14 @@ is stored only if it has the session's close and every stored day, dividend and 
 no close that is zero, negative or infinite. One that fails does not fail the step, and Health counts what
 is still missing; a stored close like that counts as missing there and for the month-end record. A run that starts before the
 session's 16:00 New York close does not wait.
+With `EOQ_REPLY_CLOSE=1` (off by default: not yet proven on a thin night of ours) the step then fills what is still
+missing, if that is more than 1%, from the header of the same replies: Yahoo's last regular trade and its time
+(`src/ingestion/reply_close.py`; no extra request). The headers are used only if at least 20 companies have both a bar
+and a header that night and at most 0.5% of them (one is always allowed) differ by more than a cent or 0.1%. A company
+is filled only if its last regular trade is of that session, at or after the close (13:00 on a half day), it has no
+split that day, and the price is within 1.5 times its last close of the week before. The rest are counted by reason in
+the log. Those rows have source `yahoo_header`, Health counts them, and Yahoo's own bar replaces them at the next
+refresh. A past session is never filled, and no problem here fails the step.
 Only after both are complete does it run `sync-vault`, which recomputes the screen. A failed step
 stops the run, so the vault keeps the previous dashboard. On a market holiday the provider has no
 new close and the dashboard uses the last one. Without `EOQ_VAULT_DIR` the daily is what it
@@ -425,6 +433,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/ingestion/companyfacts.py` | Loads SEC `companyfacts.zip` into `xbrl_facts`, per-filing idempotent |
 | `src/ingestion/reference.py` | Ticker map and company profiles (SIC, fiscal year end) |
 | `src/ingestion/prices.py` | Yahoo daily prices, splits, dividends; raw-price rebuild, coverage tracking |
+| `src/ingestion/reply_close.py` | Closes missing from Yahoo's bars, read from the header of the same replies; off by default |
 | `src/ingestion/form4_insider.py` | Form 4 XML parser |
 | `src/ingestion/form4_sources.py` | Form 4 bulk data sets, form index, per-filing XML fetch, shared ledger |
 | `src/llm/schemas.py` | Optional quote-anchored extraction guard (only if an LLM is added) |

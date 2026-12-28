@@ -14,6 +14,9 @@ VAULT_DIR = Path(os.environ["EOQ_VAULT_DIR"]) if os.environ.get("EOQ_VAULT_DIR")
 # (drive unplugged) or on the database's own disk: the backup is skipped with a warning.
 BACKUP_DIR = Path(os.environ["EOQ_BACKUP_DIR"]) if os.environ.get("EOQ_BACKUP_DIR") else None
 
+# Closes from the header of Yahoo's own reply when its bars leave the night out (src/ingestion/reply_close.py).
+REPLY_CLOSE = os.environ.get("EOQ_REPLY_CLOSE") == "1"
+
 # DuckDB defaults to 80% of RAM and may spill until the disk is nearly full. On an
 # 8 GB laptop with little free disk that can exhaust swap and crash the machine.
 DB_MEMORY_LIMIT = os.environ.get("EOQ_DB_MEMORY", "2GB")

@@ -1,0 +1,139 @@
+"""The close in the header of Yahoo's own chart reply, for a night its daily bars leave out.
+
+Each chart reply carries, beside the bars, `meta.regularMarketPrice` and `meta.regularMarketTime`: the
+last regular trade. Others report days whose bar is empty while the header has the close (yfinance issue
+2925). yfinance drops the empty bar and yf.download does not return the header, so it is read here from
+the replies the refresh receives anyway: no other source and not one request more.
+
+Whether the header is right on our own thin nights is not known (2026-12-27), so this is off unless
+EOQ_REPLY_CLOSE=1, and nothing is taken on trust. The night's headers are used only if they agree with the
+bars Yahoo did send that night, and a company's only if its last regular trade is of that session, at or
+after its close, and the price is a plausible next one. A header stuck earlier in the day cannot be told
+from a stock that stopped trading then, so both are left out.
+
+It adds a close where a company has no row for the session. It never changes a row, never fills a past
+session, and leaves price_status alone, so the next refresh asks for the same days and Yahoo's own bar
+replaces the header's close (a day that answer leaves out goes, as any close does; a null bar keeps it). Rows carry source prices.HEADER_SOURCE.
+"""
+from __future__ import annotations
+
+import math
+from collections import Counter
+from datetime import date, datetime
+from typing import NamedTuple
+from zoneinfo import ZoneInfo
+
+import duckdb
+
+from src.db.calendar import close_time
+from src.ingestion.prices import HEADER_SOURCE, REFRESH_OVERLAP, SOURCE, USABLE, universe
+
+CHART = "/v8/finance/chart/"
+# Fixed before any thin night's headers were seen (2026-12-27). Two closes agree within a cent or 0.1%.
+MIN_COMPARED = 20          # companies with both a bar and a header tonight; the thinnest night so far had 50 bars
+MAX_OFF = 0.005            # of those, at most this share may disagree (one company is always allowed)
+# Left out when tonight's close is more than this many times the previous one, or less than one over it:
+# that catches a 2-for-1 split Yahoo has not reported yet.
+MAX_MOVE = 1.5
+
+
+class Header(NamedTuple):
+    price: float
+    traded: datetime        # the last regular trade, New York time
+
+
+class NotUsed(RuntimeError):
+    """Tonight's headers are not used."""
+
+
+def _header(ticker: str, reply: dict) -> Header | None:
+    """The header of a chart reply, or None if it is not a dollar price of that ticker."""
+    meta = reply["chart"]["result"][0]["meta"]
+    price, traded = meta["regularMarketPrice"], meta["regularMarketTime"]
+    if (meta["symbol"] != ticker or meta["currency"] != "USD" or type(price) not in (int, float)
+            or type(traded) is not int or not math.isfinite(price) or price <= 0):
+        return None
+    return Header(float(price), datetime.fromtimestamp(traded, ZoneInfo("America/New_York")))
+
+
+def session(headers: dict[str, Header]):
+    """The session yfinance would make itself, which also keeps the header of each chart reply in
+    `headers` ({ticker: Header}). Reading one never disturbs the download it came with."""
+    from yfinance.multi import new_session
+    s = new_session()
+    get = s.get
+
+    def keeping(*args, **kwargs):
+        r = get(*args, **kwargs)
+        try:
+            ticker = (args[0] if args else kwargs["url"]).split(CHART)[1]
+            if r.status_code == 200 and (h := _header(ticker, r.json())):
+                headers[ticker] = h
+        except (LookupError, ValueError, TypeError, AttributeError, OverflowError, OSError):
+            pass                    # not a chart, or no usable header: the company counts as without one
+        return r
+    s.get = keeping
+    return s
+
+
+def _agree(a: float, b: float) -> bool:
+    return abs(a - b) <= max(0.01, 0.001 * a) + 1e-9
+
+
+def plan(con: duckdb.DuckDBPyConnection, day: date, missing: list[str],
+         headers: dict[str, Header]) -> tuple[list[tuple[int, str, date, float]], str]:
+    """The closes to add for `missing` (tickers from ops.closes) for the session `day`, and what to log."""
+    close = close_time(day)
+    proves = lambda h: h is not None and h.traded.date() == day and h.traded >= close
+    names = {cik: t for cik, t, _ in universe(con)}
+    bars = [(c, headers[t].price) for cik, t, c in con.execute(
+                f"SELECT cik, ticker, close_raw FROM prices WHERE price_date = ? AND source = ? AND {USABLE}", [day, SOURCE]).fetchall()
+            if names.get(cik) == t and proves(headers.get(t))]
+    off = sum(not _agree(bar, head) for bar, head in bars)
+    if len(bars) < MIN_COMPARED:
+        raise NotUsed(f"only {len(bars):,} companies with both a bar and a header to compare")
+    said = f"{off:,} of {len(bars):,} differ from the bar Yahoo sent"
+    if off > max(1, MAX_OFF * len(bars)):
+        raise NotUsed(said)
+    before = {(cik, t): c for cik, t, c in con.execute(
+        f"SELECT cik, ticker, arg_max(close_raw, price_date) FROM prices WHERE price_date < $day AND price_date >= $day - $days::INTEGER "
+        f"AND {USABLE} GROUP BY cik, ticker", {"day": day, "days": REFRESH_OVERLAP.days}).fetchall()}
+    split = {c for (c,) in con.execute("SELECT cik FROM splits WHERE ex_date = ?", [day]).fetchall()}
+    stored = {c for (c,) in con.execute("SELECT cik FROM prices WHERE price_date = ?", [day]).fetchall()}
+
+    def refuse(cik: int, t: str) -> str | None:
+        h, last = headers.get(t), before.get((cik, t))
+        if h is None:
+            return "no header"
+        if h.traded.date() != day:
+            return "no trade that day" if h.traded.date() < day else "of a later day"
+        if not proves(h):
+            return "last trade before the close"
+        if cik in stored:
+            return "a row that is not a close"
+        if cik in split:
+            return "split that day"
+        if last is None:
+            return "no recent close to compare"
+        return None if 1 / MAX_MOVE <= h.price / last <= MAX_MOVE else "too far from the previous close"
+
+    wanted = set(missing)
+    asked = [(cik, t, refuse(cik, t)) for cik, t in names.items() if t in wanted]
+    rows = [(cik, t, day, headers[t].price) for cik, t, why in asked if why is None]
+    left = Counter(why for *_, why in asked if why)
+    return rows, "; ".join([said] + [f"left out: {', '.join(f'{n:,} {why}' for why, n in left.most_common())}"] * bool(left))
+
+
+def fill(con: duckdb.DuckDBPyConnection, day: date, missing: list[str], headers: dict[str, Header]) -> str:
+    """Store what `plan` found, all or nothing; returns the line for the log."""
+    rows, said = plan(con, day, missing, headers)
+    if rows:
+        con.begin()
+        try:
+            con.executemany("INSERT INTO prices (cik, ticker, price_date, close_raw, volume_raw, source) "
+                            "VALUES (?, ?, ?, ?, NULL, ?)", [(*r, HEADER_SOURCE) for r in rows])
+            con.commit()
+        except BaseException:
+            con.rollback()
+            raise
+    return f"{len(rows):,} of {len(missing):,} missing closes added from the header of Yahoo's reply ({said})"
