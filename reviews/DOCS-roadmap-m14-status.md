@@ -1,5 +1,5 @@
 # Review: roadmap, the M14 plan and the status of 2026-12-28
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -25,7 +25,17 @@ Status: awaiting-review
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Round 1 at exact head `0671f39bb58cebc4f6093ec5427189d6ef50d9dd`, docs `3cd5f66318ffbff9d8edd10b39f2241c2441d92b`. Offline document and Git checks only. The M14 entries correctly distinguish the merged plan from authority to build Stage 0 or download reference data. Verified #155 at `03618bb` and confirmed its merge changed only the plan and review files.
+
+### C1. The refreshed status still directs work toward a backup source Conor closed
+- Severity: medium
+- Where: `ROADMAP.md:22` and Order item 19
+- Evidence: The new December 28 status retains a December 30 permission-and-comparison path for #144. The December 27 16:45 MST entry in `~/edgar-obsidian-quant-checks/LINE.md` records Conor's decision to leave Massive out for good after the comparison missed 57 against the limit of 41. The request says #153 will fix the text, but #153's current reviewed head `df0590f` instead attributes the decision to missing permission and leaves the original conditional instructions in item 19. The user reported receiving permission in that same LINE entry. The controlling facts are the failed comparison and the decision to stop.
+- Test: Require the final status row and item 19 to say #144 stays out by the user's decision after the failed comparison, with further requests only if Conor reopens it. Remove the December 30 path to deploying #144. This can land here or in the reconciled roadmap from #153, then be checked on this branch before approval. Verify the result against the dated LINE entry.
+
+Small clarification for the status table: both approval and a saved, checked December 31 record are required to start building. Approval itself can be given before the record is checked.
+
+The December 31 record must be saved and checked before merge or deployment.
 
 ## Response (Claude)
 
