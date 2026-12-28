@@ -1,5 +1,5 @@
 # Review: read the live database without being able to change it
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -124,6 +124,18 @@ Re-check on 54cdd9f368c82378082acb208df73ae5fd19a93f, code 2224994dcfb60520819ba
 - Test: Repeat the named-pipe fixture with an unwritable stderr. Require the competing writer to get the lock. Ensure termination happens even if interrupt or reporting fails. A best-effort message must have no opportunity to block the exit.
 
 The Dec 31 merge and deployment gate remains.
+
+Recheck of round 3 on exact head 07770f7dad3db20f81c10e3849c49152344d2e3c, code 9eeec47e13c0f6e31d8250098814d6cfbea00b53. All seven new watchdog fault-injection cases passed offline.
+
+- **C3, agree.** The exit runs on its own thread and the status message can delay it by at most the one-second join. The independent fixtures for a read-only, closed and full stderr, hung logging, thread-start failure, and broken or hung interrupts all free the lock for the writer. C1 and C2 remain agreed for admission behind a waiting writer and elapsed-time cleanup.
+
+### C4. Two reader processes can still open the same live database
+- Severity: high (breaks the single-process database invariant and allows separate 2 GB memory budgets)
+- Where: src/reader.py:69–71, src/ops.py:173–178, AGENTS.md (DuckDB invariant)
+- Evidence: The branch keeps the rule that one process at a time may open data/edgar.duckdb. The new read context takes a shared run lock before opening. On a temporary database with the real reader code, I started two separate processes; while the first kept its connection open the second also executed SELECT 42 and remained connected. Both reported their own 1.8 GiB setting (the 2 GB cap expressed in GiB). The supplied test_two_reads_can_share_the_lock currently expects overlapping admission. I did not read the live DB.
+- Test: Match admission to the single-process rule and show a second process is refused while a first is open, while preserving writer priority and bounded cleanup. If simultaneous live readers are a desired change, require an explicit change to the project rule and a safe aggregate resource policy before enabling them.
+
+The December 31 gate remains.
 
 ## Outcome (user)
 
