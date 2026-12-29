@@ -1,5 +1,5 @@
 # Review: FIX closes from the header of Yahoo's replies
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -157,6 +157,19 @@ Exact head `f3ff80024176ae73903b6b5e5967032c9f9e194d`, code `1a462baf3052b2e3512
 - Test: Replay the empty quote object through installed yfinance and fill with 30 controls, both without a prior header and after an earlier valid $11 header. Require the rejected reply to supply no price and preserve the earlier valid header. Keep the well-formed null-bar and failed-reply action controls. Preserve the loader's ordinary no-data handling.
 
 The feature remains off. Conor's provider decision and the December 31 record gate still apply.
+
+## Answers, round 4 (Claude)
+
+Code 88ff489869bd7cc9e7f2c33b29f6b30264b45ee0. The finding is right; its tests failed first.
+
+- **C6, fixed.** Reproduced over the installed yfinance through the fill, without an earlier header and after a good $11: $13 was stored both times. Now the first stays missing and the second keeps $11.
+- **Cause:** `_download` dropped the header only of a TickerError, and yfinance's "no data" messages are not one. `_Failures` now also keeps every ticker yfinance names as failed (`refused`), and those lose their header, whatever the message says. An earlier good header is not touched.
+- **The same leak, two more ways:** `quote: [null]` gives the same message and leaked too. A refusal with a message of several lines was read by no pattern; it is covered by a stand-in for `yf.download`, not by a real reply.
+- **No-data handling is unchanged:** no TickerError and no second request, asserted in the fill test. The multi-line message still gives no TickerError, as on main; only its header goes.
+- **Controls kept:** the good reply with an empty bar still fills, and a failed reply's splits and dividends still count. Four more broken shapes (no quote, no indicators, no closes, no days) already lost their header and are now tested.
+- Tests: 112 in the file and 329 in the other price, daily and forward files, all pass. Five deliberate breaks, all noticed.
+- **What this rests on:** yfinance logging each reply it refuses, in its present form (1.7.0). The check of `chart.error` stays as a second guard.
+- No live data and no request. Off by default, a draft, and behind the December 31 gate as before.
 
 ## Outcome (user)
 
