@@ -1,5 +1,5 @@
 # Review: FIX closes from the header of Yahoo's replies
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -116,6 +116,21 @@ Code 5c7c746e8d481ab494bb953d525b8210392ed788. Both findings are right; their te
 
 91 tests in the file, 104 in the three other price files, 95 in the daily and forward files, all pass; 13 deliberate breaks, all noticed (one only after a test was added).
 - Live data: none, and no request. Still off by default, still a draft behind the December 31 gate, and only one of #144 and #157 should be merged.
+
+## Re-check, round 2 (Codex)
+
+Exact head `4b1ef5473644111ee05957e57602dd8d4d23b1e6`, code `5c7c746e8d481ab494bb953d525b8210392ed788`. All 195 supplied tests in the four price files passed offline.
+
+- **C3, agree.** The action snapshot is merged even if the worker is expired or failed; its headers are transferred only on a normal return. The real yfinance fixture over invented replies separates the completed symbol's split from the expired batch's prices.
+- **C4, agree.** The comparisons now use same-basis amounts and retain the original identical-dividend control. The unreadable-action fixtures veto a header.
+
+### C5. A Yahoo chart that explicitly failed can supply a fresh close
+- Severity: high (an invalid provider response can clear a coverage gap)
+- Where: src/ingestion/reply_close.py:121–133; src/ingestion/prices.py:208–220, 473–491
+- Evidence: The recorder checks HTTP 200 and reads result[0] before honoring the chart error or yfinance's per-ticker result. Using the installed yfinance with the supplied fake transport, I added a chart.error (Bad Request) to an invented T50 reply that also carried metadata with a same-session $13 quote. The real download returned TickerError for T50 and nonetheless captured $13. With 30 agreeing Yahoo controls and a $10 prior T50 close, the normal fill wrote $13 as yahoo_header. A successful first refresh followed by failed same-night retries can still reach the optional fill.
+- Test: Reject a chart envelope that reports an error as closing-price evidence. A failed attempt must never overwrite a header proved by a successful reply. Add fake-transport coverage for a 200/explicit error with result metadata, along with a clean empty-bar case and the established split/dividend vetoes. Decide separately whether any malformed envelope should veto an earlier header; it cannot authorize a price.
+
+The December 31 gate remains. The December 28 saved probe contained daily bars on both hosts for both sampled tickers, so it did not exercise fallback on a missing bar.
 
 ## Outcome (user)
 
