@@ -126,13 +126,14 @@ def test_a_normal_night_asks_nothing(night, eodhd):  # noqa: F811
     assert e.asked == []
 
 
-def test_a_past_session_is_never_filled(night, eodhd, clock):  # noqa: F811
-    """A Saturday run expects Friday's session: a missed day is not filled in afterwards."""
+def test_a_past_session_is_never_filled(night, eodhd, clock, capsys):  # noqa: F811
+    """A Saturday run expects Friday's session: a missed day is not filled in afterwards, nor even looked at."""
     fri, sat = date(2026, 12, 18), date(2026, 12, 19)
     con, e = seeded(8, 0, fri, THU), eodhd(good(8))
     clock.set(sat, 21)
     night(con, Provider(set()), today=sat)
     assert e.asked == [] and session_rows(con, fri) == []
+    assert "backup" not in capsys.readouterr().out
 
 
 def test_a_run_before_the_close_asks_nothing(night, eodhd, clock):  # noqa: F811
