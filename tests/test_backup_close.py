@@ -1,6 +1,11 @@
 """The backup for a thin night: closes Yahoo left out, from EODHD's free plan, one request a company and 20 a day.
-Every price here is invented, except Apple's around its 2020 split (EODHD's own documentation example)."""
+Every price here is invented: none may be copied from a provider's reply (AGENTS.md)."""
+import fcntl
+import http.client
 import json
+import logging
+import os
+import ssl
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -10,12 +15,20 @@ import pytest
 
 from src import cli, ops
 from src.ingestion import backup_close, prices
-from tests.test_price_coverage import THU, WED, gap, seeded
+from tests.test_price_coverage import THU, WED, gap
+from tests.test_price_coverage import seeded as _seeded
 from tests.test_price_retry import ALL, FULL, Provider, clock, closes, night, one_retry, rows, with_history  # noqa: F401
 from tests.test_prices import yahoo
 
 KEY = "k3y-that-must-not-leak"
 FIVE = {f"T{i}" for i in range(1, 6)}                                 # the companies Yahoo sends on most nights here
+
+
+def seeded(*a):
+    """test_price_coverage's companies, with their closes from Yahoo."""
+    con = _seeded(*a)
+    con.execute("UPDATE prices SET source = 'yahoo'")
+    return con
 
 
 def bar(day, close, adjusted=None, volume=100):
@@ -34,7 +47,7 @@ class Eodhd:
     def __init__(self, answers):
         self.answers, self.asked = answers, []
 
-    def __call__(self, symbol, first, last, until):
+    def __call__(self, symbol, first, last, until, counted):
         self.asked.append(symbol)
         a = self.answers.get(symbol, backup_close.NoAnswer(backup_close.UNKNOWN))
         if isinstance(a, Exception):
@@ -168,7 +181,7 @@ def test_calls_already_made_today_count_and_too_few_left_are_not_wasted(night, e
     """The comparison and the night share one count. Five calls or fewer could only check, not fill."""
     con, e = seeded(100, 0), eodhd(good(100))
     for _ in range(used):
-        backup_close._spend()
+        backup_close._count(1, backup_close.time.time() + 60)
     night(con, Provider(FIVE))
     assert len(e.asked) == asked and len(filled(con)) == max(0, asked - 5)
     assert f"{95 - max(0, asked - 5)} left unfilled" in backup_line(capsys)
@@ -178,18 +191,18 @@ def test_the_count_is_kept_in_a_file_and_starts_again_at_midnight_gmt(monkeypatc
     """EODHD's day, not ours: midnight GMT is 17:00 in Denver, so a comparison at 18:00 and the night at 23:00 share one."""
     at = lambda *a: monkeypatch.setattr(backup_close, "time", type("T", (), {"time": staticmethod(
         lambda: datetime(*a, tzinfo=timezone.utc).timestamp())}))
-    at(2026, 12, 29, 0, 0, 0)
+    at(2026, 12, 29, 0, 1, 1)
     for _ in range(20):
-        backup_close._spend()
+        backup_close._count(1, backup_close.time.time() + 60)
     assert counter.read_text() == "2026-12-29 20\n"
-    at(2026, 12, 29, 23, 59, 59)
+    at(2026, 12, 29, 23, 58, 58)
     assert backup_close.calls_left() == 0
     with pytest.raises(backup_close.CapReached):
-        backup_close._spend()
+        backup_close._count(1, backup_close.time.time() + 60)
     assert counter.read_text() == "2026-12-29 20\n"
-    at(2026, 12, 30, 0, 0, 0)
+    at(2026, 12, 30, 0, 1, 1)
     assert backup_close.calls_left() == 20
-    backup_close._spend()
+    backup_close._count(1, backup_close.time.time() + 60)
     assert counter.read_text() == "2026-12-30 01\n"
 
 
@@ -198,7 +211,7 @@ def test_two_jobs_at_once_cannot_pass_the_cap():
 
     def ask():
         try:
-            done.append(backup_close._spend())
+            done.append(backup_close._count(1, backup_close.time.time() + 60))
         except backup_close.CapReached:
             pass
     ts = [threading.Thread(target=ask) for _ in range(40)]
@@ -269,8 +282,7 @@ def test_the_five_change_from_night_to_night_but_not_within_one(eodhd, clock):  
     con, e = yahoo_tonight(seeded(200, 0), *range(1, 101)), eodhd(good(200))
     picks = []
     for d in (THU, THU, date(2026, 12, 18)):
-        con.execute("UPDATE prices SET price_date = ? WHERE source = 'yahoo'", [d])
-        con.execute("UPDATE prices SET price_date = ? WHERE source = 't'", [WED if d == THU else THU])
+        con.execute("UPDATE prices SET price_date = CASE close_raw WHEN 11 THEN ? ELSE ? END", [d, WED if d == THU else THU])
         del e.asked[:]
         try:
             backup_close.plan(con, d, ["T150"], clock.now + 60)
@@ -450,18 +462,15 @@ def test_the_cutoff_in_the_middle_keeps_what_was_proved(eodhd, clock, monkeypatc
 
 # --- raw closes --------------------------------------------------------------------------------------
 
-BEFORE, AFTER = date(2020, 8, 28), date(2020, 8, 31)                  # Apple's 4-for-1 split took effect on the 31st
-APPLE = [{"date": "2020-08-28", "open": 504.05, "high": 505.77, "low": 498.31, "close": 499.23, "adjusted_close": 120.8638, "volume": 187630000},
-         {"date": "2020-08-31", "open": 127.58, "high": 131, "low": 126, "close": 129.04, "adjusted_close": 124.9626, "volume": 225702700}]
-
-
 def test_eodhds_close_is_the_raw_close_this_project_stores_also_across_a_split(eodhd, clock):  # noqa: F811
-    """As EODHD's API answered on 2026-12-28. Yahoo's own column is split-adjusted, and prices.to_raw undoes that."""
-    eodhd({"AAPL": APPLE})
-    theirs = backup_close.fetch("AAPL", BEFORE, AFTER, clock.now + 60)
-    ours, _ = prices.to_raw(yahoo([("2020-08-28", 124.8075, 187630000.0, 0.0, 0.0), ("2020-08-31", 129.04, 225702700.0, 0.0, 4.0)]))
-    assert {d: b.close for d, b in theirs.items()} == {BEFORE: 499.23, AFTER: 129.04}
-    assert list(ours["close_raw"]) == pytest.approx([499.23, 129.04])
+    """An invented 4-for-1 split on THU, in both providers' form: EODHD's `close` is as traded, Yahoo's column is
+    split-adjusted and prices.to_raw undoes that. That EODHD's `close` is as traded was seen in its demo reply (2026-12-28)."""
+    eodhd({"T1": [bar(WED, 400.0, 100.0), bar(THU, 102.0)]})
+    theirs = backup_close.fetch("T1", WED, THU, clock.now + 60)
+    ours, _ = prices.to_raw(yahoo([(WED.isoformat(), 100.0, 4000.0, 0.0, 0.0), (THU.isoformat(), 102.0, 4000.0, 0.0, 4.0)]))
+    assert {d: b.close for d, b in theirs.items()} == {WED: 400.0, THU: 102.0}
+    assert list(ours["close_raw"]) == pytest.approx([400.0, 102.0])
+    assert backup_close._refuse(theirs, 400.0, WED, THU) == "a split or dividend takes effect"
 
 
 def test_the_stored_close_is_the_raw_one_not_the_adjusted_one(night, eodhd):  # noqa: F811
@@ -501,7 +510,7 @@ def server(monkeypatch):
     s.daemon_threads, s.block_on_close = True, False
     threading.Thread(target=s.serve_forever, daemon=True).start()
     monkeypatch.setenv("EODHD_API_TOKEN", KEY)
-    monkeypatch.setattr(backup_close, "API", f"http://127.0.0.1:{s.server_port}/eod/")
+    monkeypatch.setattr(backup_close, "_connection", lambda: http.client.HTTPConnection("127.0.0.1", s.server_port, timeout=10))
 
     def serve(body, status=200, headers=None, stall=0, drip=0):
         """stall: seconds before the first byte. drip: seconds after each byte of the body."""
@@ -525,7 +534,7 @@ def test_the_request_asks_for_two_days_of_one_company_and_says_nothing_about_the
     seen = server(reply())
     assert backup_close.fetch("BRK-B", WED, THU, soon()) == {WED: (10.0, 10.0, 100), THU: (11.0, 11.0, 100)}
     (path, headers), = seen
-    assert path == f"/eod/BRK-B.US?api_token={KEY}&fmt=json&from=2026-12-16&to=2026-12-17"
+    assert path == f"/api/eod/BRK-B.US?api_token={KEY}&fmt=json&from=2026-12-16&to=2026-12-17"
     assert "Authorization" not in headers and headers["User-Agent"] == "edgar-obsidian-quant research script"
     assert "body@example.com" not in str(headers)
 
@@ -551,9 +560,8 @@ def test_a_refused_request_stops_everything_without_the_key_in_the_error(server,
 
 
 def test_a_request_that_does_not_connect_does_not_name_the_key(monkeypatch):
-    """requests puts the whole address, and so the key, in the text of its own errors."""
     monkeypatch.setenv("EODHD_API_TOKEN", KEY)
-    monkeypatch.setattr(backup_close, "API", "http://127.0.0.1:1/eod/")
+    monkeypatch.setattr(backup_close, "_connection", lambda: http.client.HTTPConnection("127.0.0.1", 1, timeout=10))
     with pytest.raises(backup_close.BackupError) as e:
         backup_close.fetch("T1", WED, THU, soon())
     assert KEY not in repr(e.value) and e.value.__cause__ is None and e.value.__suppress_context__
@@ -584,7 +592,7 @@ def test_no_request_starts_after_the_deadline(server):
 @pytest.mark.parametrize("slow", [{"drip": 0.02}, {"stall": 3}, {"drip": 0.02, "headers": {"Transfer-Encoding": "identity", "Connection": "close"}}],
                          ids=["body", "first byte", "body of unknown length"])
 def test_a_slow_answer_is_given_up_at_the_cutoff_and_nothing_more_is_asked(server, slow):
-    """Codex C2, #144: requests bounds the wait for each byte, not the whole answer. The scheduled lock must not be held for it."""
+    """Codex C2, #144: a socket's timeout bounds the wait for each byte, not the whole answer. The scheduled lock must not be held for it."""
     con = yahoo_tonight(seeded(8, 0), 1, 2, 3, 4, 5)
     before, seen = con.execute("SELECT * FROM prices ORDER BY ALL").fetchall(), server(reply(), **slow)
     threads, began = set(threading.enumerate()), time.time()
@@ -604,3 +612,147 @@ def test_an_answer_that_is_whole_only_after_the_cutoff_is_not_taken(server, monk
     monkeypatch.setattr(backup_close, "_read", lambda *a: (late.append(1), read(*a))[1])
     with pytest.raises(backup_close.BackupError, match="in time"):
         backup_close.fetch("T1", WED, THU, real() + 30)
+
+
+# --- Codex's findings C4 to C7 on Request 2 ------------------------------------------------------------
+
+@pytest.mark.parametrize("day", [WED, THU])
+def test_only_closes_from_yahoo_check_eodhd(eodhd, clock, day):  # noqa: F811
+    """C4: five closes of another source that happen to agree are no check against Yahoo."""
+    con, e = yahoo_tonight(seeded(9, 0), 1, 2, 3, 4, 5), eodhd(good(9))
+    con.execute("UPDATE prices SET source = 'unverified' WHERE price_date = ?", [day])
+    with pytest.raises(backup_close.BackupError, match="only 0 companies"):
+        backup_close.fill(con, THU, ["T6", "T7", "T8"], clock.now + 60)
+    assert e.asked == [] and backup_close.calls_left() == 20 and filled(con) == set()
+
+
+def test_a_previous_close_that_is_not_yahoos_is_no_anchor(eodhd, clock):  # noqa: F811
+    con, e = yahoo_tonight(seeded(9, 0), 1, 2, 3, 4, 5), eodhd(good(9))
+    con.execute("UPDATE prices SET source = 'unverified' WHERE cik = 6")
+    backup_close.fill(con, THU, ["T6", "T7"], clock.now + 60)
+    assert filled(con) == {"T7"} and "T6" not in e.asked
+
+
+@pytest.fixture
+def locked(counter):
+    """The count's file, locked by another job. Call it to let go."""
+    counter.parent.mkdir()
+    f = open(counter, "a+b")
+    fcntl.flock(f, fcntl.LOCK_EX)
+    yield f.close
+    f.close()
+
+
+def test_a_count_in_use_past_the_cutoff_ends_the_wait_and_sends_nothing(server, locked, counter):
+    """C5: the wait for the lock kept the caller past its cutoff, and the request went out once the lock was free."""
+    seen, began = server(reply()), time.time()
+    with pytest.raises(backup_close.BackupError):
+        backup_close.fetch("T1", WED, THU, began + 0.3)
+    with pytest.raises(backup_close.BackupError):
+        backup_close.calls_left(time.time() + 0.3)
+    assert time.time() - began < 1.5
+    locked()
+    time.sleep(0.5)
+    assert seen == [] and counter.read_text() == ""
+
+
+def test_a_night_does_not_wait_past_its_cutoff_to_see_how_many_calls_are_left(server, locked):
+    con, seen, began = yahoo_tonight(seeded(8, 0), 1, 2, 3, 4, 5), server(reply()), time.time()
+    with pytest.raises(backup_close.BackupError):
+        backup_close.fill(con, THU, ["T6"], began + 0.3)
+    assert time.time() - began < 1 and seen == []
+
+
+def test_a_disk_that_hangs_does_not_hold_the_caller_and_nothing_is_sent_late(server, monkeypatch):
+    """C5: the count's own writing has no limit, so it is waited for like the answer."""
+    seen, real = server(reply()), os.fsync
+    monkeypatch.setattr(backup_close.os, "fsync", lambda fd: (time.sleep(0.8), real(fd)))
+    began = time.time()
+    with pytest.raises(backup_close.BackupError):
+        backup_close.fetch("T1", WED, THU, began + 0.3)
+    assert time.time() - began < 0.7
+    time.sleep(1)
+    assert seen == [] and backup_close.calls_left() == 19             # counted, never sent
+
+
+def test_a_connection_that_is_ready_only_after_the_cutoff_sends_nothing(server, monkeypatch):
+    seen, make = server(reply()), backup_close._connection
+
+    def slow():
+        time.sleep(0.6)
+        return make()
+    monkeypatch.setattr(backup_close, "_connection", slow)
+    with pytest.raises(backup_close.BackupError):
+        backup_close.fetch("T1", WED, THU, time.time() + 0.3)
+    time.sleep(0.8)
+    assert seen == []
+
+
+@pytest.fixture
+def gmt(monkeypatch):
+    """gmt(hour, minute, second, day) sets the module's clock; it then runs on by itself."""
+    real, off = time.time, [0.0]
+
+    def set_(h, m, s=0, day=29):
+        off[0] = datetime(2026, 12, day, h, m, s, tzinfo=timezone.utc).timestamp() - real()
+    monkeypatch.setattr(backup_close, "time", type("T", (), {"time": staticmethod(lambda: real() + off[0]), "sleep": staticmethod(time.sleep)}))
+    return set_
+
+
+@pytest.mark.parametrize("pause", ["writing the count", "waiting for the count", "connecting"])
+def test_a_call_counted_before_midnight_is_never_sent_after_it(server, gmt, monkeypatch, counter, pause):
+    """C6: one more than 20 went out on a day, because the first was counted on the day before."""
+    seen, make, sync, lock = server(reply()), backup_close._connection, os.fsync, fcntl.flock
+    gmt(23, 58)
+    over = lambda result=None: (gmt(0, 2, day=30), result)[1]
+    if pause == "writing the count":
+        monkeypatch.setattr(backup_close.os, "fsync", lambda fd: over(sync(fd)))
+    elif pause == "connecting":
+        monkeypatch.setattr(backup_close, "_connection", lambda: over(make()))
+    else:
+        monkeypatch.setattr(backup_close.fcntl, "flock", lambda *a: over(lock(*a)))
+    until = datetime(2026, 12, 30, 1, tzinfo=timezone.utc).timestamp()
+    for _ in range(20 if pause == "waiting for the count" else 21):        # the day is read after the wait: no call is wasted
+        try:
+            backup_close.fetch("T1", WED, THU, until)
+        except backup_close.BackupError:
+            pass
+    monkeypatch.undo()
+    assert len(seen) == 20 and counter.read_text() == "2026-12-30 20\n"
+
+
+@pytest.mark.parametrize("at, sent", [((23, 58, 50), 1), ((23, 59, 10), 0), ((0, 0, 30), 0), ((0, 1, 10), 1)])
+def test_nothing_is_sent_or_counted_within_a_minute_of_midnight(server, gmt, counter, at, sent):
+    """EODHD's clock decides its day, and ours may differ a little from it."""
+    seen = server(reply())
+    gmt(*at)
+    until = datetime(2026, 12, 31, tzinfo=timezone.utc).timestamp()
+    if sent:
+        backup_close.fetch("T1", WED, THU, until)
+    else:
+        with pytest.raises(backup_close.BackupError, match="midnight"):
+            backup_close.fetch("T1", WED, THU, until)
+    assert len(seen) == sent and (counter.read_text()[-3:] == "01\n" if sent else not counter.exists() or counter.read_text() == "")
+
+
+@pytest.mark.parametrize("status", [200, 404, 500, None])
+def test_no_log_shows_the_key_or_the_address_however_much_is_logged(server, monkeypatch, caplog, capfd, status):
+    """C7: urllib3 logs the whole path at DEBUG, also when all goes well, and http.client prints it when told to."""
+    server(reply(), status or 200)
+    if status is None:
+        monkeypatch.setattr(backup_close, "_connection", lambda: http.client.HTTPConnection("127.0.0.1", 1, timeout=10))
+    monkeypatch.setattr(http.client.HTTPConnection, "debuglevel", 1)
+    for name in ("", "urllib3", "urllib3.connectionpool", "requests", "http.client"):
+        caplog.set_level(logging.DEBUG, logger=name)
+    try:
+        backup_close.fetch("T1", WED, THU, soon())
+    except backup_close.BackupError:
+        assert status != 200
+    said = caplog.text + "".join(capfd.readouterr())
+    assert KEY not in said and "api_token" not in said and "/api/eod" not in said
+
+
+def test_the_real_connection_is_encrypted_and_checks_who_answers():
+    c = backup_close._connection()                                    # made, not opened
+    assert isinstance(c, http.client.HTTPSConnection) and (c.host, c.port, c.timeout) == ("eodhd.com", 443, 10)
+    assert c._context.verify_mode == ssl.CERT_REQUIRED and c._context.check_hostname and c._context.get_ca_certs()

@@ -17,25 +17,28 @@ Yahoo's own close replaces the backup's. Rows carry source prices.BACKUP_SOURCE.
 from __future__ import annotations
 
 import fcntl
+import http.client
 import json
 import math
 import os
 import random
 import re
+import ssl
 import threading
 import time
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
-from typing import NamedTuple
+from typing import Callable, NamedTuple
+from urllib.parse import urlencode
 
 import duckdb
 import requests
 
 from src import config
 from src.db.calendar import last_session
-from src.ingestion.prices import BACKUP_SOURCE, universe
+from src.ingestion.prices import BACKUP_SOURCE, SOURCE, universe
 
-API = "https://eodhd.com/api/eod/"
+HOST = "eodhd.com"
 USER_AGENT = "edgar-obsidian-quant research script"        # generic: never the SEC User-Agent
 MAX_BYTES = 100_000                                        # an answer is about 300 bytes
 
@@ -43,6 +46,7 @@ MAX_BYTES = 100_000                                        # an answer is about 
 # every job on this data folder. A day is EODHD's, from midnight GMT: 17:00 in Denver, so the evening is one day.
 DAILY_CALLS = 20
 CALLS = config.DATA_DIR / "eodhd-calls.txt"
+MIDNIGHT = 60                                              # seconds: EODHD's clock decides its day, and ours may differ a little
 
 # Fixed before the first request with a key (2026-12-28). Two closes agree within a cent or 0.1%.
 CONTROLS = 5
@@ -82,13 +86,28 @@ def symbol(ticker: str) -> str | None:
     return s if re.fullmatch(r"[A-Z0-9]+(-[A-Z0-9]+)*", s) else None
 
 
-def _count(add: int) -> int:
-    """Today's calls after adding `add`, kept in CALLS under a lock. A count that cannot be read or is not from
-    today or earlier stops every call, because more than the cap could follow."""
-    today = datetime.fromtimestamp(time.time(), timezone.utc).date()
+def _today() -> date:
+    """EODHD's day. None within MIDNIGHT of its change: a call must be sent on the day it is counted for."""
+    day, after = (datetime.fromtimestamp(time.time() + s, timezone.utc).date() for s in (-MIDNIGHT, MIDNIGHT))
+    if day != after:
+        raise BackupError("too near midnight GMT, when EODHD's day changes")
+    return day
+
+
+def _count(add: int, until: float) -> tuple[date, int]:
+    """Today and its calls after adding `add`, kept in CALLS under a lock that is waited for until `until`. A count that
+    cannot be read or is not from today or earlier stops every call, because more than the cap could follow."""
     CALLS.parent.mkdir(parents=True, exist_ok=True)
     with open(os.open(CALLS, os.O_RDWR | os.O_CREAT, 0o644), "r+b", buffering=0) as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.time() >= until:
+                    raise BackupError("the count of today's calls is in use") from None
+                time.sleep(0.05)
+        today = _today()                                   # under the lock: the wait for it may have crossed midnight
         text, calls = f.read().decode("ascii", "replace"), 0
         if text:
             m = re.fullmatch(r"(\d{4}-\d{2}-\d{2}) (\d{2})\n", text)
@@ -102,32 +121,23 @@ def _count(add: int) -> int:
             f.seek(0)
             f.write(f"{today} {calls:02d}\n".encode())     # always 14 bytes over the old ones: never an empty file on the way
             os.fsync(f.fileno())
-    return calls
+    return today, calls
 
 
-def _spend() -> None:
-    _count(1)
+def _by(until: float, what: str, work: Callable):
+    """work(), given up at `until` (time.time()), as prices._download_until does: neither a disk nor a connection
+    bounds the whole of its work. A thread left behind holds no database connection, nobody reads what it finds, and
+    it sends nothing any more (_get)."""
+    out = {}
 
-
-def calls_left() -> int:
-    return max(0, DAILY_CALLS - _count(0))
-
-
-def fetch(sym: str, first: date, last: date, until: float) -> dict[date, Bar]:
-    """The bars of one symbol from `first` to `last`, in one counted request that is given up at `until`
-    (time.time()), as prices._download_until does: requests bounds the wait for each byte, not the answer. A
-    thread left behind only finishes its request; it holds no database connection and nobody reads what it finds."""
-    what, out = f"EODHD {sym}", {}
-    if time.time() >= until:
-        raise BackupError(f"{what}: no time to ask")
-    _spend()
-
-    def work():
+    def run():
         try:
-            out["bars"] = _read(_get(sym, first, last, until), first, last)
+            out["found"] = work()
         except Exception as e:
             out["error"] = e
-    t = threading.Thread(target=work, daemon=True)
+    if time.time() >= until:
+        raise BackupError(f"{what}: no time to ask")
+    t = threading.Thread(target=run, daemon=True)
     t.start()
     while t.is_alive() and (left := until - time.time()) > 0:
         t.join(min(1, left))        # short: the wall clock can jump
@@ -135,28 +145,55 @@ def fetch(sym: str, first: date, last: date, until: float) -> dict[date, Bar]:
         raise BackupError(f"{what}: no complete answer in time")
     if "error" in out:
         raise out["error"]
-    return out["bars"]
+    return out["found"]
 
 
-def _get(sym: str, first: date, last: date, until: float) -> bytes:
-    """EODHD takes the key only in the address, which requests repeats in its errors: only their type is passed on."""
-    what, body = f"EODHD {sym}", bytearray()
+def calls_left(until: float | None = None) -> int:
+    """Until: 10 seconds from now if not given."""
+    until = until or time.time() + 10
+    return max(0, DAILY_CALLS - _by(until, "the count of today's calls", lambda: _count(0, until))[1])
+
+
+def fetch(sym: str, first: date, last: date, until: float) -> dict[date, Bar]:
+    """The bars of one symbol from `first` to `last`, in one request that is counted first and given up at `until`."""
+    return _by(until, f"EODHD {sym}", lambda: _read(_get(sym, first, last, until, _count(1, until)[0]), first, last))
+
+
+def _connection() -> http.client.HTTPSConnection:
+    return http.client.HTTPSConnection(HOST, timeout=10, context=ssl.create_default_context(cafile=requests.certs.where()))
+
+
+def _get(sym: str, first: date, last: date, until: float, counted: date) -> bytes:
+    """One request, sent only before `until` and on the day it was `counted` for. EODHD takes the key only in the address.
+    `requests` would log that address (urllib3, at DEBUG), repeat it in its errors, and connect and send in one step; http.client
+    logs nothing, follows no redirect, reads no ~/.netrc, and lets the last look at the clock come after connecting."""
+    what, body, c = f"EODHD {sym}", bytearray(), _connection()
+    address = f"/api/eod/{sym}.US?" + urlencode({"api_token": os.environ["EODHD_API_TOKEN"].strip(), "fmt": "json",
+                                                 "from": first.isoformat(), "to": last.isoformat()})
     try:
-        with requests.Session() as s:
-            s.trust_env = False                            # nothing from ~/.netrc
-            with s.get(f"{API}{sym}.US", timeout=(10, 30), allow_redirects=False, stream=True, headers={"User-Agent": USER_AGENT},
-                       params={"api_token": os.environ["EODHD_API_TOKEN"].strip(), "fmt": "json",
-                               "from": first.isoformat(), "to": last.isoformat()}) as r:
-                if r.status_code == 404:
-                    raise NoAnswer(UNKNOWN)
-                if r.status_code != 200:
-                    raise BackupError(f"{what}: HTTP {r.status_code}")
-                for chunk in r.iter_content(1 << 16):
-                    body += chunk
-                    if time.time() >= until or len(body) > MAX_BYTES:
-                        raise BackupError(f"{what}: no complete answer in time, or too large")
-    except requests.RequestException as e:
+        c.set_debuglevel(0)                                # above 0 it prints what it sends
+        c.connect()
+        c.sock.settimeout(30)
+        if _today() != counted:
+            raise BackupError(f"{what}: EODHD's day changed before it was sent")
+        if time.time() >= until:
+            raise BackupError(f"{what}: no time to ask")
+        c.request("GET", address, headers={"User-Agent": USER_AGENT})
+        r = c.getresponse()
+        if r.status == 404:
+            raise NoAnswer(UNKNOWN)
+        if r.status != 200:
+            raise BackupError(f"{what}: HTTP {r.status}")
+        while chunk := r.read1(1 << 16):
+            body += chunk
+            if time.time() >= until or len(body) > MAX_BYTES:
+                raise BackupError(f"{what}: no complete answer in time, or too large")
+        if r.length:                                       # fewer bytes than announced
+            raise BackupError(f"{what}: the answer was cut off")
+    except (OSError, http.client.HTTPException) as e:      # the type only: a message could hold the address
         raise BackupError(f"{what}: {type(e).__name__}") from None
+    finally:
+        c.close()
     return bytes(body)
 
 
@@ -186,7 +223,7 @@ def _stored(con: duckdb.DuckDBPyConnection, day: date, names: dict[int, str]) ->
     and that ticker. `prices` has no key: one with two different closes has none."""
     found: dict[int, set[float]] = {}
     for cik, ticker, close in con.execute(
-            "SELECT cik, ticker, close_raw FROM prices WHERE price_date = ? AND source <> ?", [day, BACKUP_SOURCE]).fetchall():
+            "SELECT cik, ticker, close_raw FROM prices WHERE price_date = ? AND source = ?", [day, SOURCE]).fetchall():
         if names.get(cik) == ticker:
             found.setdefault(cik, set()).add(close)
     return {cik: c for cik, (c, *other) in found.items() if not other and math.isfinite(c) and c > 0}
@@ -225,7 +262,7 @@ def plan(con: duckdb.DuckDBPyConnection, session: date, missing: list[str],
     both = sorted((ours.keys() & tonight.keys()) - split - still)
     if len(both) < CONTROLS:
         raise BackupError(f"only {len(both)} companies with a Yahoo close for both sessions to check against")
-    if (left := calls_left()) <= CONTROLS:
+    if (left := calls_left(until)) <= CONTROLS:
         raise BackupError(f"{left} of {DAILY_CALLS} calls left today, and {CONTROLS} only check")
     for cik in random.Random(session.isoformat()).sample(both, CONTROLS):
         t = names[cik]
