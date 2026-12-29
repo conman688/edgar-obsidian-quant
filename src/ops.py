@@ -229,10 +229,11 @@ def _coverage(steps: list[dict]) -> dict | None:
 
 
 def _coverage_text(c: dict) -> str:
+    from src.ingestion.prices import BACKUP_SOURCE
     if "error" in c:
         return f"not measured, {c['error']}"
     return (f"{c['fresh']:,} of {c['companies']:,} companies have a close for the {c['session']} session, "
-            f"{c['missing']:,} missing" + (f", {c['backup']:,} of them from the backup (massive)" if c.get("backup") else ""))
+            f"{c['missing']:,} missing" + (f", {c['backup']:,} of them from the backup ({BACKUP_SOURCE})" if c.get("backup") else ""))
 
 
 def facts_daily_warnings(con, today: date, started: datetime | None) -> list[str]:

@@ -63,7 +63,7 @@ def night(monkeypatch, clock):
     """Runs the daily's price step on `con` against `provider` (None: the real download and its retries,
     over a patched prices._download); returns (run result, waits in minutes)."""
     real = prices.load
-    monkeypatch.delenv("MASSIVE_API_KEY", raising=False)            # never the backup's real source
+    monkeypatch.delenv("EODHD_API_TOKEN", raising=False)            # never the backup's real source
 
     def go(con, provider, today=THU, argv=("ingest", "prices", "--strict")):
         class Today(date):

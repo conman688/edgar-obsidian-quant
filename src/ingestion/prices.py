@@ -33,7 +33,7 @@ import pandas as pd
 import pyarrow as pa
 
 SOURCE = "yahoo"
-BACKUP_SOURCE = "massive"           # rows added by backup_close, until Yahoo sends its own
+BACKUP_SOURCE = "eodhd"            # rows added by backup_close, until Yahoo sends its own
 HISTORY_START = date(2010, 1, 1)    # 52-week highs for a 2011+ backtest
 REFRESH_OVERLAP = timedelta(days=7)  # re-read the last week to catch late corrections
 EXCHANGES = ("NYSE", "Nasdaq")

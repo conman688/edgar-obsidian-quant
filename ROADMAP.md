@@ -18,7 +18,7 @@ A missed month-end is never filled in later.
 | Open work (`## Order` item) | State | Waits for |
 |---|---|---|
 | Same-night price retry (18) | Live since 12-24; not yet needed, so untried on a thin night | A thin night |
-| Second source for missing closes (19) | Draft #144, off. Not on course: its first real comparison was not clean | By 12-30: Massive's written answer that its terms allow use in the forward benchmark, a clean comparison over five sessions, and Codex's review. Otherwise it stays out |
+| Second source for missing closes (19) | Draft #144, off. EODHD's free plan replaces Massive as the candidate (user, 2026-12-28). It can fill at most 15 closes a night, so it cannot save a really thin one | By 12-30: the comparison with Yahoo over five sessions (written, waits for the user's EODHD key), Codex's review and the user's yes. Otherwise it stays out |
 | Two small Yahoo tests (18) | Approved, waiting | The nights of 12-28 to 12-30 |
 | Three screen data fixes (17) | Planned | The 12-31 record; (b) and (c) also need the user's yes before deploy |
 | Filing-language pilot (20) | Plan and scripts written, download approved | The 12-31 record, saved and checked |
@@ -1808,14 +1808,21 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-24):
     its source and never overwrites a Yahoo close. The forward record's method is unchanged.
     - Merged only if, by 2026-12-30, all three hold; otherwise it stays out and the record runs without it:
       (1) permission, (2) a clean comparison over five past sessions, (3) Codex's review resolved.
-    - Permission is separate from access. The user made the account and key on 2026-12-26, which gives access.
-      Section 5(d) of Massive's market data terms (https://massive.com/legal/market-data-terms-of-service)
-      covers creating or calculating a benchmark, not only publishing one, and the forward record calculates
-      a private one from these closes. The user asked Massive about this use on 2026-12-26; no answer yet.
-    - Comparison so far (2026-12-26, one of five sessions, ten requests): on 12-09 no close filled from Massive
-      differs from Yahoo's. With the companies hidden that Yahoo left out on 12-23, 45 of 2,400 stay empty and
-      12 had no close anyway: 57 missing against 41 allowed. Of the 45, 25 had no trade that day, 14 moved more
-      than 1.5 times, and 6 had no trade the day before. So the backup alone would not have saved that night.
+    - Massive is out (user, 2026-12-27) and its code is removed: on the one session measured, 57 closes were still
+      missing against 41 allowed. Of the 45 it left empty itself, 25 had no trade that day. No more requests go to it.
+    - Candidate now: EODHD's free plan (user, 2026-12-28), one company per call.
+      - Permission, condition (1): its terms (https://eodhd.com/financial-apis/terms-conditions, "Personal Use of
+        Information", read 2026-12-28) say "Non-Professional Users are permitted to store, manipulate, and analyze the data
+        for private, non-commercial purposes." They have no clause on indices, benchmarks or reference prices. Its storage
+        help page says downloads may be kept after cancelling (read by the user, 2026-12-28). They prohibit displaying
+        or redistributing the data, so no EODHD price goes into this public repository.
+      - Its "No warranties" section says prices of stocks among others come from market makers, not exchanges, and may
+        differ from the market price. So five closes Yahoo did send are checked every night first, and all must agree.
+      - Limit: 20 calls a day, from midnight GMT, a 404 included. Five check, so at most 15 closes a night are filled.
+        On 12-22 4,116 were missing and on 12-23 2,412, against 41 allowed: it can save only a night with 42 to 56
+        missing. Its bulk request, the whole market at once, is not in the free plan.
+      - Comparison, condition (2): not run yet. It needs the user's key. The script is written and rehearsed without a request
+        (`~/edgar-obsidian-quant-checks/eodhd-backup-2026-12-28/compare.py`): 20 companies, sessions 12-17 to 12-23.
     - Tiingo is ruled out: its free plan may not store the data, and its terms prohibit using it to
       validate another dataset. Its saved prices were deleted on 2026-12-24.
 20. After the 2026-12-31 record is saved and checked: the filing-language pilot. Question: when a company

@@ -1,79 +1,130 @@
-"""A backup for the closes Yahoo leaves out on a thin night: Massive's daily market summary.
+"""A backup for the closes Yahoo leaves out on a thin night: EODHD's free plan, one company at a time.
 
-Source (docs read 2026-12-24): GET /v2/aggs/grouped/locale/us/market/stocks/{date} returns the close of
-every US stock for one session in one answer; a free key allows 5 requests a minute. Massive says its
-close "usually equals the official close but is calculated separately and can differ", so nothing is
-taken on trust. Each night's answer is used only if it agrees with the closes Yahoo did send, and each
-company's only if its own previous close agrees and tonight's is a plausible next one. A night on which
-Yahoo sent fewer than MIN_TONIGHT closes cannot be checked, so it is not filled.
+Source (docs read and one demo reply seen 2026-12-28): GET /api/eod/{SYMBOL}.US returns a company's daily bars.
+`close` is the price as traded, `adjusted_close` is adjusted for splits and dividends. NYSE and Nasdaq are
+updated within 15 minutes of the close. A free key allows 20 calls a day, so THIS CANNOT REPAIR A REALLY THIN
+NIGHT: CONTROLS calls check EODHD against closes Yahoo did send that night and at most 15 closes are filled,
+while such nights lacked about 2,400 to 4,100 and the month-end record allows 41.
+
+EODHD says its prices "may not be accurate and may differ from the actual market price", so nothing is taken on
+trust. A night is filled only if all CONTROLS agree with Yahoo on both sessions, and a company only if its own
+previous close agrees, it traded, no split or dividend takes effect, and its close is a plausible next one.
 
 It adds a close where a company has no row for the session. It never changes a row, never fills a past
 session, and leaves price_status alone, so the next normal refresh asks Yahoo for the same days and
-Yahoo's own close replaces the backup's. Rows carry source 'massive'.
+Yahoo's own close replaces the backup's. Rows carry source prices.BACKUP_SOURCE.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import math
 import os
+import random
 import re
 import threading
 import time
 from collections import Counter
-from datetime import date, datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import date, datetime, timedelta, timezone
+from typing import NamedTuple
 
 import duckdb
 import requests
 
+from src import config
 from src.db.calendar import last_session
 from src.ingestion.prices import BACKUP_SOURCE, universe
 
-API = "https://api.massive.com/v2/aggs/grouped/locale/us/market/stocks/"
+API = "https://eodhd.com/api/eod/"
 USER_AGENT = "edgar-obsidian-quant research script"        # generic: never the SEC User-Agent
-MAX_BYTES = 20_000_000                                     # an answer is about 1.5 MB
+MAX_BYTES = 100_000                                        # an answer is about 300 bytes
 
-# Fixed before the first request to Massive (2026-12-24; MIN_TONIGHT and MIN_SHARE 2026-12-26, still
-# before it). Two closes agree within a cent or 0.1%.
-MIN_COMPARED = 3000        # companies with both closes for the previous session
-MIN_TONIGHT = 20           # and for tonight's: on the thinnest night so far (2026-12-22) Yahoo sent 50
-MIN_SHARE = 0.9            # and of the companies with a Yahoo close for a session, the share Massive must also have
-MAX_OFF = 0.005            # of those compared, at most this share may disagree (one company is always allowed)
-MAX_FAR = 0.001            # and at most this share by more than FAR
-FAR = 0.02
+# Every request takes one from this count first, whatever comes of it (EODHD bills a 404 too). The file is shared by
+# every job on this data folder. A day is EODHD's, from midnight GMT: 17:00 in Denver, so the evening is one day.
+DAILY_CALLS = 20
+CALLS = config.DATA_DIR / "eodhd-calls.txt"
+
+# Fixed before the first request with a key (2026-12-28). Two closes agree within a cent or 0.1%.
+CONTROLS = 5
 # Not filled when tonight's close is more than this many times the previous one, or less than one over it:
-# that catches a 2-for-1 split Yahoo has not reported yet. In 2026 it would have left out 9 companies on a
-# median night and 25 on the worst; the forward record allows 41 missing.
+# that catches a 2-for-1 split nobody has reported yet.
 MAX_MOVE = 1.5
+
+UNKNOWN = "unknown to EODHD"
 
 
 class BackupError(RuntimeError):
-    """The backup is not used tonight. The text is fixed: it never holds a reply, a URL or the key."""
+    """Nothing more is asked. The text is fixed: it never holds a reply, an address or the key."""
+
+
+class CapReached(BackupError):
+    """Today's calls are used."""
+
+
+class NoAnswer(BackupError):
+    """No usable answer for this one company."""
+
+
+class Bar(NamedTuple):
+    close: float            # as traded
+    adjusted: float
+    volume: float
 
 
 def enabled() -> bool:
-    return bool(os.environ.get("MASSIVE_API_KEY", "").strip())
+    return bool(os.environ.get("EODHD_API_TOKEN", "").strip())
 
 
-def symbol(ticker: str) -> str:
-    """Massive's symbol for SEC's ticker: a share class is BF.B, not BF-B; a preferred share is PCGpA, not PCG-PA
-    (seen 2026-12-26: nine covered companies are priced by one). Units and warrants match nothing and stay empty."""
-    if m := re.fullmatch(r"([A-Z]+)-P([A-Z]?)", ticker):
-        return f"{m[1]}p{m[2]}"
-    return re.sub(r"^([A-Z]+)-([A-Z])$", r"\1.\2", ticker)
+def symbol(ticker: str) -> str | None:
+    """EODHD's symbol for SEC's ticker, without '.US'. Both write a share class or a preferred share with a dash
+    (BRK-B, PCG-PA; EODHD has no BRK.B). None for a ticker of another form: it is not guessed at."""
+    s = ticker.replace(".", "-")
+    return s if re.fullmatch(r"[A-Z0-9]+(-[A-Z0-9]+)*", s) else None
 
 
-def fetch(session: date, adjusted: bool, until: float) -> dict[str, float]:
-    """{symbol: close} for one session, in one request that is given up at `until` (time.time()), as
-    prices._download_until does: requests bounds the wait for each byte, not the answer. A thread left
-    behind only finishes its request; it holds no database connection and nobody reads what it finds."""
-    what, out = f"Massive {session}", {}
+def _count(add: int) -> int:
+    """Today's calls after adding `add`, kept in CALLS under a lock. A count that cannot be read or is not from
+    today or earlier stops every call, because more than the cap could follow."""
+    today = datetime.fromtimestamp(time.time(), timezone.utc).date()
+    CALLS.parent.mkdir(parents=True, exist_ok=True)
+    with open(os.open(CALLS, os.O_RDWR | os.O_CREAT, 0o644), "r+b", buffering=0) as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        text, calls = f.read().decode("ascii", "replace"), 0
+        if text:
+            m = re.fullmatch(r"(\d{4}-\d{2}-\d{2}) (\d{2})\n", text)
+            if not m or date.fromisoformat(m[1]) > today:
+                raise BackupError("the count of today's calls cannot be read")
+            calls = int(m[2]) if date.fromisoformat(m[1]) == today else 0
+        if add:
+            if calls + add > DAILY_CALLS:
+                raise CapReached(f"{calls} of {DAILY_CALLS} calls used today")
+            calls += add
+            f.seek(0)
+            f.write(f"{today} {calls:02d}\n".encode())     # always 14 bytes over the old ones: never an empty file on the way
+            os.fsync(f.fileno())
+    return calls
+
+
+def _spend() -> None:
+    _count(1)
+
+
+def calls_left() -> int:
+    return max(0, DAILY_CALLS - _count(0))
+
+
+def fetch(sym: str, first: date, last: date, until: float) -> dict[date, Bar]:
+    """The bars of one symbol from `first` to `last`, in one counted request that is given up at `until`
+    (time.time()), as prices._download_until does: requests bounds the wait for each byte, not the answer. A
+    thread left behind only finishes its request; it holds no database connection and nobody reads what it finds."""
+    what, out = f"EODHD {sym}", {}
     if time.time() >= until:
         raise BackupError(f"{what}: no time to ask")
+    _spend()
 
     def work():
         try:
-            out["closes"] = _read(_get(session, adjusted, until, what), session, adjusted, what)
+            out["bars"] = _read(_get(sym, first, last, until), first, last)
         except Exception as e:
             out["error"] = e
     t = threading.Thread(target=work, daemon=True)
@@ -84,18 +135,20 @@ def fetch(session: date, adjusted: bool, until: float) -> dict[str, float]:
         raise BackupError(f"{what}: no complete answer in time")
     if "error" in out:
         raise out["error"]
-    return out["closes"]
+    return out["bars"]
 
 
-def _get(session: date, adjusted: bool, until: float, what: str) -> bytes:
-    body = bytearray()
+def _get(sym: str, first: date, last: date, until: float) -> bytes:
+    """EODHD takes the key only in the address, which requests repeats in its errors: only their type is passed on."""
+    what, body = f"EODHD {sym}", bytearray()
     try:
         with requests.Session() as s:
-            s.trust_env = False                            # a ~/.netrc entry would replace the key's header
-            with s.get(API + session.isoformat(), timeout=(10, 30), allow_redirects=False, stream=True,
-                       params={"adjusted": str(adjusted).lower(), "include_otc": "false"},
-                       headers={"Authorization": f"Bearer {os.environ['MASSIVE_API_KEY'].strip()}",
-                                "User-Agent": USER_AGENT}) as r:
+            s.trust_env = False                            # nothing from ~/.netrc
+            with s.get(f"{API}{sym}.US", timeout=(10, 30), allow_redirects=False, stream=True, headers={"User-Agent": USER_AGENT},
+                       params={"api_token": os.environ["EODHD_API_TOKEN"].strip(), "fmt": "json",
+                               "from": first.isoformat(), "to": last.isoformat()}) as r:
+                if r.status_code == 404:
+                    raise NoAnswer(UNKNOWN)
                 if r.status_code != 200:
                     raise BackupError(f"{what}: HTTP {r.status_code}")
                 for chunk in r.iter_content(1 << 16):
@@ -107,74 +160,102 @@ def _get(session: date, adjusted: bool, until: float, what: str) -> bytes:
     return bytes(body)
 
 
-def _read(body: bytes, session: date, adjusted: bool, what: str) -> dict[str, float]:
-    """The closes in a reply that is whole and is what was asked for. A row of another day, without a
-    usable close, or of a symbol listed twice is dropped."""
-    ny = ZoneInfo("America/New_York")
+def _read(body: bytes, first: date, last: date) -> dict[date, Bar]:
+    """The bars in a reply, by day. One that is not what was asked for, or has a value that is no price, is not used at all."""
+    def number(x, least: float) -> float:
+        if type(x) not in (int, float) or not math.isfinite(x) or x < least:
+            raise ValueError
+        return x
     try:
-        d = json.loads(body)
-        found = d["results"]
-        if d["status"] != "OK" or d["adjusted"] is not adjusted or d["resultsCount"] != len(found):
-            raise BackupError(f"{what}: not a complete answer to what was asked")
-        times = Counter(x["T"] for x in found)
-        return {x["T"]: float(x["c"]) for x in found
-                if times[x["T"]] == 1 and type(x.get("c")) in (int, float) and math.isfinite(x["c"]) and x["c"] > 0
-                and datetime.fromtimestamp(x["t"] / 1000, ny).date() == session}
-    except (ValueError, KeyError, TypeError, AttributeError, OverflowError, OSError):
-        raise BackupError(f"{what}: unexpected answer") from None
+        found = json.loads(body)
+        bars = {date.fromisoformat(r["date"]): Bar(number(r["close"], 1e-9), number(r["adjusted_close"], 1e-9), number(r["volume"], 0))
+                for r in found}
+        if not isinstance(found, list) or len(bars) != len(found) or any(not first <= d <= last for d in bars):
+            raise ValueError
+        return bars
+    except (ValueError, KeyError, TypeError):
+        raise NoAnswer("unexpected answer") from None
 
 
 def _agree(ours: float, theirs: float) -> bool:
     return abs(ours - theirs) <= max(0.01, 0.001 * ours) + 1e-9
 
 
-def _check(ours: dict[str, float], theirs: dict[str, float], session: date, at_least: int) -> str:
-    """What the comparison of a session's closes says, or BackupError if there is too little to compare
-    or they do not agree well enough. `ours`: Yahoo's, by Massive's symbol."""
-    both = [(p, theirs[s]) for s, p in ours.items() if s in theirs]
-    differ = [(a, b) for a, b in both if not _agree(a, b)]      # a cent on a penny stock is agreement, also when over FAR
-    off, far = len(differ), sum(abs(a - b) > FAR * a for a, b in differ)
-    if len(both) < max(at_least, MIN_SHARE * len(ours)):
-        raise BackupError(f"only {len(both):,} of {len(ours):,} companies to compare on {session}")
-    said = (f"{off:,} of {len(both):,} companies differ on {session}, {far:,} by over {FAR:.0%} "
-            f"({len(ours):,} had a Yahoo close)")
-    if off > max(1, MAX_OFF * len(both)) or far > MAX_FAR * len(both):
-        raise BackupError(said)
-    return said
-
-
-def _stored(con: duckdb.DuckDBPyConnection, day: date, names: dict[int, str]) -> dict[str, float]:
-    """{Massive's symbol: Yahoo's stored close} for `day`, of the companies in `names` ({cik: ticker}), each
-    under its own CIK and that ticker. `prices` has no key: one with two different closes has none."""
+def _stored(con: duckdb.DuckDBPyConnection, day: date, names: dict[int, str]) -> dict[int, float]:
+    """{cik: Yahoo's stored close} for `day`, of the companies in `names` ({cik: ticker}), each under its own CIK
+    and that ticker. `prices` has no key: one with two different closes has none."""
     found: dict[int, set[float]] = {}
     for cik, ticker, close in con.execute(
             "SELECT cik, ticker, close_raw FROM prices WHERE price_date = ? AND source <> ?", [day, BACKUP_SOURCE]).fetchall():
         if names.get(cik) == ticker:
             found.setdefault(cik, set()).add(close)
-    return {symbol(names[cik]): c for cik, (c, *other) in found.items() if not other and math.isfinite(c) and c > 0}
+    return {cik: c for cik, (c, *other) in found.items() if not other and math.isfinite(c) and c > 0}
+
+
+def _refuse(bars: dict[date, Bar], ours: float, prev: date, session: date) -> str | None:
+    """Why EODHD's close for the session is not used for a company whose stored previous close is `ours`."""
+    if session not in bars:
+        return "no close for the session"
+    if prev not in bars:
+        return "no close for the previous session"
+    a, b = bars[prev], bars[session]
+    if not b.volume:
+        return "no trade that day"
+    if not _agree(ours, a.close):
+        return "previous close differs from Yahoo's"
+    # Between two days without a split or dividend, adjusted / close stays the same but for the 4 decimals it is given in.
+    if abs(a.adjusted - a.close * b.adjusted / b.close) > 1e-4 * (1 + a.close / b.close):
+        return "a split or dividend takes effect"
+    return None if 1 / MAX_MOVE <= b.close / ours <= MAX_MOVE else f"moved more than {MAX_MOVE} times"
 
 
 def plan(con: duckdb.DuckDBPyConnection, session: date, missing: list[str],
          until: float) -> tuple[list[tuple[int, str, date, float]], str]:
-    """The closes to add for `missing` (tickers from ops.closes), and what the comparison showed. Two
-    requests. The previous session is asked for split-adjusted: a split that takes effect tonight then
-    makes the company's previous close disagree, and it is left out."""
+    """The closes to add for `missing` (tickers from ops.closes, asked for in that order while calls are left), and
+    what was left out and why. BackupError when EODHD does not prove itself on tonight's CONTROLS first."""
     prev = last_session(session - timedelta(days=1))
-    before, now = fetch(prev, True, until), fetch(session, False, until)
     covered = universe(con)
     shared = Counter(symbol(t) for _, t, _ in covered)      # two companies under one symbol: which is meant is unknown
-    names = {cik: t for cik, t, _ in covered if shared[symbol(t)] == 1}
+    names = {cik: t for cik, t, _ in covered if symbol(t) and shared[symbol(t)] == 1}
     ours, tonight = _stored(con, prev, names), _stored(con, session, names)
-    said = _check(ours, before, prev, MIN_COMPARED) + "; " + _check(tonight, now, session, MIN_TONIGHT)
-    taken = {c for (c,) in con.execute("SELECT cik FROM prices WHERE price_date = ? UNION "
-                                       "SELECT cik FROM splits WHERE ex_date = ?", [session, session]).fetchall()}
-    rows, wanted = [], set(missing)
-    for cik, t in names.items():
-        s = symbol(t)
-        if (t in wanted and cik not in taken and s in ours and s in now and s in before
-                and _agree(ours[s], before[s]) and 1 / MAX_MOVE <= now[s] / ours[s] <= MAX_MOVE):
-            rows.append((cik, t, session, now[s]))
-    return rows, said
+    split = {c for (c,) in con.execute("SELECT cik FROM splits WHERE ex_date = ?", [session]).fetchall()}
+    taken = split | {c for (c,) in con.execute("SELECT cik FROM prices WHERE price_date = ?", [session]).fetchall()}
+    still = {c for (c,) in con.execute("SELECT cik FROM prices WHERE price_date IN (?, ?) AND volume_raw = 0", [prev, session]).fetchall()}
+
+    both = sorted((ours.keys() & tonight.keys()) - split - still)
+    if len(both) < CONTROLS:
+        raise BackupError(f"only {len(both)} companies with a Yahoo close for both sessions to check against")
+    if (left := calls_left()) <= CONTROLS:
+        raise BackupError(f"{left} of {DAILY_CALLS} calls left today, and {CONTROLS} only check")
+    for cik in random.Random(session.isoformat()).sample(both, CONTROLS):
+        t = names[cik]
+        try:
+            bars = fetch(symbol(t), prev, session, until)
+        except NoAnswer as e:
+            raise BackupError(f"{t}, asked to check against: {e}") from None
+        if not all(d in bars and _agree(c[cik], bars[d].close) for d, c in ((prev, ours), (session, tonight))):
+            raise BackupError(f"{t}: EODHD does not have Yahoo's closes for {prev} and {session}")
+
+    cik_of = {t: cik for cik, t in names.items()}
+    wanted = [(cik_of[t], t) for t in missing if t in cik_of and cik_of[t] in ours and cik_of[t] not in taken]
+    rows, out, stopped = [], {}, ""
+    for i, (cik, t) in enumerate(wanted):
+        try:
+            bars = fetch(symbol(t), prev, session, until)
+            why = _refuse(bars, ours[cik], prev, session)
+        except NoAnswer as e:
+            why = str(e)
+        except BackupError as e:
+            stopped = f"{len(wanted) - i:,} not asked: {e}"
+            break
+        if why:
+            out.setdefault(why, []).append(t)
+        else:
+            rows.append((cik, t, session, bars[session].close))
+    said = [f"{CONTROLS} of {CONTROLS} agree with Yahoo on both sessions"]
+    said += [f"{len(ts)} {why} ({', '.join(ts)})" for why, ts in out.items()]
+    said += [f"{n:,} not eligible"] if (n := len(missing) - len(wanted)) else []
+    return rows, "; ".join(said + [stopped] * bool(stopped))
 
 
 def fill(con: duckdb.DuckDBPyConnection, session: date, missing: list[str], until: float) -> str:
@@ -189,4 +270,5 @@ def fill(con: duckdb.DuckDBPyConnection, session: date, missing: list[str], unti
         except BaseException:
             con.rollback()
             raise
-    return f"{len(rows):,} of {len(missing):,} missing closes added from {BACKUP_SOURCE} ({said})"
+    return (f"{len(rows):,} of {len(missing):,} missing closes added from {BACKUP_SOURCE}, "
+            f"{len(missing) - len(rows):,} left unfilled ({said})")

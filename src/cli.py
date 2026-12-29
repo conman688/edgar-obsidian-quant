@@ -172,7 +172,7 @@ PRICE_RETRY_WAITS = (10, 20, 30, 30)
 # Local time at which the retries stop, whatever they are doing. `run forward` waits for the daily's lock
 # until 23:30, and facts-daily and sync-vault still follow (185 s at most in December's runs).
 PRICE_RETRY_UNTIL = clock_time(23, 0)
-# The backup asks last, so it may finish a little later: two requests, 30 s each at most without a byte.
+# The backup asks last, so it may finish a little later: at most 20 small requests, all given up at this time.
 BACKUP_UNTIL = clock_time(23, 10)
 
 
@@ -210,7 +210,7 @@ def _retry_missing_closes(con, today: date, before: dict) -> None:
 
 def _fill_missing_closes(con, today: date) -> None:
     """Last, if more than ops.PRICE_GAP still lack the session's close: add the missing ones from the
-    backup source (src/ingestion/backup_close.py). Off without MASSIVE_API_KEY. Only for a session of
+    backup source (src/ingestion/backup_close.py). Off without EODHD_API_TOKEN. Only for a session of
     today that is over, so a missed day is never filled in later. Like the retries it can only add: any
     problem leaves the night as Yahoo left it."""
     from src.db.calendar import last_session, session_over
@@ -218,6 +218,7 @@ def _fill_missing_closes(con, today: date) -> None:
     if (not backup_close.enabled() or last_session(today) != today
             or not session_over(today, datetime.fromtimestamp(time.time(), timezone.utc))):
         return
+    missing: list[str] = []
     try:
         cover, missing = ops.closes(con, today)
         if cover is None or not ops.thin(cover):
@@ -225,9 +226,9 @@ def _fill_missing_closes(con, today: date) -> None:
         said = backup_close.fill(con, today, missing, datetime.combine(today, BACKUP_UNTIL).timestamp())
         print(f"prices: backup: {said}", flush=True)
     except backup_close.BackupError as e:
-        print(f"prices: backup not used: {e}", flush=True)
+        print(f"prices: backup not used, {len(missing):,} left unfilled: {e}", flush=True)
     except Exception as e:                      # the type only: a message could hold the request
-        print(f"prices: backup not used: {type(e).__name__}", flush=True)
+        print(f"prices: backup not used, {len(missing):,} left unfilled: {type(e).__name__}", flush=True)
 
 
 def ingest_prices(con, args) -> None:
