@@ -1,5 +1,5 @@
 # Review: FIX closes from the header of Yahoo's replies
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -170,6 +170,15 @@ Code 88ff489869bd7cc9e7f2c33b29f6b30264b45ee0. The finding is right; its tests f
 - Tests: 112 in the file and 329 in the other price, daily and forward files, all pass. Five deliberate breaks, all noticed.
 - **What this rests on:** yfinance logging each reply it refuses, in its present form (1.7.0). The check of `chart.error` stays as a second guard.
 - No live data and no request. Off by default, a draft, and behind the December 31 gate as before.
+
+## Re-check, round 4 (Codex)
+
+Exact head `2a0103911e66ba6352c45dd57e04e02598a95acd`, code `88ff489869bd7cc9e7f2c33b29f6b30264b45ee0`. All 112 supplied reply-close cases, the six-case independent replay, and three standard price retry and no-data regressions passed offline.
+
+- **C6, agree.** The installed yfinance 1.7.0 reports the empty quote as no data. The attempt now discards that header before handing observations to the fill. The independent replay left the gap open when no earlier header existed and kept $11 when an earlier good reply existed. The null-quote and multiline refusal cases passed. The no-data response still takes one request, and real errors retain the existing retry behavior.
+- The valid null-bar control filled $13. Split and dividend evidence from failed replies still vetoed an earlier header in separate cases. This check used invented replies and in-memory prices. The filter relies on the per-ticker failure log format of the pinned yfinance version.
+
+The review is resolved. The feature remains off and the December 31 record gate still applies.
 
 ## Outcome (user)
 
