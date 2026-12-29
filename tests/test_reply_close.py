@@ -178,6 +178,54 @@ def test_a_dividend_that_was_stored_does_not_keep_the_close_out(night, on):
     assert con.execute("SELECT count(*) FROM dividends").fetchall() == [(1,)] and filled(con)["T50"] == 11.0
 
 
+TUE = date(2026, 12, 15)
+
+
+@pytest.mark.parametrize("later", [0.9, 0.05], ids=["raised", "halved"])
+def test_a_dividend_with_another_amount_than_the_stored_one_leaves_the_gap(night, on, capsys, later):
+    """Codex C4: $0.90 in an answer set aside passed for the $0.10 that is stored, because only the date was compared."""
+    con = seeded(100, 0)
+    says = lambda amount: [(WED.isoformat(), 10.0, 100.0, 0.0, 0.0), (THU.isoformat(), NAN, 0.0, amount, 0.0)]
+    night(con, reporting(Provider(), says(0.1), says(later), says(0.1)))
+    assert con.execute("SELECT amount_raw FROM dividends").fetchall() == [(0.1,)] and set(filled(con)) == set(T[30:]) - {"T50"}
+    assert "1 a split or dividend that is not stored" in capsys.readouterr().out
+
+
+def test_dividends_are_compared_as_paid_not_as_adjusted_for_a_later_split(night, on):
+    """Yahoo gives half of Tuesday's $0.10 once Wednesday's 2-for-1 is in; $0.10 is what is stored."""
+    con = seeded(100, 0)
+    night(con, reporting(Provider(), [(TUE.isoformat(), 9.0, 100.0, 0.05, 0.0), (WED.isoformat(), 10.0, 100.0, 0.0, 2.0)]))
+    assert con.execute("SELECT amount_raw FROM dividends").fetchall() == [(0.1,)] and filled(con)["T50"] == 11.0
+
+
+def expiring(monkeypatch, clock, retry):
+    """prices._download for a thin night whose first retry runs into the deadline: `retry(headers)` is what came before it."""
+    p, asks = Provider(T50=Header(7.5, at(THU))), []
+
+    def download(tickers, start, headers=None):
+        asks.append(tickers)
+        if len(asks) <= 2:                                          # two batches: the first refresh
+            return p(tickers, start, headers=headers)
+        retry(headers)
+        clock.now = at(THU, 23).timestamp() + 2 * 3600 + 1          # 23:00 Mountain has passed
+        return {}
+    monkeypatch.setattr(prices, "_download", download)
+    return asks
+
+
+def test_a_split_that_came_before_the_deadline_counts_although_its_batch_ran_out_of_time(night, on, clock, monkeypatch, capsys):
+    """Codex C3: another ticker kept the batch open, the split was lost with it, and $7.50 was stored beside a $10 close."""
+    def retry(headers):
+        headers.report("T50", {prices.action("split", THU, 4 / 3)})
+        headers["T51"] = Header(12.0, at(THU))
+    asks = expiring(monkeypatch, clock, retry)
+    con = seeded(100, 0)
+    night(con, None)
+    out = capsys.readouterr().out
+    assert len(asks) == 3 and set(filled(con)) == set(T[30:]) - {"T50"} and "1 a split or dividend that is not stored" in out
+    assert filled(con)["T51"] == 11.0                               # its header is not taken: it may have come too late
+
+
 def test_a_split_that_day_is_left_out(night, on, capsys):
     con = seeded(100, 0)
     con.execute("INSERT INTO splits VALUES (50, ?, 1.2, 'yahoo')", [THU])
@@ -317,6 +365,8 @@ def web(monkeypatch):
         def get(self, url, **k):
             asked.append(url)
             body = answers[url.split("/v8/finance/chart/")[1]]
+            if callable(body):
+                body = body()
             if isinstance(body, Exception):
                 raise body
             text = body if isinstance(body, str) else json.dumps(body)
@@ -365,6 +415,12 @@ EVENTS = {"splits": {"1": {"date": int(at(THU, 9, 30, 0).timestamp()), "numerato
           "dividends": {"1": {"date": int(at(WED, 9, 30, 0).timestamp()), "amount": 0.1}}}
 
 
+def with_events(events, *a, **k):
+    r = reply(*a, **k)
+    r["chart"]["result"][0]["events"] = events
+    return r
+
+
 @pytest.mark.parametrize("until", [None, 60])
 def test_the_splits_and_dividends_of_a_reply_are_kept_even_when_yfinance_gives_no_frame(web, until):
     """Codex C2: with no close at all in the reply its split is in no frame."""
@@ -376,7 +432,7 @@ def test_the_splits_and_dividends_of_a_reply_are_kept_even_when_yfinance_gives_n
     web.answers |= {"T1": some, "T2": none, "T3": reply("T3")}
     heads = Headers()
     frames = prices._download_with_retry(["T1", "T2", "T3"], WED, until=until and time.time() + until, headers=heads)
-    both = {("split", THU, 1.333333), ("dividend", WED, None)}
+    both = {("split", THU, 1.333333), ("dividend", WED, 0.133333)}      # as paid: before the split
     assert "T2" not in frames and set(heads) == {"T1", "T2", "T3"}
     assert heads.actions == {"T1": both, "T2": both, "T3": set()} and prices.reported(frames["T1"]) == both
 
@@ -384,10 +440,10 @@ def test_the_splits_and_dividends_of_a_reply_are_kept_even_when_yfinance_gives_n
 def test_actions_add_up_over_the_replies_of_a_night():
     night, later = Headers(), Headers()
     night.report("T1", {("split", THU, 2.0)})
-    later.report("T1", {("dividend", THU, None)})
+    later.report("T1", {("dividend", THU, 0.1)})
     later["T1"] = Header(11.0, at(THU))
-    night.take(later)
-    assert night == {"T1": Header(11.0, at(THU))} and night.actions == {"T1": {("split", THU, 2.0), ("dividend", THU, None)}}
+    night.note(later)
+    assert night == {} and night.actions == {"T1": {("split", THU, 2.0), ("dividend", THU, 0.1)}}
 
 
 def test_a_ticker_that_failed_has_no_header(web, clock):
@@ -413,3 +469,62 @@ def test_a_header_from_a_reply_that_came_too_late_is_not_used(monkeypatch):
         prices._download_until(["T1"], WED, time.time() + 0.2, heads)
     release.set()
     assert done.wait(10) and heads == {}
+
+
+def test_a_deadline_keeps_the_actions_that_came_but_no_header_and_waits_for_nobody(web):
+    """Codex C3, over the real yfinance: T1 answers at once, T2 only when the test is over."""
+    import threading, time
+    release = threading.Event()
+    web.answers |= {"T1": with_events(EVENTS, regularMarketPrice=7.5), "T2": lambda: release.wait(30) and reply("T2")}
+    heads, began = Headers(), time.time()
+    heads["T1"] = Header(11.0, at(THU))
+    try:
+        with pytest.raises(prices.OutOfTime):
+            prices._download_until(["T1", "T2"], WED, began + 1.5, heads)
+        assert time.time() - began < 4
+        assert heads == {"T1": Header(11.0, at(THU))} and heads.actions["T1"] == {("split", THU, 1.333333), ("dividend", WED, 0.133333)}
+    finally:
+        release.set()
+
+
+@pytest.mark.parametrize("until", [None, 60])
+def test_a_batch_that_fails_as_a_whole_keeps_the_actions_that_came(monkeypatch, until):
+    import time
+
+    def fails(tickers, start, headers=None):
+        headers["T1"] = Header(7.5, at(THU))
+        headers.report("T1", {prices.action("split", THU, 4 / 3)})
+        raise RuntimeError("rate limited")
+    monkeypatch.setattr(prices, "_download", fails)
+    heads = Headers()
+    with pytest.raises(RuntimeError):
+        prices._download_until(["T1"], WED, until and time.time() + until, heads)
+    assert heads == {} and heads.actions == {"T1": {("split", THU, 1.333333)}}
+
+
+def test_two_dividends_of_one_day_are_one_as_in_the_frame(web):
+    stamp = int(at(WED, 9, 30, 0).timestamp())
+    web.answers["T1"], heads = with_events({"dividends": {"1": {"date": stamp, "amount": 0.1}, "2": {"date": stamp + 1, "amount": 0.5}}}), Headers()
+    frames = prices._download_with_retry(["T1"], WED, headers=heads)
+    assert heads.actions["T1"] == {("dividend", WED, 0.6)} == prices.reported(frames["T1"])
+
+
+def test_a_dividend_on_the_day_of_a_split_is_the_same_in_the_reply_and_the_frame(web):
+    day = {"date": int(at(WED, 9, 30, 0).timestamp())}
+    web.answers["T1"], heads = with_events({"splits": {"1": {**day, "numerator": 2, "denominator": 1}}, "dividends": {"1": {**day, "amount": 0.1}}}), Headers()
+    frames = prices._download_with_retry(["T1"], WED, headers=heads)
+    assert heads.actions["T1"] == {("split", WED, 2.0), ("dividend", WED, 0.1)} == prices.reported(frames["T1"])
+
+
+@pytest.mark.parametrize("events", [{"splits": {"1": {"date": 1, "numerator": 4, "denominator": 0}}}, {"splits": {"1": {"date": 1}}}, {"dividends": {"1": {"date": 1}}},
+                                    {"dividends": {"1": {"date": 1, "amount": None}}}, {"dividends": {"1": {"date": 1, "amount": NAN}}}, {"splits": [1]}, "text"])
+def test_an_action_that_cannot_be_read_keeps_the_close_out(monkeypatch, events):
+    """The header of an earlier reply must not be used as if this one had said nothing."""
+    r = SimpleNamespace(status_code=200, json=lambda: with_events(events, "T50"))
+    monkeypatch.setattr("yfinance.multi.new_session", lambda: SimpleNamespace(get=lambda url: r))
+    con, heads = seeded(100, 0), Headers()
+    con.executemany("INSERT INTO prices VALUES (?, ?, ?, 11, NULL, 'yahoo')", [(i, f"T{i}", THU) for i in range(1, 31)])
+    heads.update({t: Header(11.0, at(THU)) for t in T})
+    reply_close.session(heads).get("https://query2.finance.yahoo.com/v8/finance/chart/T50")
+    said = reply_close.fill(con, THU, T[30:], heads, at(THU, 21))
+    assert set(filled(con)) == set(T[30:]) - {"T50"} and "1 a split or dividend that is not stored" in said

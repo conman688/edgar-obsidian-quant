@@ -10,7 +10,8 @@ EOQ_REPLY_CLOSE=1, and nothing is taken on trust. The night's headers are used o
 bars Yahoo did send that night, and a company's only if its last regular trade is of that session, within
 CLOSING of its close, and the price is a plausible next one. A header stuck earlier in the day cannot be told
 from a stock that stopped trading then, so both are left out. So is a company for which any reply of the night
-reported a split or dividend that is not stored: a retry's answer set aside takes its actions with it (Codex C2, #157).
+reported a split or dividend that is not stored with that amount, or one that cannot be read: a retry's answer set aside
+takes its actions with it (Codex C2 to C4, #157).
 
 It adds a close where a company has no row for the session. It never changes a row, never fills a past
 session, and leaves price_status alone, so the next refresh asks for the same days and Yahoo's own bar
@@ -19,6 +20,7 @@ replaces the header's close (a day that answer leaves out goes, as any close doe
 from __future__ import annotations
 
 import math
+import threading
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from typing import NamedTuple
@@ -40,6 +42,7 @@ MAX_MOVE = 1.5
 # NYSE's and Nasdaq's closing auctions both run at the close (NBER conference paper f145281, section 2). How late their
 # prints can come was in no source found, so this is a choice, fixed 2026-12-28; a later one is left out and counted.
 CLOSING = timedelta(minutes=5)
+UNREADABLE = action("unreadable", date.max, 0)      # a reply's splits and dividends could not be read: never stored, so it keeps the close out
 
 
 class Header(NamedTuple):
@@ -54,14 +57,18 @@ class Headers(dict):
     def __init__(self):
         super().__init__()
         self.actions: dict[str, set[tuple]] = {}
+        self.lock = threading.Lock()        # the replies of a batch come in threads, and one given up may still be reporting
 
     def report(self, ticker: str, actions: set[tuple]) -> None:
-        self.actions.setdefault(ticker, set()).update(actions)
+        with self.lock:
+            self.actions[ticker] = self.actions.get(ticker, set()) | actions
 
-    def take(self, other: Headers) -> None:
-        self.update(other)
-        for ticker, actions in other.actions.items():
-            self.report(ticker, actions)
+    def note(self, other: Headers) -> None:
+        """Adds the actions of `other` so far, not its headers."""
+        with other.lock:
+            actions = dict(other.actions)
+        for ticker, found in actions.items():
+            self.report(ticker, found)
 
 
 class NotUsed(RuntimeError):
@@ -74,10 +81,24 @@ def _day(stamp: int) -> datetime:
 
 def _actions(result: dict) -> set[tuple]:
     """The splits and dividends of a chart reply. Read here too, not only from the frames: yfinance gives no frame, and so
-    no split, when every close of the reply is empty."""
-    events = result.get("events") or {}
-    return {action("split", _day(e["date"]).date(), e["numerator"] / e["denominator"]) for e in (events.get("splits") or {}).values()} \
-        | {action("dividend", _day(e["date"]).date()) for e in (events.get("dividends") or {}).values()}
+    no split, when every close of the reply is empty. Two of one day are one, as in the frames. Dividends come
+    adjusted for the later splits of the same reply, and are turned back to dollars as paid, as prices.to_raw does."""
+    def by_day(kind: str, value) -> dict[date, list[float]]:
+        out: dict[date, list[float]] = {}
+        for e in (events.get(kind) or {}).values():
+            x = float(value(e))
+            if not (math.isfinite(x) and x > 0):
+                raise ValueError(f"not a {kind} amount")
+            out.setdefault(_day(e["date"]).date(), []).append(x)
+        return out
+    try:
+        events = result.get("events") or {}
+        splits = {d: math.prod(x) for d, x in by_day("splits", lambda e: e["numerator"] / e["denominator"]).items()}
+        return {action("split", d, r) for d, r in splits.items()} \
+            | {action("dividend", d, sum(x) * math.prod(r for ex, r in splits.items() if ex > d))
+               for d, x in by_day("dividends", lambda e: e["amount"]).items()}
+    except (LookupError, ValueError, TypeError, AttributeError, OverflowError, OSError, ZeroDivisionError):
+        return {UNREADABLE}
 
 
 def _header(ticker: str, result: dict) -> Header | None:
@@ -142,9 +163,9 @@ def plan(con: duckdb.DuckDBPyConnection, day: date, missing: list[str],
     split = {c for (c,) in con.execute("SELECT cik FROM splits WHERE ex_date = ?", [day]).fetchall()}
     since = day - 2 * REFRESH_OVERLAP            # as far back as prices.stored
     known: dict[int, set[tuple]] = {}
-    for cik, kind, d, ratio in con.execute("SELECT cik, 'split', ex_date, ratio FROM splits WHERE ex_date >= $since UNION ALL "
-                                           "SELECT cik, 'dividend', ex_date, NULL FROM dividends WHERE ex_date >= $since", {"since": since}).fetchall():
-        known.setdefault(cik, set()).add(action(kind, d, ratio))
+    for cik, kind, d, amount in con.execute("SELECT cik, 'split', ex_date, ratio FROM splits WHERE ex_date >= $since UNION ALL "
+                                           "SELECT cik, 'dividend', ex_date, amount_raw FROM dividends WHERE ex_date >= $since", {"since": since}).fetchall():
+        known.setdefault(cik, set()).add(action(kind, d, amount))
     stored = {c for (c,) in con.execute("SELECT cik FROM prices WHERE price_date = ?", [day]).fetchall()}
 
     def refuse(cik: int, t: str) -> str | None:

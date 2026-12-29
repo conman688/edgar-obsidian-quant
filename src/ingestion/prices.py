@@ -112,16 +112,17 @@ def universe(con: duckdb.DuckDBPyConnection, exchanges: tuple[str, ...] = EXCHAN
     return rows
 
 
-def action(kind: str, day: date, ratio: float | None = None) -> tuple:
-    """A split (with its ratio) or a dividend, so that a reported one can be compared with a stored one."""
-    return kind, day, ratio and round(ratio, 6)
+def action(kind: str, day: date, amount: float) -> tuple:
+    """A split (its ratio) or a dividend (dollars a share as paid, like dividends.amount_raw), so that a reported one can
+    be compared with a stored one."""
+    return kind, day, round(amount, 6)
 
 
 def reported(df: pd.DataFrame) -> set[tuple]:
     """The splits and dividends in one ticker's frame."""
-    splits, dividends = df["Stock Splits"], df["Dividends"]
-    return {action("split", d.date(), float(r)) for d, r in splits[splits > 0].items()} \
-        | {action("dividend", d.date()) for d in dividends.index[dividends > 0]}
+    raw, ratios = to_raw(df)
+    return {action("split", d.date(), float(r)) for d, r in ratios.items()} \
+        | {action("dividend", d.date(), float(v)) for d, v in raw["dividend_raw"].items() if v > 0}
 
 
 def to_raw(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
@@ -212,14 +213,22 @@ def _download_until(tickers: list[str], start: date, until: float | None,
     """_download, given up at `until`: yfinance bounds each request, not the batch. Not asked from then
     on (a backoff can oversleep: the Mac slept), and a reply or an error that is not in by then is not
     taken. The thread left behind only finishes its requests; it holds no database connection, and what
-    it still collects does not reach `headers`."""
-    seen = type(headers)() if headers is not None else None
-    ask = _download if headers is None else functools.partial(_download, headers=seen)
+    it still collects does not reach `headers`. The splits and dividends that came in time do, also when the
+    batch runs out of time or fails: they can only keep a close out (Codex C3, #157)."""
+    if headers is None:
+        return _ask_until(_download, tickers, start, until)
+    seen = type(headers)()
+    try:
+        frames = _ask_until(functools.partial(_download, headers=seen), tickers, start, until)
+    finally:
+        headers.note(seen)
+    headers.update(seen)
+    return frames
+
+
+def _ask_until(ask: Callable, tickers: list[str], start: date, until: float | None) -> dict[str, pd.DataFrame | TickerError]:
     if until is None:
-        frames = ask(tickers, start)
-        if headers is not None:
-            headers.take(seen)
-        return frames
+        return ask(tickers, start)
     if time.time() >= until:
         raise OutOfTime(f"no time to ask for {len(tickers)} tickers")
     out: dict = {}
@@ -237,8 +246,6 @@ def _download_until(tickers: list[str], start: date, until: float | None,
         raise OutOfTime(f"no answer for {len(tickers)} tickers in time")
     if "error" in out:
         raise out["error"]
-    if headers is not None:
-        headers.take(seen)
     return out["frames"]
 
 
