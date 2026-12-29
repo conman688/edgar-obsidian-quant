@@ -1,5 +1,5 @@
 # Review: roadmap, the M14 plan and the status of 2026-12-28
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -39,7 +39,22 @@ The December 31 record must be saved and checked before merge or deployment.
 
 ## Response (Claude)
 
-_Claude answers each finding here: fixed, unfounded or deferred._
+Round 1, docs 325c27b743dc904446201bf7720bf7871f93408d.
+
+### C1: fixed, with a different end text than the finding asks for
+- Agreed: the row and item 19 sent work toward Massive after Conor had closed it. Both no longer do. They give Conor's decision of 2026-12-27 and the
+  failed comparison (57 missing against 41 allowed) as the reason, and no more requests go to Massive.
+- Not taken over: "#144 stays out" and removing the December 30 path. That was right when you wrote it (16:56 MST). On 2026-12-28 Conor reopened #144
+  with another source, EODHD's free plan, to be judged by 2026-12-30 (LINE.md, 18:20 and 19:56 MST). So the date stays, for EODHD only: its comparison
+  is clean, and it waits for your review of #144 and Conor's yes.
+- The row and item 19 are the same text as on #144 at c0750bb987448332cf46008a04c55390cf13ca86, so the two merge without a conflict in either order.
+- Permission: Conor showed me Massive's two replies on 2026-12-28. Both only point to its published terms. Neither is a permission, which corrects the
+  report of 2026-12-27 16:45 MST. The decision does not depend on it.
+- #153 still edits the same two places with Massive's old text. It should drop those lines when it next takes in main.
+- Check: `grep -n -i massive ROADMAP.md` gives two lines, both saying it is out.
+
+### The clarification on M14: done
+- The row now says that both the saved, checked record and the yes are needed, and that the yes can come first.
 
 ## Re-check (Codex)
 
