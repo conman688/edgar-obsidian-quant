@@ -457,6 +457,12 @@ def test_a_ticker_that_failed_has_no_header(web, clock):
 BAD = {"code": "Bad Request", "description": "Data doesn't exist for startDate"}
 
 
+EMPTY = {       # an error of null, and no bars: yfinance calls the first "possibly delisted; no price data found"
+    "empty quote": lambda r: r["indicators"].update(quote=[{}]), "null quote": lambda r: r["indicators"].update(quote=[None]),
+    "no quote": lambda r: r["indicators"].update(quote=[]), "no indicators": lambda r: r.pop("indicators"),
+    "no closes": lambda r: r["indicators"]["quote"][0].pop("close"), "no days": lambda r: r.pop("timestamp")}
+
+
 def failed(how, symbol="T50", events=None, **meta):
     """A chart reply with a price in its header that is no answer: Yahoo or yfinance says it failed."""
     r = with_events(events or {}, symbol, **meta)
@@ -466,12 +472,14 @@ def failed(how, symbol="T50", events=None, **meta):
         r["chart"]["result"][0]["indicators"]["quote"][0]["close"] = [10.0]     # two days, one close
     elif how == "no error field":
         del r["chart"]["error"]
+    elif how in EMPTY:
+        EMPTY[how](r["chart"]["result"][0])
     else:
         r["chart"]["error"] = {"error": BAD, "delisted": {"code": "Not Found", "description": "No data found, symbol may be delisted"}, "empty error": {}}[how]
     return r
 
 
-@pytest.mark.parametrize("how", ["error", "delisted", "empty error", "no error field", "status_code", "broken bars"])
+@pytest.mark.parametrize("how", ["error", "delisted", "empty error", "no error field", "status_code", "broken bars", *EMPTY])
 def test_a_reply_that_failed_proves_no_close_and_replaces_none(web, clock, how):
     """Codex C5, over the real yfinance: status 200 and a price in the header, but the reply says that it failed."""
     web.answers |= {"T1": reply(regularMarketPrice=12.0), "T50": failed(how, regularMarketPrice=13.0)}
@@ -496,6 +504,31 @@ def test_only_a_good_reply_fills_the_gap_and_a_failed_one_can_still_keep_it_open
     prices._download_with_retry(["T50"], WED, headers=heads)
     reply_close.fill(con, THU, T[30:], heads, at(THU, 21))
     assert filled(con).get("T50") == (None if gets == "vetoed" else gets) and len(filled(con)) == 69 + (gets == 13.0)
+
+
+@pytest.mark.parametrize("why", ["possibly delisted; no price data found", "ValueError('x')", "two\nlines", "\nlines"])
+def test_whatever_yfinance_calls_the_refusal_the_header_goes(monkeypatch, why):
+    import logging
+
+    def download(tickers, session, **k):
+        logging.getLogger("yfinance").error(f"['T1', 'T3']: {why}")
+    monkeypatch.setattr("yfinance.download", download)
+    monkeypatch.setattr(reply_close, "session", lambda heads: heads.update({t: Header(13.0, at(THU)) for t in ("T1", "T2", "T3")}))
+    heads = Headers()
+    prices._download(["T1", "T2", "T3"], WED, heads)
+    assert set(heads) == {"T2"}
+
+
+@pytest.mark.parametrize("before, gets", [(None, None), (11.0, 11.0)])
+def test_a_reply_without_a_quote_fills_nothing_and_leaves_an_earlier_close(web, clock, before, gets):
+    """Codex C6: yfinance reports it as no data, which is no TickerError, and its $13 was stored."""
+    con, heads = seeded(100, 0), Headers()
+    con.executemany("INSERT INTO prices VALUES (?, ?, ?, 11, NULL, 'yahoo')", [(i, f"T{i}", THU) for i in range(1, 31)])
+    heads.update({t: Header(11.0, at(THU)) for t in T if t != "T50" or before})
+    web.answers["T50"] = failed("empty quote", regularMarketPrice=13.0)
+    assert prices._download_with_retry(["T50"], WED, headers=heads) == {} and len(web.asked) == 1      # no data, as before: not asked again
+    reply_close.fill(con, THU, T[30:], heads, at(THU, 21))
+    assert filled(con).get("T50") == gets and len(filled(con)) == 69 + (gets is not None)
 
 
 def test_a_header_from_a_reply_that_came_too_late_is_not_used(monkeypatch):

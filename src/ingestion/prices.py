@@ -152,6 +152,7 @@ TICKER_RETRIES = 3          # a ticker yfinance failed is fetched again this man
 # yfinance's own words for "this ticker has no prices": not an error, nothing to retry.
 _NO_DATA = ("possibly delisted", "no price data found", "no data found")
 _FAILED = re.compile(r"\[([^\]]*)\]:\s*(.+)$")
+_REFUSED = re.compile(r"\[[^\]]*\](?=:)")      # the tickers alone, whatever follows, also an error of several lines
 
 
 class TickerError(Exception):
@@ -160,13 +161,20 @@ class TickerError(Exception):
 
 class _Failures(logging.Handler):
     """Collects the per-ticker errors yfinance.download logs (`['A', 'B']: <error>`) instead of
-    raising: without them a failed ticker looks the same as a ticker with no prices."""
+    raising: without them a failed ticker looks the same as a ticker with no prices. `refused`: every
+    ticker named there, also those yfinance only says have no prices, which are no error."""
 
     def __init__(self):
         super().__init__(logging.ERROR)
         self.errors: dict[str, str] = {}
+        self.refused: set[str] = set()
 
     def emit(self, record):
+        if named := _REFUSED.search(record.getMessage()):
+            try:
+                self.refused |= {str(t).upper() for t in ast.literal_eval(named.group())}
+            except (ValueError, SyntaxError):
+                pass
         m = _FAILED.search(record.getMessage())
         if not m or any(h in m.group(2).lower() for h in _NO_DATA):
             return
@@ -180,7 +188,7 @@ class _Failures(logging.Handler):
 
 def _download(tickers: list[str], start: date, headers: dict | None = None) -> dict[str, pd.DataFrame | TickerError]:
     """Frames by ticker; a ticker whose download raised inside yfinance maps to a TickerError.
-    `headers`: also collects the header of each reply there (reply_close.session), but for a ticker that failed."""
+    `headers`: also collects the header of each reply there (reply_close.session), but for a ticker yfinance refused."""
     import yfinance as yf
 
     from src.ingestion import reply_close
@@ -197,8 +205,9 @@ def _download(tickers: list[str], start: date, headers: dict | None = None) -> d
         log.removeHandler(failures)
     out: dict[str, pd.DataFrame | TickerError] = {
         t: TickerError(failures.errors[t]) for t in tickers if t.upper() in failures.errors}
-    for t in out if headers is not None else ():
-        headers.pop(t, None)        # a reply yfinance could not use proves no close either (Codex C5, #157)
+    for t in tickers if headers is not None else ():
+        if t.upper() in failures.refused:
+            headers.pop(t, None)    # a reply yfinance could not use proves no close either (Codex C5 and C6, #157)
     if df is None or df.empty:
         return out
     present = set(df.columns.get_level_values(0))
