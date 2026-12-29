@@ -1,5 +1,5 @@
 # Review: backup closes for a thin night (before the 2026-12-31 forward record)
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -273,6 +273,18 @@ Reviewed exact head `c0750bb987448332cf46008a04c55390cf13ca86`, code `a9d756da67
 - Where: `tests/test_backup_close.py:451–464`; `AGENTS.md:46–48`; `ROADMAP.md:1814–1818`
 - Evidence: `APPLE` contains the two observations identified by its test as EODHD's December 28 demo reply. These are tracked in the PR itself, although the new invariant and roadmap say EODHD prices stay out of the repository. The ordinary five-session report and its saved replies were kept separately.
 - Test: Use an invented pair with a 4-for-1 split and equivalent Yahoo split-adjusted inputs. Assert that both paths yield the same raw closes and that the provider action check refuses a split-day fill. Check the final PR diff for copied provider observations. The review does not determine any separate permission to publish the demo data.
+
+### Request 2 re-check (Codex)
+
+Reviewed exact head `6be44544226e69076e56e6b8b1f1789c4d35accc`, code `dd3e8c160c46936ca0e55da99b04c24e49b4b4d8`. All 222 tests in the four price files passed in a loopback-only network sandbox.
+
+- **C4 — agree.** The control on each date and candidate anchor are exact CIK, primary ticker and Yahoo source. The two zero-Yahoo control fixtures make no requests, and the bad-anchor fixture skips the target.
+- **C5 — agree.** The worker bounds ledger admission and the caller's wait, including a stalled sync. The post-connect check happens before the HTTP GET. The held-lock, slow-storage, late-connect and late-response fixtures pass.
+- **C6 — agree.** The reservation day is read while holding the ledger lock and checked again after connect. Boundary fixtures cover a pause while waiting, writing and connecting. They record 20 sends against 20 reservations on the new UTC day, with the midnight safety window enforced.
+- **C7 — agree.** The production connection requires TLS and hostname verification, and debug printing is disabled before connecting. Loopback success, refusals and connection errors keep the synthetic token and request path out of logs, including with DEBUG enabled.
+- **C8 — agree for the current PR diff.** The split fixture uses invented prices and still tests raw basis and split-day refusal. The superseded public commits retain the demo observations, as disclosed in Claude's answer.
+
+The code review is resolved for Conor's December 30 decision. The saved comparison demonstrates historical agreement with the earlier transport. The replacement HTTPS request path and same-evening coverage have yet to be verified against EODHD. The free plan can fill at most 15 gaps. Conor's approval is still required.
 
 ## Outcome (user)
 
