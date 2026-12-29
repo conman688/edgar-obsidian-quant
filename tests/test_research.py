@@ -288,10 +288,12 @@ def test_two_equities_added_up_are_not_one_holding(con, first, second):
 
 
 def balances(con, *lines):
-    """1,000 Common Stock bought, 11,000 held after it; then one filing with a sale per line (title, shares, held after, D or I, nature)."""
+    """1,000 Common Stock bought, 11,000 held after it; then one filing with a sale per line (title, shares, held after,
+    D or I, nature); None for D or I leaves the element out."""
     titled(con, "b1", lines[0][0], "P", 1_000, 11_000, "2024-08-15")
-    xml = form4_xml(501, "OWNER 501", "Director", [("2024-08-20", "S", sh, 12.0, "D", after, form, nature, False)
+    xml = form4_xml(501, "OWNER 501", "Director", [("2024-08-20", "S", sh, 12.0, "D", after, form or "", nature, False)
                                                    for _, sh, after, form, nature in lines], doc_flag=0)
+    xml = xml.replace(b"<directOrIndirectOwnership><value></value></directOrIndirectOwnership>", b"")
     for title, *_ in lines:
         xml = xml.replace(b">Common Stock<", f">@{title}<".encode(), 1)
     store(con, parse_form4(xml.replace(b">@", b">"), "s1", date(2024, 8, 20)))
@@ -317,6 +319,21 @@ def test_separate_accounts_are_still_added(con):
 def test_two_direct_holdings_that_may_be_one_account_give_no_ratio(con):
     """Direct is one account, yet some filers describe it, or put a trust's shares there: one balance or two cannot be told."""
     balances(con, ("Common Stock", 500, 10_500, "D", "ITF"), ("Common Stock", 500, 10_000, "D", ""))
+    assert stake(con) == (1_000, None)
+
+
+@pytest.mark.parametrize("first, second", [(("D", ""), (None, "")), ((None, ""), ("D", "")), ((None, ""), (None, "")),
+                                           (("I", "By Trust"), (None, "By Trust")), (("D", ""), (None, "By Trust")),
+                                           (("D", ""), ("X", ""))])
+def test_a_balance_not_said_to_be_direct_or_indirect_gives_no_ratio(con, first, second):
+    """Codex C6: 10,500 (D) and then 10,000 (no code) came out as 20,500. No code proves neither one account nor two."""
+    balances(con, ("Common Stock", 500, 10_500, *first), ("Common Stock", 500, 10_000, *second))
+    assert stake(con) == (1_000, None)
+
+
+def test_a_holding_listed_without_direct_or_indirect_gives_no_ratio(con):
+    balances(con, ("Common Stock", 500, 10_000, "D", ""))
+    listed(con, 0, 10_000, None)
     assert stake(con) == (1_000, None)
 
 

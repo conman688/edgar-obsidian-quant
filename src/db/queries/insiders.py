@@ -303,7 +303,8 @@ def buyer_stakes_sql(window_days: int) -> str:
 
     `held` is NULL when no holding is known, when the known one is older than the last purchase, when the two are not
     provably of one equity (_equity_sql), and when two balances cannot be told to be one account or two: direct holdings
-    with different descriptions, or a holding listed (no trade) under the description of another row of its filing.
+    with different descriptions, a holding listed (no trade) under the description of another row of its filing, or any
+    balance not said to be direct or indirect (Codex C6).
     """
     equities = f"list(DISTINCT {_equity_sql('security_title')})"
     account = ", ".join(["ownership_form", _words_sql("nature_of_ownership"), _equity_sql("security_title")])
@@ -326,7 +327,7 @@ def buyer_stakes_sql(window_days: int) -> str:
     ),
     unclear AS (
         SELECT issuer_cik, owner_cik FROM f GROUP BY issuer_cik, owner_cik, accn, {account}
-        HAVING bool_or(is_holding) AND count(*) > 1
+        HAVING (bool_or(is_holding) AND count(*) > 1) OR bool_or(ownership_form IS NULL OR ownership_form NOT IN ('D', 'I'))
     )
     SELECT b.issuer_cik AS cik, b.owner_cik, b.usd, b.shares, h.held, h.held_on
     FROM b LEFT JOIN (SELECT * FROM h ANTI JOIN unclear USING (issuer_cik, owner_cik)) h
