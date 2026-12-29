@@ -55,8 +55,8 @@ on 2026-12-28. New findings continue at C4.
 - Diff: `git diff 03618bb259071251754218e977cb389238d5dd0f..a9d756da67ed000f1d1008f6a5448788f4be371b`; only what is new since round 3: `git diff 66653f7..a9d756da67ed000f1d1008f6a5448788f4be371b`
 - Tests: 99 passed in `test_backup_close`; 104 in `test_price_retry`, `test_price_coverage` and `test_prices`. The full suite is the PR's two pytest checks;
   it was not finished locally.
-- **Not to be merged on a resolved review alone**: ROADMAP item 19 also needs the comparison (not run yet, it waits for Conor's key) and
-  Conor's yes.
+- **Not to be merged on a resolved review alone**: ROADMAP item 19 also needs a clean comparison (run 2026-12-28 after this request was
+  written: 100 of 100 closes agree, 20 companies, five sessions, 20 calls; counts and limits are in item 19) and Conor's yes.
 
 ### What changed
 - `src/ingestion/backup_close.py`: one GET per company, `/api/eod/SYMBOL.US` for the previous session and this one. Same interface to
@@ -76,7 +76,8 @@ on 2026-12-28. New findings continue at C4.
   noticed; one was not at first, and its test now looks at the log too.
 - The raw close: `::test_eodhds_close_is_the_raw_close_this_project_stores_also_across_a_split` compares EODHD's demo reply for Apple around its
   2020 split with what `prices.to_raw` makes of Yahoo's adjusted column.
-- One real request was sent, with EODHD's public `demo` key (AAPL.US, 2020-08-27 to 09-01). None with a key of ours.
+- One real request was sent, with EODHD's public `demo` key (AAPL.US, 2020-08-27 to 09-01). With Conor's key, only the comparison's 20
+  (2026-12-28).
 
 ### Where bugs are most likely
 - The count: every path to a request, two jobs at once, the change of day.

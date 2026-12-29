@@ -18,7 +18,7 @@ A missed month-end is never filled in later.
 | Open work (`## Order` item) | State | Waits for |
 |---|---|---|
 | Same-night price retry (18) | Live since 12-24; not yet needed, so untried on a thin night | A thin night |
-| Second source for missing closes (19) | Draft #144, off. EODHD's free plan replaces Massive as the candidate (user, 2026-12-28). It can fill at most 15 closes a night, so it cannot save a really thin one | By 12-30: the comparison with Yahoo over five sessions (written, waits for the user's EODHD key), Codex's review and the user's yes. Otherwise it stays out |
+| Second source for missing closes (19) | Draft #144, off. EODHD's free plan replaces Massive as the candidate (user, 2026-12-28). It can fill at most 15 closes a night, so it cannot save a really thin one | The comparison with Yahoo over five sessions was clean on 12-28 (100 of 100 closes agree). By 12-30: Codex's review and the user's yes. Otherwise it stays out |
 | Two small Yahoo tests (18) | Approved, waiting | The nights of 12-28 to 12-30 |
 | Three screen data fixes (17) | Planned | The 12-31 record; (b) and (c) also need the user's yes before deploy |
 | Filing-language pilot (20) | Plan and scripts written, download approved | The 12-31 record, saved and checked |
@@ -1821,8 +1821,11 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-24):
       - Limit: 20 calls a day, from midnight GMT, a 404 included. Five check, so at most 15 closes a night are filled.
         On 12-22 4,116 were missing and on 12-23 2,412, against 41 allowed: it can save only a night with 42 to 56
         missing. Its bulk request, the whole market at once, is not in the free plan.
-      - Comparison, condition (2): not run yet. It needs the user's key. The script is written and rehearsed without a request
-        (`~/edgar-obsidian-quant-checks/eodhd-backup-2026-12-28/compare.py`): 20 companies, sessions 12-17 to 12-23.
+      - Comparison, condition (2): clean, run 2026-12-28 with 20 calls. 20 companies, 10 of them drawn from those Yahoo left
+        out on 12-23, over sessions 12-17 to 12-23: 100 of 100 closes agree with Yahoo's, none missing. The nightly rules would
+        have filled 9 of those 10 for 12-23; the other did not trade. Not shown by it: whether EODHD has the closes the same
+        evening (it was asked five days later), and a split (none in the sample). With 20 companies and no failure, up to about
+        14% of companies could still fail (`~/edgar-obsidian-quant-checks/eodhd-backup-2026-12-28/REPORT.md`).
     - Tiingo is ruled out: its free plan may not store the data, and its terms prohibit using it to
       validate another dataset. Its saved prices were deleted on 2026-12-24.
 20. After the 2026-12-31 record is saved and checked: the filing-language pilot. Question: when a company
