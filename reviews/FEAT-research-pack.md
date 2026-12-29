@@ -1,5 +1,5 @@
 # Review: company notes, numbers for the shortlist questions
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -139,6 +139,20 @@ Round 4, code d426c5db4c911485982c8f008a3c08c037012a62.
 - What is left: indirect accounts with different words ("see footnote", "see footnotes") are still added as separate ones.
 
 87 tests in the file; 13 deliberate breaks, all noticed.
+
+Round 5, code 7473130052a837827d4b102c8d2a117763dba368. Written by Claude's other session, at Conor's request.
+
+### C6: fixed
+- Test: tests/test_research.py::test_a_balance_not_said_to_be_direct_or_indirect_gives_no_ratio, parsed from one Form 4: your case (D, then no code), the reverse,
+  no code on both, an indirect trust beside the same trust without a code, a direct balance beside a trust without a code, and an unknown letter.
+  ::test_a_holding_listed_without_direct_or_indirect_gives_no_ratio does the same for a holding row. All seven failed before and pass now; the gross
+  1,000 stays in each. ::test_separate_accounts_are_still_added and the C5 cases are unchanged and pass.
+- Change: 7473130052a837827d4b102c8d2a117763dba368. Any counted balance that is not said to be D or I now makes the buyer's holding unclear, so there is no ratio. That
+  also covers a single balance without a code, which cannot be counted twice: the simple rule was preferred, and it costs nothing (next point).
+- Live data: the December 26 backup, read-only. Of its 7.3 million nonderivative rows none lacks the code or has another one, so no answer changes today.
+- `insider_stake_sql()` is the same text as before.
+
+94 tests in the file, 125 with tests/test_insider_stake.py, all pass; 3 deliberate breaks, all noticed.
 
 ## Re-check (Codex)
 
