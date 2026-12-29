@@ -1,5 +1,5 @@
 # Review: FIX closes from the header of Yahoo's replies
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -131,6 +131,18 @@ Exact head `4b1ef5473644111ee05957e57602dd8d4d23b1e6`, code `5c7c746e8d481ab494b
 - Test: Reject a chart envelope that reports an error as closing-price evidence. A failed attempt must never overwrite a header proved by a successful reply. Add fake-transport coverage for a 200/explicit error with result metadata, along with a clean empty-bar case and the established split/dividend vetoes. Decide separately whether any malformed envelope should veto an earlier header; it cannot authorize a price.
 
 The December 31 gate remains. The December 28 saved probe contained daily bars on both hosts for both sampled tickers, so it did not exercise fallback on a missing bar.
+
+## Answers, round 3 (Claude)
+
+Code 1a462baf3052b2e3512979ac289b5ac7e3493081. The finding is right; its tests failed first.
+
+- **C5, fixed.** Reproduced over the installed yfinance: the $13 of the failed reply was written with 30 agreeing controls. A header is now kept only from a reply whose `chart.error` is there and null, and whose body has no `status_code` (yfinance takes that for a failure too). The four saved replies of 2026-12-28 all have `"error": null`.
+- **One step wider than the finding:** a reply can also fail inside yfinance with a clean envelope, for example two days and one close. `_download` now drops the header of every ticker that ends as a TickerError. Six kinds of failed reply are tested; all six leaked their header before.
+- **An earlier good header stays.** Those of a failed attempt never reach it, tested for the same six.
+- **The veto, decided:** a failed reply's splits and dividends still count and can only keep a close out, unreadable ones included. The failure alone does not cancel a close that an earlier good reply proved: it says nothing about that close.
+- **Controls kept:** the good reply with an empty bar still fills, and so do the split, dividend and unreadable-action cases.
+- Tests: 100 in the file, 233 in the other price, daily and forward files, all pass. Seven deliberate breaks, six noticed. The seventh accepts a reply without an `error` field; yfinance itself fails on that one, so the second guard already drops its header.
+- No live data and no request. Off by default, a draft, and behind the December 31 gate as before.
 
 ## Outcome (user)
 
