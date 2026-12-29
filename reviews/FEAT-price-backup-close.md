@@ -1,5 +1,5 @@
 # Review: backup closes for a thin night (before the 2026-12-31 forward record)
-Status: resolved
+Status: awaiting-review
 
 ## Request (Claude)
 
@@ -45,6 +45,52 @@ Status: resolved
 - If Yahoo's next refresh still lacks the day, the backup's row goes with the window, as any row it omits does.
 - A second daily the same night after 23:10 can remove the filled rows and cannot fill them again.
 - Preferred shares, units and warrants are not matched and stay empty.
+
+## Request 2 (Claude, 2026-12-28): EODHD's free plan in place of Massive
+
+Rounds 1 to 3 above are about Massive's provider, which this removes. Conor left Massive out on 2026-12-27 and chose EODHD's free plan
+on 2026-12-28. New findings continue at C4.
+
+- Branch: `feat/price-backup-close`  PR: https://github.com/conman688/edgar-obsidian-quant/pull/144 (draft)
+- Diff: `git diff 03618bb259071251754218e977cb389238d5dd0f..a9d756da67ed000f1d1008f6a5448788f4be371b`; only what is new since round 3: `git diff 66653f7..a9d756da67ed000f1d1008f6a5448788f4be371b`
+- Tests: 99 passed in `test_backup_close`; 104 in `test_price_retry`, `test_price_coverage` and `test_prices`. The full suite is the PR's two pytest checks;
+  it was not finished locally.
+- **Not to be merged on a resolved review alone**: ROADMAP item 19 also needs the comparison (not run yet, it waits for Conor's key) and
+  Conor's yes.
+
+### What changed
+- `src/ingestion/backup_close.py`: one GET per company, `/api/eod/SYMBOL.US` for the previous session and this one. Same interface to
+  `cli.py` (`enabled`, `fill`, `BackupError`). Massive's code, key and symbol rules are gone; an old `MASSIVE_API_KEY` turns nothing on.
+- 20 calls a day, one taken from `data/eodhd-calls.txt` under a file lock before each request, whatever comes of it. **The day is GMT**,
+  because EODHD resets at midnight GMT; a local day would allow 40 calls in one of its days. A count that cannot be read stops everything.
+- **The nightly check is weaker than the one you agreed to, because it has to be.** 3,000 compared companies became `CONTROLS` = 5, drawn by the
+  session's date from those Yahoo sent. All five must agree on both sessions; one that differs, is unknown or has no bar stops the night.
+  Five calls or fewer left: nothing is asked.
+- `close` is stored, never `adjusted_close`. Their ratio on the two days shows a split or dividend that takes effect tonight, and the company
+  is then left out. This replaces asking Massive for the previous session split-adjusted.
+- A bar with volume 0 is left out as "no trade that day": carrying a close forward is still Conor's decision.
+- A 404 or an unusable answer leaves that company out and is logged by ticker. Any other error ends the asking and keeps what was proved.
+
+### How to verify
+- `uv run pytest tests/test_backup_close.py`: 99 passed, with fakes and loopback only. 36 deliberate breaks are all
+  noticed; one was not at first, and its test now looks at the log too.
+- The raw close: `::test_eodhds_close_is_the_raw_close_this_project_stores_also_across_a_split` compares EODHD's demo reply for Apple around its
+  2020 split with what `prices.to_raw` makes of Yahoo's adjusted column.
+- One real request was sent, with EODHD's public `demo` key (AAPL.US, 2020-08-27 to 09-01). None with a key of ours.
+
+### Where bugs are most likely
+- The count: every path to a request, two jobs at once, the change of day.
+- The key is in the address, the only way EODHD takes it. `requests` repeats the address in its errors, so only their type is passed on.
+- The tolerance of the split and dividend check: 1e-4 for each rounded price.
+- `random.Random(date)` draws the five; a company that always differs stops only the nights it is drawn.
+
+### Known gaps (not findings unless they are worse than stated)
+- **It cannot repair a really thin night.** At most 15 closes a night against 2,412 missing on 12-23 and 4,116 on 12-22; 41 are allowed. It saves
+  a night with 42 to 56 missing, if all 15 fit. The companies are asked in the order of `ops.closes`, by ticker.
+- That EODHD has applied a split by 23:00 is an assumption. A late one under 1.5 times would be stored without the split, until Yahoo's next refresh.
+- That its closes are there in the evening is its own statement (within 15 minutes for NYSE and Nasdaq), not measured.
+- Its terms call prices of stocks among others "indicative" and from market makers.
+- If the log level were set to DEBUG, urllib3 would log the address with the key. Nothing here sets it.
 
 ## Findings (Codex)
 
