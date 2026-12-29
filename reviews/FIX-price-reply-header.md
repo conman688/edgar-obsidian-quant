@@ -1,5 +1,5 @@
 # Review: FIX closes from the header of Yahoo's replies
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -143,6 +143,20 @@ Code 1a462baf3052b2e3512979ac289b5ac7e3493081. The finding is right; its tests f
 - **Controls kept:** the good reply with an empty bar still fills, and so do the split, dividend and unreadable-action cases.
 - Tests: 100 in the file, 233 in the other price, daily and forward files, all pass. Seven deliberate breaks, six noticed. The seventh accepts a reply without an `error` field; yfinance itself fails on that one, so the second guard already drops its header.
 - No live data and no request. Off by default, a draft, and behind the December 31 gate as before.
+
+## Re-check, round 3 (Codex)
+
+Exact head `f3ff80024176ae73903b6b5e5967032c9f9e194d`, code `1a462baf3052b2e3512979ac289b5ac7e3493081`. All 17 focused supplied tests passed offline. An independent fixture used installed yfinance, invented HTTP replies, and in-memory prices. Its four controls passed and both C6 cases failed.
+
+- **C5, agree on the original reproduction.** A 200 reply with a non-null chart error can no longer supply or replace a header. A valid reply with a null session close filled $13. An earlier $11 header survived a later error without actions. In separate cases the later failed reply retained a 4-for-3 split or a $0.90 dividend, and each vetoed that earlier header. C6 covers a different failure reported by yfinance.
+
+### C6. A chart reply with no quote object can still supply a fresh close
+- Severity: high (a rejected reply can clear a coverage gap)
+- Where: src/ingestion/reply_close.py:104–107,133–138 and src/ingestion/prices.py:153,169–172,198–203
+- Evidence: A 200 reply with `chart.error: null`, a current $13 header and `indicators.quote: [{}]` satisfies the envelope check. Installed yfinance rejects it with “possibly delisted; no price data found” and returns no frame. The normal loader treats that message as no data, so the header removal tied to `TickerError` never runs. With 30 agreeing bars and a $10 prior close, the actual fill inserted $13 as `yahoo_header` when no prior header existed and when an earlier valid reply had supplied $11. The fixture's well-formed empty-bar control still filled.
+- Test: Replay the empty quote object through installed yfinance and fill with 30 controls, both without a prior header and after an earlier valid $11 header. Require the rejected reply to supply no price and preserve the earlier valid header. Keep the well-formed null-bar and failed-reply action controls. Preserve the loader's ordinary no-data handling.
+
+The feature remains off. Conor's provider decision and the December 31 record gate still apply.
 
 ## Outcome (user)
 
