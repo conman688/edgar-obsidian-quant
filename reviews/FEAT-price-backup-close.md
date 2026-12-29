@@ -1,5 +1,5 @@
 # Review: backup closes for a thin night (before the 2026-12-31 forward record)
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -91,7 +91,6 @@ on 2026-12-28. New findings continue at C4.
 - That EODHD has applied a split by 23:00 is an assumption. A late one under 1.5 times would be stored without the split, until Yahoo's next refresh.
 - That its closes are there in the evening is its own statement (within 15 minutes for NYSE and Nasdaq), not measured.
 - Its terms call prices of stocks among others "indicative" and from market makers.
-- If the log level were set to DEBUG, urllib3 would log the address with the key. Nothing here sets it.
 
 ## Findings (Codex)
 
@@ -157,6 +156,44 @@ Synthetic data and loopback only. No request to Massive, no live data.
   closes left on each of five sessions: 14 to 30 of about 4,115 left empty, as before; the forward gate allows 41.
 
 The merge gates outside this review are unchanged: Conor's key, a clean live comparison, by 2026-12-30.
+
+Request 2, code dd3e8c160c46936ca0e55da99b04c24e49b4b4d8. All five findings are right. The new tests for C4 to C7 failed on the code you reviewed (the one that holds the lock hung there).
+C5, C6 and part of C7 had one cause: `requests` connects, sends and logs in one step. The request now goes through `http.client`: it connects first, looks at
+the clock and the day last, then sends. It logs nothing, follows no redirect and reads no netrc. `requests` is only used for its certificate list.
+
+### C4: fixed
+- Test: tests/test_backup_close.py::test_only_closes_from_yahoo_check_eodhd (either session from another source: no call, no fill),
+  ::test_a_previous_close_that_is_not_yahoos_is_no_anchor. The file's fixture companies now carry Yahoo's source; before, theirs was 't'.
+- Change: `_stored` reads `source = 'yahoo'`, for the five on both sessions and for each company's previous close.
+
+### C5: fixed
+- Test: ::test_a_count_in_use_past_the_cutoff_ends_the_wait_and_sends_nothing (also after the lock is let go),
+  ::test_a_night_does_not_wait_past_its_cutoff_to_see_how_many_calls_are_left, ::test_a_disk_that_hangs_does_not_hold_the_caller_and_nothing_is_sent_late,
+  ::test_a_connection_that_is_ready_only_after_the_cutoff_sends_nothing.
+- Change: the lock is tried until the cutoff, not waited on. Counting runs in the same given-up thread as the request (`_by`), so a slow disk cannot hold the
+  caller either. `_get` looks at the time after connecting, right before it sends. A late call can stay counted without being sent, never the reverse.
+
+### C6: fixed
+- Test: ::test_a_call_counted_before_midnight_is_never_sent_after_it (midnight passes while waiting for the count, writing it, or connecting: 20 sent and 20
+  counted on the new day), ::test_nothing_is_sent_or_counted_within_a_minute_of_midnight.
+- Change: the day is read under the lock and must still be the same right before sending. Within 60 seconds of midnight GMT nothing is counted or sent, because
+  EODHD's clock decides and ours may differ a little.
+
+### C7: fixed
+- Test: ::test_no_log_shows_the_key_or_the_address_however_much_is_logged (200, 404, 500 and no connection, with every logger at DEBUG and http.client told to
+  print), ::test_the_real_connection_is_encrypted_and_checks_who_answers.
+- Change: `http.client` in place of `requests`, with its printing switched off on the connection itself.
+
+### C8: fixed on the branch; its history still has them
+- Test: ::test_eodhds_close_is_the_raw_close_this_project_stores_also_across_a_split now has an invented 4-for-1 split, checks both providers' form against the
+  same raw closes, and that the split-day fill is refused.
+- The two copied days stay in this branch's earlier commits, which are public. Removing them needs a rewritten branch, which is Conor's decision. A squash merge
+  keeps them out of main.
+
+118 tests in the file, 104 in the three other price files; 19 deliberate breaks of the new code, all noticed (two only after a test was added or tightened).
+- Live data: none, and no EODHD request: the 20 calls of the GMT day 2026-12-29 were used by the comparison. One encrypted connection to eodhd.com was opened and
+  closed without a request, to see that the certificate check works. **Not checked: a real answer through the new request code.** The comparison ran on the
+  old one. Reading and judging an answer did not change. One call after the next reset (2026-12-29 17:00 MST) can show it.
 
 ## Re-check (Codex)
 
