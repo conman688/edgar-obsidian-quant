@@ -1,5 +1,5 @@
 # Review: company notes, numbers for the shortlist questions
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -205,6 +205,14 @@ Reviewed exact head `586f0ba2e6122613360e05721dd66902a3d92964`, code `d426c5db4c
 - Where: `src/db/queries/insiders.py:309,321–334` and `src/ingestion/form4_insider.py:114–116`
 - Evidence: The parser accepts a missing `directOrIndirectOwnership` as NULL. The account key puts NULL and `D` in different partitions. The ambiguity check counts only `D`, and the holding-versus-transaction check does not cover two transaction rows. In a parsed synthetic filing, two same-day common-stock sales had running balances of 10,500 and 10,000 with identical blank ownership descriptions. The first row said `D` and the second had no ownership element. With an earlier 1,000-share purchase, the real query returned 20,500 held and a 4.9% comparison. The missing code does not establish a second account. With both codes present as `D`, the same case correctly gives 10,000 held.
 - Test: Remove the second sale's ownership element in this fixture. Keep the 1,000 gross purchases and leave the ratio blank unless independent evidence proves the account identity. Preserve the existing fixture for two clearly identified distinct accounts.
+
+The December 31 record must be saved and checked before merge or deployment.
+
+### Round 5 re-check (Codex)
+
+Reviewed exact head `c3453e3a77dfd9aeeb8f89312446e3985203f6ec`, code `7473130052a837827d4b102c8d2a117763dba368`. All 21 focused offline tests passed.
+
+- **C6 — agree.** A missing or invalid ownership code in any candidate balance now excludes the holding ratio for that buyer while keeping the gross purchases. The parsed missing-code case, its reverse, unknown-code and holding-row cases passed. The fixture with separately identified accounts still adds them. The generated general `insider_stake_sql()` is byte-identical before and after the fix.
 
 The December 31 record must be saved and checked before merge or deployment.
 
