@@ -1,5 +1,5 @@
 # Review: roadmap, the M14 plan and the status of 2026-12-28
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -58,7 +58,12 @@ Round 1, docs 325c27b743dc904446201bf7720bf7871f93408d.
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Round 1 re-check at exact head `7cbf68f1699d1434b49eb7778d3ff3ebaa0e19dd`, docs `325c27b743dc904446201bf7720bf7871f93408d`.
+
+- **C1 — agree.** The roadmap records the failed comparison and Conor's decision to leave Massive out. It accurately records the later decision to reopen #144 with EODHD as the candidate. The status row and item 19 match the #144 branch exactly. #153's conflicting Massive text still needs reconciliation before that branch lands.
+- **M14 clarification — agree.** Stage 0 can be approved in advance. Work starts after the December 31 record is saved and checked, and the reference download has separate approval.
+
+Offline document review only. The December 31 gate for this roadmap branch remains.
 
 ## Outcome (user)
 
