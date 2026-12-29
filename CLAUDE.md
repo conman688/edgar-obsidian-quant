@@ -13,6 +13,9 @@ You **build**; Codex **reviews**. The workflow is in `reviews/PROTOCOL.md`.
 - Check each session for open reviews: `grep -l "^Status: awaiting-response" reviews/*.md`, after
   pulling. Open PRs: `gh pr list`.
 
+**Shortlist questions.** When the user asks to research, vet, compare or decide on a shortlisted company, or asks for
+"the questions", read `SHORTLIST-QUESTIONS.md` first and answer from it, by question number.
+
 Project rules are in README.md (Invariants) and AGENTS.md (the same list Codex reviews against).
 How the user likes to work: one branch per task, PR into main, ask before merging; failing test
 before every fix; check against live data and report numbers; `graphify update .` after milestones;

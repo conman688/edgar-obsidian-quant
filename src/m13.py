@@ -314,10 +314,11 @@ def months_from_ranked(con: duckdb.DuckDBPyConnection, ranked: str, picks_labels
     return out
 
 
-def _publish_once(p: "Path", text: str) -> None:
+def _publish_once(p: "Path", text: str, before_publish=None) -> None:
     """Write p whole or not at all, never replacing an existing file (Codex C6, C8): staged in a
     hidden file beside it and fsynced, then hard-linked into place, which fails if p exists, even
-    one another writer finished meanwhile. The staging file is removed either way."""
+    one another writer finished meanwhile. The staging file is removed either way. `before_publish`
+    is called last before the link, and stops it by raising."""
     import os
     import tempfile
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -328,6 +329,8 @@ def _publish_once(p: "Path", text: str) -> None:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
+        if before_publish is not None:
+            before_publish()
         os.link(tmp, p)                                    # FileExistsError: a file is there
         dfd = os.open(p.parent, os.O_RDONLY)
         try:
@@ -338,15 +341,15 @@ def _publish_once(p: "Path", text: str) -> None:
         os.unlink(tmp)
 
 
-def write_forward(record: dict, reports_dir) -> "Path":
+def write_forward(record: dict, reports_dir, *, before_publish=None) -> "Path":
     """reports/forward/<as_of>.json, written once: an existing record is never replaced (Codex C8)."""
     from pathlib import Path
     p = Path(reports_dir) / "forward" / f"{record['as_of']}.json"
-    _publish_once(p, to_json(record))
+    _publish_once(p, to_json(record), before_publish)
     return p
 
 
-def write_benchmark(bench: dict, reports_dir) -> "Path":
+def write_benchmark(bench: dict, reports_dir, *, before_publish=None) -> "Path":
     """reports/forward/<as_of>-benchmark.json, written once, before the record (forward criteria,
     "Retention"). A file already there is kept when it is identical (a run that stopped before its
     record, restarted from the same copy) and refused when it differs: membership is never rebuilt."""
@@ -354,7 +357,7 @@ def write_benchmark(bench: dict, reports_dir) -> "Path":
     p = Path(reports_dir) / "forward" / f"{bench['as_of']}-benchmark.json"
     text = to_json(bench)
     try:
-        _publish_once(p, text)
+        _publish_once(p, text, before_publish)
     except FileExistsError:
         if p.read_text() != text:
             raise RuntimeError(f"{p} exists and differs from this copy's benchmark; it is never replaced")
