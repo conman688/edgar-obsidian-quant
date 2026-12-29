@@ -1,5 +1,5 @@
 # Review: backup closes for a thin night (before the 2026-12-31 forward record)
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -202,6 +202,40 @@ Reviewed 53b5d16200f10fc44b9119a3c729e26e2d21c1cf, code 82b0546 and 7f704c7. All
 - **Preferred notation, agree.** The PCG-PA/PHXE-P conversions preserve the distinction from the common. The exact CIK and ticker evidence and the mapped-symbol collision guard still apply to the result.
 - **Far-off count, agree.** A price that meets the predeclared agreement tolerance is no longer counted as far-off. A disagreement beyond both tolerances still counts against both gates.
 - **Merge remains blocked.** The stated replay leaves 57 missing against 41 allowed in that universe, only one of five sessions was measured, and permission for benchmark use remains open. Resolving these code changes does not clear those gates.
+
+### Request 2 review (Codex)
+
+Reviewed exact head `c0750bb987448332cf46008a04c55390cf13ca86`, code `a9d756da67ed000f1d1008f6a5448788f4be371b`. All 203 tests in the four price files passed using fakes and loopback. The SHA-256 of the saved comparison report matches LINE, and the report shows 100/100 agreements over five past sessions. That comparison did not measure same-evening availability. The findings below use invented rows, temporary ledgers and a synthetic key. The review remains open for the December 30 decision.
+
+### C4. The five-company check can pass with zero Yahoo controls for tonight
+- Severity: high (a second source can be certified without any nightly Yahoo evidence)
+- Where: `src/ingestion/backup_close.py:184–192,216–237`; `AGENTS.md:44–46`
+- Evidence: `_stored` accepts every source except `eodhd`. Matching CIK and ticker checks identity in the database but does not establish Yahoo provenance. In memory, all five current-session controls had `source='unverified'`, and there were zero current-session Yahoo records. The real `plan` still reported five Yahoo agreements and accepted three fills. The same predicate accepts another source as a candidate's prior-day Yahoo anchor.
+- Test: Require the Yahoo source explicitly for each control on both dates and for each target's prior-day anchor. A fixture with five matching prices from unrelated sources must spend zero calls and add zero closes. Retain five genuine Yahoo controls, plus the existing conflicting-duplicate and exact-CIK tests.
+
+### C5. Waiting for the call ledger can overrun the cutoff and start a late request
+- Severity: high (the price step can retain the scheduled run lock past the backup cutoff)
+- Where: `src/ingestion/backup_close.py:85–105,116–150`; `src/cli.py:211–231`
+- Evidence: `fetch` calls `_spend()` synchronously before starting its deadline worker. `_count` takes a blocking file lock, and writes and syncs with no deadline. `_get` has no time check before `Session.get`. With the real call-counter lock held across a 0.12-second deadline, the caller was still waiting at 0.4 seconds. Releasing the lock let the mocked GET start after the deadline even though `fetch` rejected the answer. The daily caller holds the scheduled run lock during this wait.
+- Test: Hold the ledger beyond the cutoff and require bounded return and zero sends, including after releasing the lock. Keep the ledger check and reservation before dispatch, bound the caller's wait for ledger operations, and recheck the deadline immediately before the send. A denied or late operation must never start an uncounted request.
+
+### C6. A reservation from before midnight can send against the new UTC day's quota
+- Severity: high (the 20-call UTC-day invariant can be broken)
+- Where: `src/ingestion/backup_close.py:85–105,116–131`
+- Evidence: The UTC day is read before the ledger lock and persisted before dispatch. A pause in lock acquisition, storage or scheduling can separate those dates. In a temporary-ledger fixture I advanced the clock from 23:59:59 UTC to 00:00:00 in the reservation's `fsync`. The real `fetch` sent once against yesterday's reservation and then 20 more times against today's, with 21 mocked sends on one UTC day. The regular 21:00–23:10 Mountain run is outside the boundary. Ad hoc calls use the same `fetch` and account.
+- Test: Record the UTC day of each reservation under the ledger lock and require it to match the UTC day at dispatch. If it changed, refuse the send or obtain a reservation for the new day first. A simulated pause or lock wait over midnight must leave no UTC day with more than 20 sends. Retain the existing concurrent limit and counted-404 cases.
+
+### C7. Transport DEBUG logging exposes the API key even on success
+- Severity: high (violates the key-handling invariant)
+- Where: `src/ingestion/backup_close.py:141–159`; `AGENTS.md:46–48`
+- Evidence: Exception sanitization, disabled redirects and disabled environment trust cover their intended paths. On a successful loopback response, enabling `urllib3.connectionpool` DEBUG caused the real transport to log the entire request path including `api_token`. Request 2 notes this exposure, but the new invariant explicitly forbids the request address in logs. No exception was involved.
+- Test: With a synthetic key and DEBUG enabled before the request, capture logs on both success and failure and assert that the token and request address never appear. Suppress or redact transport request logging before the request is sent. Preserve the generic User-Agent and no-redirect/no-netrc tests.
+
+### C8. The committed split fixture includes values copied from an EODHD reply
+- Severity: high (the branch adds a repo invariant against committing EODHD prices)
+- Where: `tests/test_backup_close.py:451–464`; `AGENTS.md:46–48`; `ROADMAP.md:1814–1818`
+- Evidence: `APPLE` contains the two observations identified by its test as EODHD's December 28 demo reply. These are tracked in the PR itself, although the new invariant and roadmap say EODHD prices stay out of the repository. The ordinary five-session report and its saved replies were kept separately.
+- Test: Use an invented pair with a 4-for-1 split and equivalent Yahoo split-adjusted inputs. Assert that both paths yield the same raw closes and that the provider action check refuses a split-day fill. Check the final PR diff for copied provider observations. The review does not determine any separate permission to publish the demo data.
 
 ## Outcome (user)
 
