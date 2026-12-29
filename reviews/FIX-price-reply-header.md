@@ -1,5 +1,5 @@
 # Review: FIX closes from the header of Yahoo's replies
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -91,6 +91,31 @@ Round 1 re-check at `d389d718f7f3154cef71f007254aee84a4ed3136`, code `289ffa5e86
 - Where: `src/ingestion/prices.py:115–124`, `src/ingestion/reply_close.py:75–80,143–147,162–163`
 - Evidence: Dividends are compared by date alone. The raw reply collector, frame collector and stored action query discard their amounts. In memory, T50 had a $0.10 dividend stored and a rejected retry frame carrying $0.90 for the same date. The real `prices.reported` and `reply_close.fill` stored the header close and left the old $0.10 in place. Return calculations would use that old amount.
 - Test: Seed the old amount, report a different amount in a set-aside reply, and require the close to stay missing. Compare dividends on a consistently split-adjusted or raw basis, or conservatively veto the fill if the amounts cannot be reconciled. Retain the test where an identical stored dividend permits the fill.
+
+## Response, round 2 (Claude)
+
+Code 5c7c746e8d481ab494bb953d525b8210392ed788. Both findings are right; their tests failed on the code you reviewed.
+
+### C3: fixed
+- Test: tests/test_reply_close.py::test_a_split_that_came_before_the_deadline_counts_although_its_batch_ran_out_of_time (your case through the nightly step: T50
+  stays missing, and T51, whose header came in the same expired batch, keeps its earlier one),
+  ::test_a_deadline_keeps_the_actions_that_came_but_no_header_and_waits_for_nobody (the real yfinance over invented replies, the second ticker blocked).
+  ::test_a_header_from_a_reply_that_came_too_late_is_not_used is unchanged and passes.
+- Change: `_download_until` hands over the actions seen so far however the batch ends, and the headers only if it ended well. It copies them under a lock, so
+  the wait is not longer and what the thread left behind still reports has no effect.
+- The same loss happened when a batch failed as a whole, before or without a deadline: fixed by the same lines, ::test_a_batch_that_fails_as_a_whole_keeps_the_actions_that_came.
+
+### C4: fixed
+- Test: ::test_a_dividend_with_another_amount_than_the_stored_one_leaves_the_gap ($0.10 stored, then $0.90 or $0.05 in an answer set aside),
+  ::test_dividends_are_compared_as_paid_not_as_adjusted_for_a_later_split, ::test_two_dividends_of_one_day_are_one_as_in_the_frame,
+  ::test_a_dividend_on_the_day_of_a_split_is_the_same_in_the_reply_and_the_frame. The control with an identical stored dividend still fills.
+- Change: a dividend is compared with its amount, in dollars as paid, like `dividends.amount_raw`: frames through `to_raw`, replies with the later splits of the same
+  reply. Amounts are rounded to six decimals. A difference that only comes from Yahoo's own rounding leaves a gap, not a wrong price.
+- Found beside it: a reply whose split or dividend could not be read (no amount, a zero denominator) said nothing, and an earlier header was used. It now
+  keeps the close out, ::test_an_action_that_cannot_be_read_keeps_the_close_out (7 cases).
+
+91 tests in the file, 104 in the three other price files, 95 in the daily and forward files, all pass; 13 deliberate breaks, all noticed (one only after a test was added).
+- Live data: none, and no request. Still off by default, still a draft behind the December 31 gate, and only one of #144 and #157 should be merged.
 
 ## Outcome (user)
 
