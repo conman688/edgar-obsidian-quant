@@ -454,6 +454,50 @@ def test_a_ticker_that_failed_has_no_header(web, clock):
     assert isinstance(frames["T2"], prices.TickerError) and set(heads) == {"T1"}
 
 
+BAD = {"code": "Bad Request", "description": "Data doesn't exist for startDate"}
+
+
+def failed(how, symbol="T50", events=None, **meta):
+    """A chart reply with a price in its header that is no answer: Yahoo or yfinance says it failed."""
+    r = with_events(events or {}, symbol, **meta)
+    if how == "status_code":
+        return {**r, "status_code": 500}
+    if how == "broken bars":
+        r["chart"]["result"][0]["indicators"]["quote"][0]["close"] = [10.0]     # two days, one close
+    elif how == "no error field":
+        del r["chart"]["error"]
+    else:
+        r["chart"]["error"] = {"error": BAD, "delisted": {"code": "Not Found", "description": "No data found, symbol may be delisted"}, "empty error": {}}[how]
+    return r
+
+
+@pytest.mark.parametrize("how", ["error", "delisted", "empty error", "no error field", "status_code", "broken bars"])
+def test_a_reply_that_failed_proves_no_close_and_replaces_none(web, clock, how):
+    """Codex C5, over the real yfinance: status 200 and a price in the header, but the reply says that it failed."""
+    web.answers |= {"T1": reply(regularMarketPrice=12.0), "T50": failed(how, regularMarketPrice=13.0)}
+    heads, earlier = Headers(), Headers()
+    earlier["T50"] = Header(11.0, at(THU))
+    for h in (heads, earlier):
+        prices._download_with_retry(["T1", "T50"], WED, headers=h)
+    assert heads == {"T1": Header(12.0, at(THU))}
+    assert earlier == {"T1": Header(12.0, at(THU)), "T50": Header(11.0, at(THU))}
+
+
+@pytest.mark.parametrize("answer, gets", [
+    (failed("error", regularMarketPrice=13.0), None), (reply("T50", regularMarketPrice=13.0), 13.0),
+    (failed("error", events={"splits": {"1": {"date": int(at(THU, 9, 30, 0).timestamp()), "numerator": 4, "denominator": 3}}}), "vetoed")])
+def test_only_a_good_reply_fills_the_gap_and_a_failed_one_can_still_keep_it_open(web, clock, answer, gets):
+    """The same through the fill, with 30 companies whose bar agrees. An action in a failed reply keeps out even the close an
+    earlier good reply proved; the failure alone does not."""
+    con, heads = seeded(100, 0), Headers()
+    con.executemany("INSERT INTO prices VALUES (?, ?, ?, 11, NULL, 'yahoo')", [(i, f"T{i}", THU) for i in range(1, 31)])
+    heads.update({t: Header(11.0, at(THU)) for t in T if t != "T50" or gets == "vetoed"})
+    web.answers["T50"] = answer
+    prices._download_with_retry(["T50"], WED, headers=heads)
+    reply_close.fill(con, THU, T[30:], heads, at(THU, 21))
+    assert filled(con).get("T50") == (None if gets == "vetoed" else gets) and len(filled(con)) == 69 + (gets == 13.0)
+
+
 def test_a_header_from_a_reply_that_came_too_late_is_not_used(monkeypatch):
     import threading, time
     release, done = threading.Event(), threading.Event()

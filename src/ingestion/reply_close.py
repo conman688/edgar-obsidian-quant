@@ -101,6 +101,12 @@ def _actions(result: dict) -> set[tuple]:
         return {UNREADABLE}
 
 
+def _answers(body: dict) -> bool:
+    """Whether a reply with status 200 is an answer: Yahoo says so with an error of null (Codex C5, #157). yfinance
+    takes a `status_code` in the body for a failure too."""
+    return "status_code" not in body and body["chart"]["error"] is None
+
+
 def _header(ticker: str, result: dict) -> Header | None:
     """The header of a chart reply, or None if it is not a dollar price of that ticker at a time already past."""
     meta = result["meta"]
@@ -114,7 +120,8 @@ def _header(ticker: str, result: dict) -> Header | None:
 
 def session(headers: Headers):
     """The session yfinance would make itself, which also keeps the header and the actions of each chart
-    reply in `headers`. Reading one never disturbs the download it came with."""
+    reply in `headers`. A reply that reports a failure gives its actions only: they can keep a close out, never
+    bring one in. Reading a reply never disturbs the download it came with."""
     from yfinance.multi import new_session
     s = new_session()
     get = s.get
@@ -124,9 +131,10 @@ def session(headers: Headers):
         try:
             ticker = (args[0] if args else kwargs["url"]).split(CHART)[1]
             if r.status_code == 200:
-                result = r.json()["chart"]["result"][0]
+                body = r.json()
+                result = body["chart"]["result"][0]
                 headers.report(ticker, _actions(result))
-                if h := _header(ticker, result):
+                if _answers(body) and (h := _header(ticker, result)):
                     headers[ticker] = h
         except (LookupError, ValueError, TypeError, AttributeError, OverflowError, OSError, ZeroDivisionError):
             pass                    # not a chart, or no usable header: the company counts as without one

@@ -180,7 +180,7 @@ class _Failures(logging.Handler):
 
 def _download(tickers: list[str], start: date, headers: dict | None = None) -> dict[str, pd.DataFrame | TickerError]:
     """Frames by ticker; a ticker whose download raised inside yfinance maps to a TickerError.
-    `headers`: also collects the header of each reply there (reply_close.session)."""
+    `headers`: also collects the header of each reply there (reply_close.session), but for a ticker that failed."""
     import yfinance as yf
 
     from src.ingestion import reply_close
@@ -197,6 +197,8 @@ def _download(tickers: list[str], start: date, headers: dict | None = None) -> d
         log.removeHandler(failures)
     out: dict[str, pd.DataFrame | TickerError] = {
         t: TickerError(failures.errors[t]) for t in tickers if t.upper() in failures.errors}
+    for t in out if headers is not None else ():
+        headers.pop(t, None)        # a reply yfinance could not use proves no close either (Codex C5, #157)
     if df is None or df.empty:
         return out
     present = set(df.columns.get_level_values(0))
