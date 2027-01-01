@@ -146,6 +146,12 @@ GATE_ISSUES = {
     "insider": (),
 }
 _EV_ISSUES = _MCAP_ISSUES + _BALANCE_ISSUES + ("nonpositive_ev",)   # suspect EV/EBIT only when EBIT > 0
+# Doubts whose worst case is known (user, 2026-12-24): debt is never below zero, and the market cap is
+# never below the listed class's own. With only these, `ev_ebit_floor` is the lowest EV/EBIT the row can
+# have, and at or over the limit there the failure is verified. Any other EV issue leaves no floor.
+_DEBT_DOUBT = ("missing_debt", "stale_debt", "debt_sources_disagree")
+_CLASS_DOUBT = ("missing_shares", "multi_class_unverified")
+_NO_FLOOR_ISSUES = tuple(i for i in _EV_ISSUES if i not in _DEBT_DOUBT + _CLASS_DOUBT)
 # stale_financials is one issue for the older of EBIT and CFO; each gate reads its own period
 # instead, so a stale CFO never discredits a fresh EBIT failure, nor the reverse (review C1).
 _STALE_OWN = {"ev_ebit": "ebit_period_end", "fcf": "cfo_period_end"}
@@ -159,13 +165,15 @@ def rank_sql(filters: Filters, source: str) -> str:
     def on(cond: str, enabled: bool) -> str:
         return cond if enabled else "TRUE"
 
+    floor_fails = "FALSE" if f.max_ev_ebit is None else f"coalesce(ev_ebit_floor >= {float(f.max_ev_ebit)}, FALSE)"
+
     def suspect(gate: str) -> str:
         issues = GATE_ISSUES[gate]
         own = f"list_has_any(issues, {list(issues)})" if issues else "FALSE"
         if gate in _STALE_OWN:
             own = f"({own} OR coalesce(datediff('day', {_STALE_OWN[gate]}, as_of) > {STALE_DAYS}, FALSE))"
         if gate == "ev_ebit":
-            return f"({own} OR (ebit_ttm > 0 AND list_has_any(issues, {list(_EV_ISSUES)})))"
+            return f"({own} OR (ebit_ttm > 0 AND list_has_any(issues, {list(_EV_ISSUES)}) AND NOT {floor_fails}))"
         return own
 
     gates = ("drawdown", "fcf", "ev_ebit", "debt", "insider")
@@ -176,14 +184,21 @@ def rank_sql(filters: Filters, source: str) -> str:
         -- A hold that rests only on missing Form 4 evidence names it (shortlist fix 5, Codex).
         SELECT * REPLACE (list_concat(issues, CASE WHEN {"TRUE" if f.require_insider else "FALSE"}
                                                     AND n_insiders IS NULL AND NOT form4_known
-                                               THEN ['form4_unknown'] END) AS issues)
+                                               THEN ['form4_unknown'] END) AS issues),
+               -- EV as in the ev column, with each doubted input at its lowest. NULL without a doubt,
+               -- so a row with no issues never reads it.
+               CASE WHEN ebit_ttm > 0 AND list_has_any(issues, {list(_DEBT_DOUBT + _CLASS_DOUBT)})
+                         AND NOT list_has_any(issues, {list(_NO_FLOOR_ISSUES)})
+                    THEN (CASE WHEN list_has_any(issues, {list(_CLASS_DOUBT)}) THEN listed_class_mcap ELSE mcap END
+                          + CASE WHEN list_has_any(issues, {list(_DEBT_DOUBT)}) THEN 0 ELSE debt END
+                          - cash_like + nci + nci_redeemable) / ebit_ttm END AS ev_ebit_floor
         FROM {source}
     ),
     j AS (
         SELECT *,
                {on(f"drawdown_52w > {float(f.min_drawdown or 0)}", f.min_drawdown is not None)} AS pass_drawdown,
                {on("fcf_ttm > 0", f.require_fcf)} AS pass_fcf,
-               {on(f"CASE WHEN ebit_ttm <= 0 THEN FALSE ELSE ev_ebit < {float(f.max_ev_ebit or 0)} END",
+               {on(f"CASE WHEN ebit_ttm <= 0 OR {floor_fails} THEN FALSE ELSE ev_ebit < {float(f.max_ev_ebit or 0)} END",
                    f.max_ev_ebit is not None)} AS pass_ev_ebit,
                {on(f"-net_cash_to_mcap <= {float(f.max_net_debt_to_mcap or 0)}",
                    f.max_net_debt_to_mcap is not None)} AS pass_debt,
