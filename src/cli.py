@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import csv
 import email.utils
 import functools
+import io
 import json
 import shutil
 import sys
@@ -27,7 +29,9 @@ from datetime import time as clock_time
 from pathlib import Path
 from typing import Callable
 
-from src import alerts, backtest, config, ops
+import duckdb
+
+from src import alerts, backtest, config, ops, reader
 from src.db.pit import concept_sql
 from src.db.schema import connect
 from src.ingestion import (companyfacts, events_8k, factors, form4_sources, form13f, form144, form_index,
@@ -50,6 +54,11 @@ def _client() -> SecClient:
 
 def _db(con=None):
     return connect(str(config.DB_PATH)) if con is None else con
+
+
+def _read(con=None):
+    """The connection a run passes on, or the live database opened for reading only."""
+    return reader.reading() if con is None else contextlib.nullcontext(con)
 
 
 def _fetch_zip(url: str, name: str, local: str | None,
@@ -446,56 +455,85 @@ def _resolve_cik(con, ident: str) -> int:
 
 
 def cmd_facts(args, con=None) -> None:
-    con = _db(con)
-    cik = _resolve_cik(con, args.ident)
-    rows = con.sql(
-        f"SELECT period_kind, period_start, period_end, value, tag, form, filed, accn "
-        f"FROM ({concept_sql(args.policy)}) WHERE cik = $cik "
-        f"ORDER BY period_end DESC, period_kind LIMIT $limit",
-        params={"as_of": args.as_of, "concept": args.concept, "cik": cik, "limit": args.limit},
-    ).fetchall()
+    with _read(con) as con:
+        cik = _resolve_cik(con, args.ident)
+        rows = con.sql(
+            f"SELECT period_kind, period_start, period_end, value, tag, form, filed, accn "
+            f"FROM ({concept_sql(args.policy)}) WHERE cik = $cik "
+            f"ORDER BY period_end DESC, period_kind LIMIT $limit",
+            params={"as_of": args.as_of, "concept": args.concept, "cik": cik, "limit": args.limit},
+        ).fetchall()
     if not rows:
         print("no facts")
     for kind, start, end, value, tag, form, filed, accn in rows:
         print(f"{kind:<10} {start} {end} {value:>20,.0f}  {form:<7} filed {filed}  {tag}  {accn}")
 
 
+def cmd_query(args) -> None:
+    """One SQL question to the live database, answered as CSV (src/reader.py)."""
+    if args.tables == bool(args.sql):
+        sys.exit("give one SQL statement, or --tables")
+    if args.sql and "filing_sections" in args.sql.lower():
+        sys.exit("filing_sections is held back: 10-K text filed from 2021 to 2025 is kept unread for the "
+                 "filing-language test. Risk Factors changes are in the company's note.")
+    sql = args.sql or ("SELECT table_name || ': ' || string_agg(column_name || ' ' || data_type, ', ' ORDER BY column_index) "
+                       "FROM duckdb_columns() WHERE NOT internal GROUP BY table_name ORDER BY table_name")
+    with _read() as con:
+        try:
+            cur = con.execute(sql)
+            names, rows = [c[0] for c in cur.description or []], cur.fetchmany(args.limit + 1)
+        except duckdb.InterruptException:
+            raise
+        except duckdb.Error as e:
+            sys.exit(f"query refused: {e}")
+    if args.tables:
+        print("\n".join(r[0] for r in rows))
+        return
+    out = io.StringIO()
+    csv.writer(out, lineterminator="\n").writerows([names, *rows[:args.limit]])
+    print(out.getvalue() + (f"... more rows; showing {args.limit} (--limit)\n" if len(rows) > args.limit else ""), end="")
+
+
 def cmd_stats(args, con=None) -> None:
-    con = _db(con)
-    for label, sql in [
-        ("facts", "SELECT count(*) FROM xbrl_facts"),
-        ("companies with facts", "SELECT count(DISTINCT cik) FROM xbrl_facts"),
-        ("filings", "SELECT count(*) FROM loaded_filings"),
-        ("latest filed", "SELECT max(filed) FROM xbrl_facts"),
-        ("tickers", "SELECT count(*) FROM tickers"),
-        ("company profiles", "SELECT count(*) FROM companies"),
-        ("financials (SIC 6000-6799)", "SELECT count(*) FROM companies WHERE is_financial"),
-        ("price rows", "SELECT count(*) FROM prices"),
-        ("companies priced", "SELECT count(*) FROM price_status WHERE status = 'ok'"),
-        ("tickers with no price data", "SELECT count(*) FROM price_status WHERE status = 'no_data'"),
-        ("latest price", "SELECT max(price_date) FROM prices"),
-        ("splits", "SELECT count(*) FROM splits"),
-        ("form 4 rows", "SELECT count(*) FROM form4_transactions"),
-        ("form 4 filings (data set / xml)", """SELECT count(*) FILTER (WHERE source LIKE 'dataset:%') || ' / '
-                                               || count(*) FILTER (WHERE source = 'xml') FROM form4_filings
-                                               WHERE status = 'done'"""),
-        ("form 4 filings pending or failed", """SELECT (SELECT count(DISTINCT accn) FROM form4_index
-                                                        WHERE filer_cik IN (SELECT cik FROM price_status))
-                                                - (SELECT count(*) FROM form4_filings f WHERE f.status IN ('done', 'skipped')
-                                                   AND f.accn IN (SELECT accn FROM form4_index))"""),
-        ("latest form 4 filed", "SELECT max(filed) FROM form4_transactions"),
-        # Survivorship gap: filers with a 10-K since 2012 but no current ticker are
-        # mostly delisted, and free price sources drop their history.
-        ("10-K filers with no ticker", """SELECT count(DISTINCT cik) FROM xbrl_facts
-                                          WHERE form = '10-K' AND filed >= DATE '2012-01-01'
-                                            AND cik NOT IN (SELECT cik FROM tickers)"""),
-        # Group count, not row count, sets memory: ~1M filings is cheap, 100M fact tuples is not.
-        ("filings missing from ledger", """SELECT count(*) FROM (SELECT DISTINCT cik, accn FROM xbrl_facts) f
-                                           ANTI JOIN loaded_filings l USING (cik, accn)"""),
-    ]:
-        print(f"{label:<28} {con.execute(sql).fetchall()[0][0]}")
+    with _read(con) as con:
+        found = [(label, con.execute(sql).fetchall()[0][0]) for label, sql in STATS]
+    for label, value in found:
+        print(f"{label:<28} {value}")
     if config.DB_PATH.exists():
         print(f"{'db size':<28} {config.DB_PATH.stat().st_size / 1e9:.2f} GB")
+
+
+STATS = [
+    ("facts", "SELECT count(*) FROM xbrl_facts"),
+    ("companies with facts", "SELECT count(DISTINCT cik) FROM xbrl_facts"),
+    ("filings", "SELECT count(*) FROM loaded_filings"),
+    ("latest filed", "SELECT max(filed) FROM xbrl_facts"),
+    ("tickers", "SELECT count(*) FROM tickers"),
+    ("company profiles", "SELECT count(*) FROM companies"),
+    ("financials (SIC 6000-6799)", "SELECT count(*) FROM companies WHERE is_financial"),
+    ("price rows", "SELECT count(*) FROM prices"),
+    ("companies priced", "SELECT count(*) FROM price_status WHERE status = 'ok'"),
+    ("tickers with no price data", "SELECT count(*) FROM price_status WHERE status = 'no_data'"),
+    ("latest price", "SELECT max(price_date) FROM prices"),
+    ("splits", "SELECT count(*) FROM splits"),
+    ("form 4 rows", "SELECT count(*) FROM form4_transactions"),
+    ("form 4 filings (data set / xml)", """SELECT count(*) FILTER (WHERE source LIKE 'dataset:%') || ' / '
+                                           || count(*) FILTER (WHERE source = 'xml') FROM form4_filings
+                                           WHERE status = 'done'"""),
+    ("form 4 filings pending or failed", """SELECT (SELECT count(DISTINCT accn) FROM form4_index
+                                                    WHERE filer_cik IN (SELECT cik FROM price_status))
+                                            - (SELECT count(*) FROM form4_filings f WHERE f.status IN ('done', 'skipped')
+                                               AND f.accn IN (SELECT accn FROM form4_index))"""),
+    ("latest form 4 filed", "SELECT max(filed) FROM form4_transactions"),
+    # Survivorship gap: filers with a 10-K since 2012 but no current ticker are
+    # mostly delisted, and free price sources drop their history.
+    ("10-K filers with no ticker", """SELECT count(DISTINCT cik) FROM xbrl_facts
+                                      WHERE form = '10-K' AND filed >= DATE '2012-01-01'
+                                        AND cik NOT IN (SELECT cik FROM tickers)"""),
+    # Group count, not row count, sets memory: ~1M filings is cheap, 100M fact tuples is not.
+    ("filings missing from ledger", """SELECT count(*) FROM (SELECT DISTINCT cik, accn FROM xbrl_facts) f
+                                       ANTI JOIN loaded_filings l USING (cik, accn)"""),
+]
 
 
 def _num(v, fmt: str) -> str:
@@ -509,11 +547,11 @@ def _usd(v) -> str:
 
 
 def cmd_screen(args, con=None) -> None:
-    con = _db(con)
     filters = Filters(min_drawdown=args.min_drawdown, max_ev_ebit=args.max_ev_ebit,
                       max_net_debt_to_mcap=args.max_net_debt, insider_window_days=args.insider_days)
     t0 = time.perf_counter()
-    table = screen(con, args.as_of, filters, args.policy).to_arrow_table()
+    with _read(con) as con:
+        table = screen(con, args.as_of, filters, args.policy).to_arrow_table()
     seconds = time.perf_counter() - t0
     path = write_parquet(table, args.as_of, filters, Path(args.out), args.policy)
     rows = table.to_pylist()
@@ -668,10 +706,18 @@ def cmd_m13_forward(args) -> None:
         sys.exit(f"not recorded: {problem}")
     rec = m13.forward(con, args.as_of, [s for s in (args.helped or "").split(",") if s],
                       commit=_commit(), db_sha256=digest)
+
+    def on_the_day() -> None:
+        """Checked again as each file is about to appear: a run that crossed midnight records nothing more."""
+        problem = m13.forward_date_problem(args.as_of, m13.today())
+        if problem:
+            sys.exit(f"not recorded: {problem}")
+
     # The benchmark first: a run stopped between the two leaves no record, so the next start from the
-    # same copy finishes it, keeping the identical benchmark (m13.write_benchmark).
-    print(f"wrote {m13.write_benchmark(m13.forward_benchmark(con, rec), Path(args.reports))}")
-    print(f"wrote {m13.write_forward(rec, Path(args.reports))}")
+    # same copy, still on the day, finishes it, keeping the identical benchmark (m13.write_benchmark).
+    bench = m13.forward_benchmark(con, rec)
+    print(f"wrote {m13.write_benchmark(bench, Path(args.reports), before_publish=on_the_day)}")
+    print(f"wrote {m13.write_forward(rec, Path(args.reports), before_publish=on_the_day)}")
 
 
 def cmd_fetch_factors(args, con=None) -> None:
@@ -760,6 +806,9 @@ FORWARD_REPORTS = "reports"
 # How long `run forward` (22:30) waits for a run that holds the lock, such as a daily still running:
 # a month-end not recorded on the day is lost, and the wait still leaves the copy and record to 23:30.
 FORWARD_LOCK_WAIT = 60 * 60
+# How long the weekly and daily wait for the lock: longer than any read of the database (reader.LIMIT), so a
+# question asked at 20:59 delays the daily and never costs its night.
+READ_WAIT = 120
 
 
 def _forward_not_ready(con, today: date) -> str | None:
@@ -892,7 +941,7 @@ def _run_job(args) -> tuple[dict, dict | None]:
     today = date.today()
     ops.raise_open_files()
     try:
-        with ops.run_lock(config.DATA_DIR / ".run.lock"):
+        with ops.run_lock(config.DATA_DIR / ".run.lock", wait=READ_WAIT):
             b = None
             if args.job == "weekly":
                 b = ops.backup(config.DB_PATH, Path(args.backup_dir) if args.backup_dir else config.BACKUP_DIR, today)
@@ -1080,6 +1129,12 @@ def build_parser() -> argparse.ArgumentParser:
     j.add_argument("--review-days", type=int, default=REVIEW_DAYS, help="days until the review")
     j.add_argument("--vault", help="vault folder (default: EOQ_VAULT_DIR)")
     j.set_defaults(func=cmd_journal)
+
+    q = sub.add_parser("query", help="one read-only SQL question to the live database, answered as CSV")
+    q.add_argument("sql", nargs="?", help="one SQL statement (DuckDB)")
+    q.add_argument("--tables", action="store_true", help="list the tables and their columns")
+    q.add_argument("--limit", type=int, default=200, help="most rows to print")
+    q.set_defaults(func=cmd_query)
 
     st = sub.add_parser("stats", help="row counts and health checks")
     st.set_defaults(func=cmd_stats)

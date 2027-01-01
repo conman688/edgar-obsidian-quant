@@ -221,7 +221,8 @@ def test_a_failed_run_alerts_and_still_exits_1(run, monkeypatch):
     assert e.value.code == 1 and "failed at: facts NOPE revenue" in run[-1][0]
 
 
-def test_a_refused_run_alerts_and_keeps_its_exit_message(run):
+def test_a_refused_run_alerts_and_keeps_its_exit_message(run, monkeypatch):
+    monkeypatch.setattr(cli, "READ_WAIT", 0)
     cli.main(["run", "daily"])
     before = state()
     with ops.run_lock(config.DATA_DIR / ".run.lock"), pytest.raises(SystemExit, match="not started"):
