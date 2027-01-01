@@ -40,6 +40,27 @@ Default range is two years back (`--since 2024q4` to change). The backtest needs
 about 10 minutes). Data sets before 2023 have no 10b5-1 checkbox; only plan footnotes mark those.
 Amendments (4/A) replace the filing they amend only from the day they were filed.
 
+## Read the data
+
+For a person or any LLM with a terminal, from the main project folder. Nothing here can change the database:
+
+```bash
+uv run python -m src.cli query --tables                    # every table and its columns
+uv run python -m src.cli query "SELECT ..." --limit 50     # one DuckDB statement, answered as CSV
+uv run python -m src.cli facts LPG ebit                    # one figure over time, with its filing
+```
+
+`query`, `facts`, `stats` and `screen` open the database read-only (`src/reader.py`), with no way to files, the network or
+settings, for at most 90 seconds from opening to closing (a read that is stuck then ends itself within 10 more). One read at a time: while another read is open, or a scheduled run is going or waiting, they answer "try again
+later"; a run that starts during a read waits for it, and no new read starts before it. Use these, never `duckdb.connect` on `data/edgar.duckdb`: DuckDB's own lock would make the nightly run fail.
+
+Before trusting a query of your own:
+- `xbrl_facts` holds every version of every figure ever filed. Use `facts`, which picks the one known on a date.
+- `prices.close_raw` is as printed that day. Divide by `split_factor(cik, price_date)` for today's share basis.
+- `form4_transactions` holds superseded filings too. Use `form4_effective(DATE '2026-12-24')`, and `txn_code = 'P'` for purchases.
+- For what the screen concluded, read the company's note in the vault. `screen` works it all out again, in about 40 s.
+- `filing_sections` (10-K text) is refused: text filed from 2021 to 2025 is held back for the filing-language test.
+
 ## Screen
 
 ```bash
@@ -153,8 +174,11 @@ Writes the screen into the vault: `Companies/` (shortlisted and quarantined name
 company that already has a note), `Executives/` (one note per insider, by SEC owner CIK, other
 spellings as aliases), `Events/` (one note per Form 4 purchase), `Filings/` (every filing a
 number came from, with an EDGAR link), `Journal/` (decision notes, below; never written by a
-sync), and `Dashboard.md` with Dataview tables (shortlist, quarantine, new insider buys, reviews
-due; needs the Dataview plugin) and a then-vs-now table of decisions. Each company note also
+sync), `Dashboard.md` with Dataview tables (shortlist, quarantine, new insider buys, reviews
+due; needs the Dataview plugin) and a then-vs-now table of decisions, and `Quarantine.md`: for each
+quarantined company the number to read by hand and the filing that should have it. Where one number
+is all that is missing it also gives the values that would pass the screen's EV and debt limits (total debt, or a
+market cap of all classes together, beside the screen's least count of 1,000 shares), or says that none would (`src/settle.py`). Reading one there changes nothing in the screen. Each company note also
 lists a year of officer and director sales (10b5-1 plan, discretionary or routine, with EDGAR
 links), the window's net insider flow, and `signals` (`cluster_sell`: two or more discretionary
 sellers; `buy_while_peers_sell`: a cluster buy while another insider sells). These are for
@@ -277,6 +301,9 @@ instance that could not be read is retried next run and listed in the health war
 Informational only: it never changes status, rank or the shortlist.
 
 ### Decision journal
+
+Before a decision, go through [SHORTLIST-QUESTIONS.md](SHORTLIST-QUESTIONS.md): what to ask about a shortlisted company,
+and how an LLM should answer. `CLAUDE.md` and `AGENTS.md` point to it.
 
 ```bash
 uv run --env-file .env python -m src.cli journal DINO              # --as-of DATE, --review-days 90
@@ -415,10 +442,13 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/screen.py` | `screen`: joins the screens into one ranked, traceable table; Parquet snapshot |
 | `src/backtest.py` | Monthly point-in-time backtest, snapshot cache, forward returns, leak check, report |
 | `src/sectors.py` | Sector mix of the M13 picks per month, by the SIC dated at each rebalance, and beside the survivorship shadow picks (diagnostic only) |
+| `src/settle.py` | The vault's `Quarantine.md`: the number to read by hand per quarantined company, and the values that would pass |
 | `reviews/` | Milestone reviews: Claude Code builds, Codex reviews (`reviews/PROTOCOL.md`) |
 | `AGENTS.md`, `CLAUDE.md` | Standing instructions each agent reads on start |
+| `SHORTLIST-QUESTIONS.md` | What to ask about a shortlisted company, and how an LLM answers |
 | `src/config.py` | Data paths, SEC URLs, `SEC_USER_AGENT` |
-| `src/cli.py` | `ingest`, `facts`, `stats` commands |
+| `src/cli.py` | `ingest`, `facts`, `stats`, `query` commands |
+| `src/reader.py` | The live database opened for reading only, without costing a scheduled run its night |
 | `src/db/ledger.py` | Run ledger: skip finished work, resume after crashes |
 | `src/ingestion/sec.py` | Rate-limited SEC client, streaming conditional download |
 | `src/ingestion/companyfacts.py` | Loads SEC `companyfacts.zip` into `xbrl_facts`, per-filing idempotent |
@@ -439,6 +469,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/ops.py` | `run`, `backup`, `schedule`: run lock, steps, `run_log`, health report, backup and retention, launchd files |
 | `src/journal.py` | Decision journal: frozen screen snapshot, journal notes read back, return since the decision |
 | `tests/test_failure_modes.py` | One test per audited failure mode |
+| `tests/test_reader.py` | Read-only access: nothing can be changed or reached outside, the time limit, one read at a time, giving way to runs |
 | `tests/test_ingest.py` | Bulk load idempotency, crash resume, reference data, conditional download |
 | `tests/test_ingest_recovery.py` | 304 after failed or filtered loads, M0 upgrade, facts added to known filings |
 | `tests/test_schema.py` | Migrations: fresh, legacy adoption, new, failing, newer-than-code |
@@ -447,6 +478,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `tests/test_m2_review.py` | Price refresh windows, corporate actions, failure status, filing replacement |
 | `tests/test_form4_sources.py` | Data set vs XML parity on a real filing, ledger, amendments, identical lots |
 | `tests/test_m4_screen.py` | Debt source by date, stale items, EBIT/capex ladders, typo dates, screen status and trace |
+| `tests/test_settle.py` | Quarantine helper: limits for one missing number, groups, filing links, the vault page |
 | `tests/test_shortlist_coverage.py` | Form 4 coverage makes a no-buy insider failure verified or unknown; a stopped price feed is told apart from one quiet stock |
 | `tests/test_shortlist_security.py` | Cover-page security identity: title and symbol paired by context; preferred, notes or warrants priced as the company are an issue; unknown stays unknown |
 | `tests/test_shortlist_universe.py` | No-SIC investment companies (BDCs) leave the screen, point-in-time; a SIC code decides otherwise |
