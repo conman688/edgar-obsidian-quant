@@ -177,6 +177,18 @@ def run_lock(path: Path, wait: float = 0):
         f.close()
 
 
+def lock_held(path: Path) -> bool:
+    """Whether a run holds the lock now. Nothing is kept: the probe's own lock ends with the call."""
+    if not path.exists():
+        return False
+    with open(path) as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
 def table_counts(con: duckdb.DuckDBPyConnection) -> dict:
     return {t: con.execute(f"SELECT count(*) FROM {t}").fetchall()[0][0] for t in TABLES}
 
