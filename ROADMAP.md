@@ -1,9 +1,10 @@
 # Roadmap
 
-## Status (2026-12-26, Mountain time)
+## Status (2026-12-28, Mountain time)
 
-**Running.** Main `00299d0` is deployed. The 12-24 daily was ok: 4,157 of 4,166 covered companies have that
-session's close. Milestones M0 to M12 are built except the parts marked deferred, and so are M13's three items.
+**Running.** Main `57f378b` is deployed (#154, 2026-12-27; #155 after it changes documents only).
+The 12-24 daily was ok: 4,157 of 4,166 covered companies have that session's close. Milestones M0 to M12 are built
+except the parts marked deferred, and so are M13's three items.
 
 **No edge is proven.** The backtest's 12-month excess (E) is 16.8% (95% interval -0.1% to 44.1%), and 12.4%
 (-0.2% to 33.5%) after the survivorship correction (`## Order`, item 9). Both intervals include zero. A later
@@ -18,7 +19,7 @@ A missed month-end is never filled in later.
 | Open work (`## Order` item) | State | Waits for |
 |---|---|---|
 | Same-night price retry (18) | Live since 12-24; not yet needed, so untried on a thin night | A thin night |
-| Second source for missing closes (19) | Draft #144, off. Not on course: its first real comparison was not clean | By 12-30: Massive's written answer that its terms allow use in the forward benchmark, a clean comparison over five sessions, and Codex's review. Otherwise it stays out |
+| Second source for missing closes (19) | Draft #144, off. EODHD's free plan replaces Massive as the candidate (user, 2026-12-28). It can fill at most 15 closes a night, so it cannot save a really thin one | The comparison with Yahoo over five sessions was clean on 12-28 (100 of 100 closes agree). By 12-30: Codex's review and the user's yes. Otherwise it stays out |
 | Two small Yahoo tests (18) | Approved, waiting | The nights of 12-28 to 12-30 |
 | Three screen data fixes (17) | Planned | The 12-31 record; (b) and (c) also need the user's yes before deploy |
 | Filing-language pilot (20) | Plan and scripts written, download approved | The 12-31 record, saved and checked |
@@ -26,10 +27,12 @@ A missed month-end is never filled in later.
 | Record of why a company left (22) | Plan only | The 12-31 record and the user's yes |
 | Standard for new tests (23) | Written | The next new test |
 | Fewer names in quarantine (25) | (a) and (b) in build; (c) to (g) planned | The 12-31 record; (e) and (f) also need the user's yes before deploy |
+| Market-wide signal lab, M14 (26) | Plan reviewed by Codex (resolved) and merged in #155 (2026-12-27). Nothing built, and nothing approved to build | Both the 12-31 record, saved and checked, and the user's yes to build Stage 0. The yes can come first. The reference-data download needs its own yes |
 
 **Closed.** The insider-buying test (2026-12-23, item 24): not to be reopened.
 
-**Open PRs.** #144 (item 19), #145 (this update) and #52 (Codex's startup brief).
+**Open PRs.** #144 (item 19), #146 (item 25 (a) and (b)), #148 to #152, #153 (item 25 (g)), #157 (closes from Yahoo's reply
+headers), this update, and #52 (Codex's startup brief).
 
 ## Outcome
 
@@ -1394,6 +1397,25 @@ data, and supporting libraries. Ranked by value against effort, with point-in-ti
 rate-limit notes and every unverified claim flagged. Full report:
 [reviews/R2-data-sources.md](reviews/R2-data-sources.md). Its findings are scheduled as M12.
 
+### M14 Market-wide signal lab (size: M; plan only, nothing built, no build approved)
+
+Asked by the user 2026-12-27 ("what could we build next to try to find an edge?"). Plan of record:
+`reports/m14-signal-lab-plan-2026-12-27.md` (draft 4), review `reviews/M14-signal-lab-plan.md` (resolved after
+three rounds) and merged in #155, both on 2026-12-27.
+- Why: M13 tested its signals only as exclusions on the 2-3 name `default` list; the lab measures one signal at a
+  time across every eligible company.
+- What the plan covers: Stage 0 only, and it is not approved to be built yet (see the last point). A hand-worked
+  fixture, then `AssetGrowth` and `Mom12m` against the pinned Open Source Asset Pricing file
+  (`Data-Release-2026.10`, `PredictorAltPorts_QuintilesEW.parquet`, `LS` rows) with tolerances fixed in the plan. One
+  corrected rerun at most; any other failure ends Stage 0 under this plan.
+- Outside the plan: Stage A (business outcomes) runs only from a separate reviewed registration note; Stage B
+  (prices) stays closed until a Stage A pass and repeat, items 21 and 22's approvals and the user's yes.
+- Deferred: 13F best ideas (no stored position values), short interest (backfilled cycles known only from their
+  fetch date) and going concern (known from 2021-01-31 only). Insider buying stays closed (item 24); filing
+  language stays with item 20.
+- Needs the user's yes, separately, and has neither yet: building Stage 0 (not before the 12-31 record is saved and
+  checked) and the reference-data download.
+
 ## Order
 
 ```
@@ -1406,6 +1428,7 @@ M12 HIGH PRIORITY: Phase A right after M10's first live weekly run
 M11 after M12 Phase A (reuses M10's instance fetcher and ledger)
 M12 Phase B after M11, Phase C optional
 M13 after shortlist fixes 2-6
+M14 Stage 0 after the 2026-12-31 forward record is saved and checked, and the user's yes
 ```
 
 M1 and M3 can run in parallel. M5 (backtest) should finish before trusting M4's defaults.
@@ -1808,14 +1831,24 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-24):
     its source and never overwrites a Yahoo close. The forward record's method is unchanged.
     - Merged only if, by 2026-12-30, all three hold; otherwise it stays out and the record runs without it:
       (1) permission, (2) a clean comparison over five past sessions, (3) Codex's review resolved.
-    - Permission is separate from access. The user made the account and key on 2026-12-26, which gives access.
-      Section 5(d) of Massive's market data terms (https://massive.com/legal/market-data-terms-of-service)
-      covers creating or calculating a benchmark, not only publishing one, and the forward record calculates
-      a private one from these closes. The user asked Massive about this use on 2026-12-26; no answer yet.
-    - Comparison so far (2026-12-26, one of five sessions, ten requests): on 12-09 no close filled from Massive
-      differs from Yahoo's. With the companies hidden that Yahoo left out on 12-23, 45 of 2,400 stay empty and
-      12 had no close anyway: 57 missing against 41 allowed. Of the 45, 25 had no trade that day, 14 moved more
-      than 1.5 times, and 6 had no trade the day before. So the backup alone would not have saved that night.
+    - Massive is out (user, 2026-12-27) and its code is removed: on the one session measured, 57 closes were still
+      missing against 41 allowed. Of the 45 it left empty itself, 25 had no trade that day. No more requests go to it.
+    - Candidate now: EODHD's free plan (user, 2026-12-28), one company per call.
+      - Permission, condition (1): its terms (https://eodhd.com/financial-apis/terms-conditions, "Personal Use of
+        Information", read 2026-12-28) say "Non-Professional Users are permitted to store, manipulate, and analyze the data
+        for private, non-commercial purposes." They have no clause on indices, benchmarks or reference prices. Its storage
+        help page says downloads may be kept after cancelling (read by the user, 2026-12-28). They prohibit displaying
+        or redistributing the data, so no EODHD price goes into this public repository.
+      - Its "No warranties" section says prices of stocks among others come from market makers, not exchanges, and may
+        differ from the market price. So five closes Yahoo did send are checked every night first, and all must agree.
+      - Limit: 20 calls a day, from midnight GMT, a 404 included. Five check, so at most 15 closes a night are filled.
+        On 12-22 4,116 were missing and on 12-23 2,412, against 41 allowed: it can save only a night with 42 to 56
+        missing. Its bulk request, the whole market at once, is not in the free plan.
+      - Comparison, condition (2): clean, run 2026-12-28 with 20 calls. 20 companies, 10 of them drawn from those Yahoo left
+        out on 12-23, over sessions 12-17 to 12-23: 100 of 100 closes agree with Yahoo's, none missing. The nightly rules would
+        have filled 9 of those 10 for 12-23; the other did not trade. Not shown by it: whether EODHD has the closes the same
+        evening (it was asked five days later), and a split (none in the sample). With 20 companies and no failure, up to about
+        14% of companies could still fail (`~/edgar-obsidian-quant-checks/eodhd-backup-2026-12-28/REPORT.md`).
     - Tiingo is ruled out: its free plan may not store the data, and its terms prohibit using it to
       validate another dataset. Its saved prices were deleted on 2026-12-24.
 20. After the 2026-12-31 record is saved and checked: the filing-language pilot. Question: when a company
@@ -1900,6 +1933,9 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-24):
         December 31 forward record on its locked method and use the existing review and approval steps for
         any later screen change.
     - About 28 names have several unrelated problems and stay in quarantine.
+26. M14, a market-wide signal lab (user, 2026-12-27). Plan reviewed, resolved and merged in #155 (see `### M14`). Stage 0
+    only: build after the 2026-12-31 record is saved and checked and the user says yes; the reference-data download
+    needs its own yes. It changes no screen filter, status, rank, shortlist or forward-record method.
 
 Each needs the user's yes separately, at any point in the order:
 - deploying merged work (standing yes since 2026-12-03 for reviewed merges);
