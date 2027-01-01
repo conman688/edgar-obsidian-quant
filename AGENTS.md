@@ -15,6 +15,8 @@ When the user asks you to review or re-check:
 When the user asks you to research, vet, compare or decide on a shortlisted company, or asks for "the questions", that
 is not a review: read `SHORTLIST-QUESTIONS.md` first and answer from it, by question number.
 
+To look something up in the database, use `src.cli query` or `facts` (README, "Read the data"), never `duckdb.connect`.
+
 ## Project in one paragraph
 
 A local, $0/month pipeline that screens SEC filings for cheap, out-of-favour companies with
