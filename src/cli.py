@@ -706,10 +706,18 @@ def cmd_m13_forward(args) -> None:
         sys.exit(f"not recorded: {problem}")
     rec = m13.forward(con, args.as_of, [s for s in (args.helped or "").split(",") if s],
                       commit=_commit(), db_sha256=digest)
+
+    def on_the_day() -> None:
+        """Checked again as each file is about to appear: a run that crossed midnight records nothing more."""
+        problem = m13.forward_date_problem(args.as_of, m13.today())
+        if problem:
+            sys.exit(f"not recorded: {problem}")
+
     # The benchmark first: a run stopped between the two leaves no record, so the next start from the
-    # same copy finishes it, keeping the identical benchmark (m13.write_benchmark).
-    print(f"wrote {m13.write_benchmark(m13.forward_benchmark(con, rec), Path(args.reports))}")
-    print(f"wrote {m13.write_forward(rec, Path(args.reports))}")
+    # same copy, still on the day, finishes it, keeping the identical benchmark (m13.write_benchmark).
+    bench = m13.forward_benchmark(con, rec)
+    print(f"wrote {m13.write_benchmark(bench, Path(args.reports), before_publish=on_the_day)}")
+    print(f"wrote {m13.write_forward(rec, Path(args.reports), before_publish=on_the_day)}")
 
 
 def cmd_fetch_factors(args, con=None) -> None:
