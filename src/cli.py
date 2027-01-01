@@ -37,7 +37,7 @@ from src.db.schema import connect
 from src.ingestion import (companyfacts, events_8k, factors, form4_sources, form13f, form144, form_index,
                            going_concern, macro, prices, reference, sched13, short_interest)
 from src.ingestion.sec import SecClient, sha256_file
-from src.ingestion import cover_shares, daily_index, debt_zero, nt8k_index
+from src.ingestion import cover_shares, daily_index, debt_zero, nt8k_index, reply_close
 from src.ingestion.filing_text import RunCache, fetch_sections
 from src.ingestion.related_party import fetch_related_party
 from src.journal import REVIEW_DAYS
@@ -183,11 +183,12 @@ PRICE_RETRY_WAITS = (10, 20, 30, 30)
 PRICE_RETRY_UNTIL = clock_time(23, 0)
 
 
-def _retry_missing_closes(con, today: date, before: dict) -> None:
+def _retry_missing_closes(con, today: date, before: dict, headers: dict | None) -> None:
     """Ask again, the same night, for the companies with no close for the expected session, while more
     than ops.PRICE_GAP lack one (2026-12-22: 4,116 of 4,166 had none, with 0 errors). The first refresh
     stands on its own, so nothing here fails the step or takes stored data away (prices.Retry; `before`
-    is prices.stored as it was before that refresh), and Health counts what is still missing."""
+    is prices.stored as it was before that refresh), and Health counts what is still missing.
+    `headers`: see prices.load."""
     from src.db.calendar import last_session, session_over
     session, until = last_session(today), datetime.combine(today, PRICE_RETRY_UNTIL).timestamp()
     if not session_over(session, datetime.fromtimestamp(time.time(), timezone.utc)):
@@ -208,11 +209,27 @@ def _retry_missing_closes(con, today: date, before: dict) -> None:
         time.sleep(minutes * 60)
         try:
             s = prices.load(con, tickers=missing, stop_after_failed_batches=prices.OUTAGE_BATCHES,
-                            retry=prices.Retry(session, until, before))
+                            retry=prices.Retry(session, until, before), headers=headers)
             print(f"prices: retry {n}: {s.priced:,} of {s.companies:,} companies stored, {s.set_aside:,} answers "
                   f"not complete, {s.errors:,} errors, {s.not_attempted:,} not attempted in {s.seconds:,.0f}s", flush=True)
         except Exception as e:
             print(f"prices: retry {n} failed: {type(e).__name__}: {e}", flush=True)
+
+
+def _fill_from_headers(con, today: date, headers: reply_close.Headers) -> None:
+    """Last, if more than ops.PRICE_GAP still lack the session's close: add those that the headers of
+    tonight's replies prove (src/ingestion/reply_close.py). Only for a session of today, so a missed day is
+    never filled in later. Like the retries it can only add: any problem leaves the night as it was."""
+    from src.db.calendar import last_session
+    if last_session(today) != today:
+        return
+    try:
+        cover, missing = ops.closes(con, today)
+        if cover is not None and ops.thin(cover):
+            now = datetime.fromtimestamp(time.time(), timezone.utc)
+            print(f"prices: {reply_close.fill(con, today, missing, headers, now)}", flush=True)
+    except Exception as e:
+        print(f"prices: headers not used: {e if isinstance(e, reply_close.NotUsed) else repr(e)}", flush=True)
 
 
 def ingest_prices(con, args) -> None:
@@ -225,7 +242,8 @@ def ingest_prices(con, args) -> None:
     # Strict (the publishing daily): a provider outage ends the step after a few failed batches
     # instead of backing off through every batch while the run holds the lock.
     before = prices.stored(con) if args.strict and not args.ticker else None    # for the retries
-    s = prices.load(con, exchanges, args.ticker, progress=progress,
+    headers = reply_close.Headers() if before is not None and config.REPLY_CLOSE else None
+    s = prices.load(con, exchanges, args.ticker, progress=progress, headers=headers,
                     stop_after_failed_batches=prices.OUTAGE_BATCHES if args.strict else None)
     print(f"prices: {s.priced:,} of {s.companies:,} companies priced, {s.price_rows:,} rows, "
           f"{s.splits:,} splits, {s.no_data:,} with no data, {s.errors:,} errors"
@@ -238,7 +256,9 @@ def ingest_prices(con, args) -> None:
         sys.exit(f"{s.errors:,} companies failed their price refresh, {s.not_attempted:,} not attempted "
                  "(retried next run)")
     if before is not None:
-        _retry_missing_closes(con, date.today(), before)
+        _retry_missing_closes(con, date.today(), before, headers)
+    if headers is not None:
+        _fill_from_headers(con, date.today(), headers)
 
 
 def _quarter_index(client, quarter: str) -> str:

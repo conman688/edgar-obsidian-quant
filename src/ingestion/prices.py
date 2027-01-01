@@ -11,7 +11,7 @@ A refresh only needs the splits inside its own window, because every split after
 day d and up to today lies between d and today.
 
 yfinance is unofficial and can break or rate-limit; everything Yahoo-specific
-stays in this module.
+stays in this module and reply_close.py.
 """
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ import pandas as pd
 import pyarrow as pa
 
 SOURCE = "yahoo"
+HEADER_SOURCE = "yahoo_header"      # rows added by reply_close, until Yahoo sends the bar
 HISTORY_START = date(2010, 1, 1)    # 52-week highs for a 2011+ backtest
 REFRESH_OVERLAP = timedelta(days=7)  # re-read the last week to catch late corrections
 EXCHANGES = ("NYSE", "Nasdaq")
@@ -73,15 +74,16 @@ class OutOfTime(Exception):
 
 def stored(con: duckdb.DuckDBPyConnection) -> dict[int, set[tuple[str, date]]]:
     """By company, the days with a stored usable close, dividend or split ('close', 'dividend', 'split') that
-    a refresh tonight could replace. Two overlaps back: a first refresh can move last_date back by one."""
+    a refresh tonight could replace. Two overlaps back: a first refresh can move last_date back by one.
+    A header's close (HEADER_SOURCE) was never a bar, so an answer without it is not incomplete."""
     out: dict[int, set[tuple[str, date]]] = {}
     for cik, kind, day in con.execute(f"""
             SELECT x.cik, x.kind, x.day FROM (
-                SELECT cik, 'close' AS kind, price_date AS day FROM prices WHERE {USABLE}
+                SELECT cik, 'close' AS kind, price_date AS day FROM prices WHERE {USABLE} AND source <> $header
                 UNION ALL SELECT cik, 'dividend', ex_date FROM dividends WHERE source = $source
                 UNION ALL SELECT cik, 'split', ex_date FROM splits WHERE source = $source) x
             JOIN price_status ps USING (cik) WHERE x.day >= ps.last_date - $days::INTEGER
-            """, {"source": SOURCE, "days": 2 * REFRESH_OVERLAP.days}).fetchall():
+            """, {"source": SOURCE, "header": HEADER_SOURCE, "days": 2 * REFRESH_OVERLAP.days}).fetchall():
         out.setdefault(cik, set()).add((kind, day))
     return out
 
@@ -108,6 +110,19 @@ def universe(con: duckdb.DuckDBPyConnection, exchanges: tuple[str, ...] = EXCHAN
         ORDER BY 3 NULLS FIRST, 2
     """, {"tickers": [x.upper() for x in tickers]} if tickers else {"exchanges": list(exchanges)}).fetchall()
     return rows
+
+
+def action(kind: str, day: date, amount: float) -> tuple:
+    """A split (its ratio) or a dividend (dollars a share as paid, like dividends.amount_raw), so that a reported one can
+    be compared with a stored one."""
+    return kind, day, round(amount, 6)
+
+
+def reported(df: pd.DataFrame) -> set[tuple]:
+    """The splits and dividends in one ticker's frame."""
+    raw, ratios = to_raw(df)
+    return {action("split", d.date(), float(r)) for d, r in ratios.items()} \
+        | {action("dividend", d.date(), float(v)) for d, v in raw["dividend_raw"].items() if v > 0}
 
 
 def to_raw(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
@@ -137,6 +152,7 @@ TICKER_RETRIES = 3          # a ticker yfinance failed is fetched again this man
 # yfinance's own words for "this ticker has no prices": not an error, nothing to retry.
 _NO_DATA = ("possibly delisted", "no price data found", "no data found")
 _FAILED = re.compile(r"\[([^\]]*)\]:\s*(.+)$")
+_REFUSED = re.compile(r"\[[^\]]*\](?=:)")      # the tickers alone, whatever follows, also an error of several lines
 
 
 class TickerError(Exception):
@@ -145,13 +161,20 @@ class TickerError(Exception):
 
 class _Failures(logging.Handler):
     """Collects the per-ticker errors yfinance.download logs (`['A', 'B']: <error>`) instead of
-    raising: without them a failed ticker looks the same as a ticker with no prices."""
+    raising: without them a failed ticker looks the same as a ticker with no prices. `refused`: every
+    ticker named there, also those yfinance only says have no prices, which are no error."""
 
     def __init__(self):
         super().__init__(logging.ERROR)
         self.errors: dict[str, str] = {}
+        self.refused: set[str] = set()
 
     def emit(self, record):
+        if named := _REFUSED.search(record.getMessage()):
+            try:
+                self.refused |= {str(t).upper() for t in ast.literal_eval(named.group())}
+            except (ValueError, SyntaxError):
+                pass
         m = _FAILED.search(record.getMessage())
         if not m or any(h in m.group(2).lower() for h in _NO_DATA):
             return
@@ -163,9 +186,12 @@ class _Failures(logging.Handler):
             self.errors[str(t).upper()] = m.group(2).strip()
 
 
-def _download(tickers: list[str], start: date) -> dict[str, pd.DataFrame | TickerError]:
-    """Frames by ticker; a ticker whose download raised inside yfinance maps to a TickerError."""
+def _download(tickers: list[str], start: date, headers: dict | None = None) -> dict[str, pd.DataFrame | TickerError]:
+    """Frames by ticker; a ticker whose download raised inside yfinance maps to a TickerError.
+    `headers`: also collects the header of each reply there (reply_close.session), but for a ticker yfinance refused."""
     import yfinance as yf
+
+    from src.ingestion import reply_close
 
     failures, log = _Failures(), logging.getLogger("yfinance")
     log.addHandler(failures)
@@ -174,11 +200,14 @@ def _download(tickers: list[str], start: date) -> dict[str, pd.DataFrame | Ticke
             warnings.simplefilter("ignore")   # yfinance trips pandas 3 deprecation warnings
             df = yf.download(tickers, start=start.isoformat(), auto_adjust=False, actions=True,
                              group_by="ticker", progress=False, threads=True, multi_level_index=True,
-                             timeout=30)
+                             timeout=30, session=None if headers is None else reply_close.session(headers))
     finally:
         log.removeHandler(failures)
     out: dict[str, pd.DataFrame | TickerError] = {
         t: TickerError(failures.errors[t]) for t in tickers if t.upper() in failures.errors}
+    for t in tickers if headers is not None else ():
+        if t.upper() in failures.refused:
+            headers.pop(t, None)    # a reply yfinance could not use proves no close either (Codex C5 and C6, #157)
     if df is None or df.empty:
         return out
     present = set(df.columns.get_level_values(0))
@@ -190,19 +219,34 @@ def _download(tickers: list[str], start: date) -> dict[str, pd.DataFrame | Ticke
     return out
 
 
-def _download_until(tickers: list[str], start: date, until: float | None) -> dict[str, pd.DataFrame | TickerError]:
+def _download_until(tickers: list[str], start: date, until: float | None,
+                    headers: dict | None = None) -> dict[str, pd.DataFrame | TickerError]:
     """_download, given up at `until`: yfinance bounds each request, not the batch. Not asked from then
     on (a backoff can oversleep: the Mac slept), and a reply or an error that is not in by then is not
-    taken. The thread left behind only finishes its requests; it holds no database connection."""
+    taken. The thread left behind only finishes its requests; it holds no database connection, and what
+    it still collects does not reach `headers`. The splits and dividends that came in time do, also when the
+    batch runs out of time or fails: they can only keep a close out (Codex C3, #157)."""
+    if headers is None:
+        return _ask_until(_download, tickers, start, until)
+    seen = type(headers)()
+    try:
+        frames = _ask_until(functools.partial(_download, headers=seen), tickers, start, until)
+    finally:
+        headers.note(seen)
+    headers.update(seen)
+    return frames
+
+
+def _ask_until(ask: Callable, tickers: list[str], start: date, until: float | None) -> dict[str, pd.DataFrame | TickerError]:
     if until is None:
-        return _download(tickers, start)
+        return ask(tickers, start)
     if time.time() >= until:
         raise OutOfTime(f"no time to ask for {len(tickers)} tickers")
     out: dict = {}
 
     def work():
         try:
-            out["frames"] = _download(tickers, start)
+            out["frames"] = ask(tickers, start)
         except Exception as e:
             out["error"] = e
     t = threading.Thread(target=work, daemon=True)
@@ -217,13 +261,13 @@ def _download_until(tickers: list[str], start: date, until: float | None) -> dic
 
 
 def _download_with_retry(tickers: list[str], start: date, retries: int = 4,
-                         until: float | None = None) -> dict[str, pd.DataFrame | TickerError]:
-    """`until`: Retry.until. OutOfTime if the first answer is not in by then; after it, the healthy
+                         until: float | None = None, headers: dict | None = None) -> dict[str, pd.DataFrame | TickerError]:
+    """`headers`: see _download. `until`: Retry.until. OutOfTime if the first answer is not in by then; after it, the healthy
     frames are returned and a ticker still outstanding keeps the provider's own error."""
     late = lambda pause: until is not None and time.time() + pause >= until
     for attempt in range(retries):
         try:
-            frames = _download_until(tickers, start, until)
+            frames = _download_until(tickers, start, until, headers)
             break
         except OutOfTime:
             raise
@@ -242,7 +286,7 @@ def _download_with_retry(tickers: list[str], start: date, retries: int = 4,
         gc.collect()        # yfinance leaves a cache connection open per finished thread
         time.sleep(5 * 2 ** attempt)
         try:
-            again = _download_until(failed, start, until)
+            again = _download_until(failed, start, until, headers)
         except OutOfTime:
             break
         except Exception as e:     # the retry failed as a whole: the healthy frames above stand
@@ -419,6 +463,7 @@ def load(con: duckdb.DuckDBPyConnection, exchanges: tuple[str, ...] = EXCHANGES,
          download: Callable[[list[str], date], dict[str, pd.DataFrame | TickerError]] = _download_with_retry,
          stop_after_failed_batches: int | None = None,
          retry: Retry | None = None,
+         headers: dict | None = None,
          ) -> PriceStats:
     """Fetch new companies from HISTORY_START and refresh known ones from their last date.
 
@@ -429,11 +474,15 @@ def load(con: duckdb.DuckDBPyConnection, exchanges: tuple[str, ...] = EXCHANGES,
     answers do not count. None tries every batch.
     retry: what this second ask may store, and when it stops (Retry). An answer set aside leaves the
     company as it is but for its status message.
+    headers: a reply_close.Headers, filled with the header of each company's reply and the splits and dividends
+    in it, those of an answer that is not stored included. This does not read it.
     """
     t0, stats = time.monotonic(), PriceStats()
     todo = universe(con, exchanges, tickers)
     stats.companies = len(todo)
     failed_in_a_row = 0
+    if headers is not None:
+        download = functools.partial(download, headers=headers)
     if retry:
         download, held = functools.partial(download, until=retry.until), stored(con)
     for i in range(0, len(todo), batch_size):
@@ -467,6 +516,9 @@ def load(con: duckdb.DuckDBPyConnection, exchanges: tuple[str, ...] = EXCHANGES,
         # A batch downloads from its earliest start; trim each company to its own window.
         frames = {t: df[df.index >= pd.Timestamp(s)] for t, df in frames.items() if t not in failed
                   for _, tk, s in batch if tk == t}
+        if headers is not None:
+            for t, df in frames.items():
+                headers.report(t, reported(df))
         if retry:
             aside = {}
             for cik, t, s in batch:

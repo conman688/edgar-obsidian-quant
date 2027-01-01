@@ -73,6 +73,14 @@ def last_session(d: date) -> date:
     return d
 
 
+def close_time(session: date) -> datetime:
+    """The session's scheduled close in New York: 16:00, or 13:00 on NYSE's half days (the day after
+    Thanksgiving, and December 24 and July 3 when they are sessions)."""
+    half = (session == _nth_weekday(session.year, 11, 3, 4) + timedelta(days=1)
+            or (session.month, session.day) in ((7, 3), (12, 24)))
+    return datetime.combine(session, time(13 if half else 16), ZoneInfo("America/New_York"))
+
+
 def session_over(session: date, now: datetime) -> bool:
     """Whether the session's 16:00 New York close has passed at `now` (timezone-aware)."""
     return now >= datetime.combine(session, time(16), ZoneInfo("America/New_York"))
