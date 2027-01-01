@@ -51,7 +51,7 @@ uv run python -m src.cli facts LPG ebit                    # one figure over tim
 ```
 
 `query`, `facts`, `stats` and `screen` open the database read-only (`src/reader.py`), with no way to files, the network or
-settings, for at most 90 seconds from opening to closing. While a scheduled run is going or waiting they answer "try again
+settings, for at most 90 seconds from opening to closing (a read that is stuck then ends itself within 10 more). One read at a time: while another read is open, or a scheduled run is going or waiting, they answer "try again
 later"; a run that starts during a read waits for it, and no new read starts before it. Use these, never `duckdb.connect` on `data/edgar.duckdb`: DuckDB's own lock would make the nightly run fail.
 
 Before trusting a query of your own:
@@ -474,7 +474,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/journal.py` | Decision journal: frozen screen snapshot, journal notes read back, return since the decision |
 | `tests/test_failure_modes.py` | One test per audited failure mode |
 | `tests/test_overlap.py` | Overlap check: links by industry and by shared dependence, and what it could not check |
-| `tests/test_reader.py` | Read-only access: nothing can be changed or reached outside, the time limit, sharing the lock with runs |
+| `tests/test_reader.py` | Read-only access: nothing can be changed or reached outside, the time limit, one read at a time, giving way to runs |
 | `tests/test_ingest.py` | Bulk load idempotency, crash resume, reference data, conditional download |
 | `tests/test_ingest_recovery.py` | 304 after failed or filtered loads, M0 upgrade, facts added to known filings |
 | `tests/test_schema.py` | Migrations: fresh, legacy adoption, new, failing, newer-than-code |

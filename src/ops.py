@@ -164,17 +164,17 @@ def _try_lock(f, kind: int) -> bool:
 
 
 @contextmanager
-def run_lock(path: Path, wait: float = 0, shared: bool = False):
+def run_lock(path: Path, wait: float = 0, read: bool = False):
     """An exclusive lock for the length of a run. The OS frees it if the process dies. A held lock
-    is tried again every second for up to `wait` seconds, then refused (RunLocked). `shared` is for a
-    read (src/reader.py): reads share it with each other, never with a run, and none starts while a run
-    waits. The waiting run holds a second lock (`.next`) that every read must find free, so a chain of
-    overlapping reads cannot use up the run's wait (Codex C1, #150)."""
+    is tried again every second for up to `wait` seconds, then refused (RunLocked). `read` is for a
+    read (src/reader.py): it holds the lock alone too, since one process at a time may open the database
+    (Codex C4, #150), but never waits, and none starts while a run waits. The waiting run holds a second lock
+    (`.next`) that every read must find free, so one read after another cannot use up the run's wait (C1)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a") as f, open(path.with_name(path.name + ".next"), "a") as queue:
         end = time.monotonic() + wait
-        if shared:
-            got = _try_lock(queue, fcntl.LOCK_SH) and _try_lock(f, fcntl.LOCK_SH)
+        if read:
+            got = _try_lock(queue, fcntl.LOCK_SH) and _try_lock(f, fcntl.LOCK_EX)
         else:
             queued = False
             while not (got := _try_lock(f, fcntl.LOCK_EX)) and time.monotonic() < end:

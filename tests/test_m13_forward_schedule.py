@@ -467,3 +467,48 @@ def test_a_run_closes_its_database_before_it_releases_the_lock(live, monkeypatch
     else:
         cli.main(["run", "daily"])
     assert open_at_release == [False]
+
+
+# Adversarial review F1 (2026-12-27): the date was checked only at the start, so a run that crossed
+# midnight still published the month-end's files, outside the registered day.
+@pytest.mark.parametrize("rolls_over, benchmark_kept", [("benchmark built", False), ("benchmark staged", False),
+                                                        ("benchmark written", True), ("record staged", True)])
+def test_a_run_that_crosses_midnight_publishes_nothing_more(live, tmp_path, monkeypatch, rolls_over, benchmark_kept):
+    """The date is read again after each file is staged and synced, right before it appears. A benchmark
+    already published on the day stays, as evidence of an attempt without a record."""
+    ready(live)
+    clock = [DAY]
+    monkeypatch.setattr(m13, "today", lambda: clock[0])
+    bench = record(tmp_path).with_name(f"{DAY}-benchmark.json")
+
+    def midnight():
+        clock[0] = date(2027, 1, 1)
+
+    if rolls_over in ("benchmark built", "benchmark written"):
+        name = "forward_benchmark" if rolls_over == "benchmark built" else "write_benchmark"
+        real = getattr(m13, name)
+
+        def then_midnight(*a, **k):
+            out = real(*a, **k)
+            midnight()
+            return out
+        monkeypatch.setattr(m13, name, then_midnight)
+    else:
+        staged = bench if rolls_over == "benchmark staged" else record(tmp_path)
+        real_fsync = os.fsync
+
+        def fsync(fd):
+            real_fsync(fd)
+            if list(staged.parent.glob(f".{staged.name}.*.part")):
+                midnight()
+        monkeypatch.setattr(os, "fsync", fsync)
+
+    with pytest.raises(SystemExit, match="is recorded on the day .2026-12-31.; today is 2027-01-01"):
+        cli.main(["run", "forward"])
+    assert clock == [date(2027, 1, 1)]
+    assert not record(tmp_path).exists()
+    assert bench.exists() is benchmark_kept
+    assert not list(bench.parent.glob(".*.part"))
+    with pytest.raises(SystemExit, match="today is 2027-01-01"):              # nor by hand the next day
+        cli.main(manual(tmp_path, live))
+    assert not record(tmp_path).exists()

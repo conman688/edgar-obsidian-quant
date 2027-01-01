@@ -1,8 +1,12 @@
 """Reading the live database without being able to change it, or to cost a scheduled run its night."""
 import builtins
 import hashlib
+import os
+import subprocess
+import sys
 import threading
 import time
+from pathlib import Path
 
 import duckdb
 import pytest
@@ -87,9 +91,21 @@ def test_a_read_is_refused_while_a_run_holds_the_lock(db, capsys):
         query(capsys, "SELECT 1")
 
 
-def test_two_reads_can_share_the_lock(db, capsys):
-    with ops.run_lock(db.parent / ".run.lock", shared=True):          # another process reading
-        assert query(capsys, "SELECT 1 AS one") == "one\n1\n"
+def test_two_processes_never_read_at_the_same_time(db, capsys):
+    """Codex C4: AGENTS.md allows one process at a time in the database, and each reader has a 2 GB limit of its own."""
+    first = stuck_reader(db, "reader.LIMIT = 60; body = lambda con: (print(con.execute('SELECT 42').fetchall(), flush=True), time.sleep(60))")
+    try:
+        assert first.stdout.readline() + first.stdout.readline() == "held\n[(42,)]\n"
+        second = stuck_reader(db, "body = lambda con: print(con.execute('SELECT 42').fetchall(), flush=True)")
+        out, err = second.communicate(timeout=20)
+        assert (out, second.returncode) == ("", 1) and "in use by a run or another read; try again later" in err
+        with pytest.raises(SystemExit, match="try again later"):
+            query(capsys, "SELECT 1")
+        assert first.poll() is None                                   # and the first read goes on
+    finally:
+        first.kill()
+        first.communicate()
+    assert query(capsys, "SELECT 1 AS one") == "one\n1\n"
 
 
 def test_a_scheduled_run_waits_for_a_read_to_end(db, monkeypatch):
@@ -113,7 +129,7 @@ def test_a_scheduled_run_waits_for_a_read_to_end(db, monkeypatch):
 
 
 def test_a_new_read_does_not_overtake_a_run_that_is_waiting(db, capsys):
-    """Codex C1: reads that overlap one another would keep the lock from the run until its wait is over."""
+    """Codex C1: one read after another would keep the lock from the run until its wait is over."""
     lock, got, held = db.parent / ".run.lock", [], threading.Event()
 
     def run():
@@ -121,12 +137,12 @@ def test_a_new_read_does_not_overtake_a_run_that_is_waiting(db, capsys):
             got.append("run")
             held.wait(5)
     t = threading.Thread(target=run)
-    with ops.run_lock(lock, shared=True):                            # read A, there before the run
+    with ops.run_lock(lock, read=True):                            # read A, there before the run
         t.start()
         time.sleep(0.3)                                              # the run waits
-        with pytest.raises(SystemExit, match="try again later"):     # read B, after it
-            query(capsys, "SELECT 1")
-        assert got == []
+    # Read A has ended and the run looks again only once a second: read B comes first, and must not get in.
+    with pytest.raises(SystemExit, match="try again later"):
+        query(capsys, "SELECT 1")
     end = time.monotonic() + 5
     while not got and time.monotonic() < end:
         time.sleep(0.05)
@@ -138,10 +154,10 @@ def test_a_new_read_does_not_overtake_a_run_that_is_waiting(db, capsys):
 
 def test_a_run_that_gives_up_waiting_lets_reads_in_again(db, capsys):
     lock = db.parent / ".run.lock"
-    with ops.run_lock(lock, shared=True):
+    with ops.run_lock(lock, read=True):
         with pytest.raises(ops.RunLocked), ops.run_lock(lock, wait=0.3):
             pass
-        assert query(capsys, "SELECT 1 AS one") == "one\n1\n"
+    assert query(capsys, "SELECT 1 AS one") == "one\n1\n"
 
 
 def test_a_read_that_fails_to_open_leaves_both_locks_free(db, monkeypatch):
@@ -200,8 +216,117 @@ def test_opening_the_database_counts_towards_the_limit(db, monkeypatch):
         pass
 
 
+STUCK = {"the open": "",                                                       # the file is a pipe: DuckDB waits in open()
+         "after the open": "real = m13.open_read_only; m13.open_read_only = lambda p: (real(p), time.sleep(60))[0]",
+         "inside the read": "body = lambda con: time.sleep(60)",
+         "the read, and the message is slow": "body = lambda con: time.sleep(60); w = os.write; os.write = lambda *a: (time.sleep(0.4), w(*a))",
+         "the close": "real = m13.open_read_only; m13.open_read_only = lambda p: Slow(real(p))"}
+
+
+def stuck_reader(db, setup, stderr=subprocess.PIPE):
+    """A reader in its own process, stopped 1.5 s after it starts. It says "held" once it has the lock."""
+    return subprocess.Popen([sys.executable, "-B", "-c", f"""
+import os, threading, time
+from contextlib import contextmanager
+from pathlib import Path
+from src import config, m13, ops, reader
+lock = ops.run_lock
+@contextmanager
+def told(*a, **k):
+    with lock(*a, **k):
+        print("held", flush=True)
+        yield
+ops.run_lock = told
+class Slow:
+    def __init__(self, con): self.con = con
+    def close(self): time.sleep(60)
+    def __getattr__(self, name): return getattr(self.con, name)
+class Deaf(Slow):
+    def interrupt(self): stopped()
+def refused(*a): raise RuntimeError("no")
+body = lambda con: None
+config.DB_PATH, reader.LIMIT, reader.GRACE = Path({str(db)!r}), 1.0, 0.5
+{setup}
+with reader.reading() as con:
+    body(con)
+"""], cwd=Path(__file__).parents[1], stdout=subprocess.PIPE, stderr=stderr, text=True)
+
+
+def pipe_for_a_database(db):
+    db.unlink()
+    os.mkfifo(db)
+
+
+@pytest.mark.parametrize("where", STUCK)
+def test_a_read_that_is_stuck_gives_up_the_lock_and_the_database(db, where):
+    """Codex C2: the lock was held for as long as the open took. Nothing in Python can stop a blocked open, so the process ends,
+    and the system frees both locks, the run's and DuckDB's own."""
+    if where == "the open":
+        pipe_for_a_database(db)
+    child = stuck_reader(db, STUCK[where])
+    try:
+        assert child.stdout.readline() == "held\n"
+        with ops.run_lock(db.parent / ".run.lock", wait=8):          # the scheduled run
+            if where != "the open":
+                connect(str(db)).close()                             # and it can write
+        assert child.wait(5) == 1 and "stopped after 1.0 s" in child.stderr.read()
+    finally:
+        child.kill()
+        child.communicate()
+
+
+DEAF = "real = m13.open_read_only; m13.open_read_only = lambda p: Deaf(real(p)); body = lambda con: time.sleep(60); "
+LAST_STEPS = {"standard error cannot be written": "",
+              "standard error is closed": "os.close(2)",
+              "standard error is full": "",
+              "the message never returns": "os.write = lambda *a: time.sleep(60)",
+              "no thread is left": "start = threading.Thread.start; threading.Thread.start = "
+                                   "lambda t: start(t) if time.monotonic() < born + 1 else refused(); born = time.monotonic()",
+              "the interrupt fails": DEAF + "stopped = refused",
+              "the interrupt never returns": DEAF + "stopped = lambda: time.sleep(60)"}
+
+
+@pytest.mark.parametrize("step", LAST_STEPS)
+def test_nothing_on_the_way_out_can_keep_the_lock(db, step):
+    """Codex C3: the message was written before the exit, and a message that failed kept the reader, and the lock, for good."""
+    if "interrupt" not in step:
+        pipe_for_a_database(db)
+    r, w = os.pipe()
+    if step == "standard error is full":
+        os.set_blocking(w, False)
+        with pytest.raises(BlockingIOError):
+            while True:
+                os.write(w, b"x" * 512)
+        os.set_blocking(w, True)
+    child = stuck_reader(db, LAST_STEPS[step], stderr=r if step == "standard error cannot be written" else w)
+    try:
+        assert child.stdout.readline() == "held\n"
+        with ops.run_lock(db.parent / ".run.lock", wait=8):
+            pass
+        assert child.wait(5) == 1
+    finally:
+        child.kill()
+        child.communicate()
+        os.close(r)
+        os.close(w)
+
+
+def test_a_read_that_has_ended_is_left_alone(db, monkeypatch):
+    """The answer is printed after the read, and may take longer than the limit."""
+    ended = []
+    monkeypatch.setattr(reader, "LIMIT", 0.5)
+    monkeypatch.setattr(reader, "GRACE", 0.1)
+    monkeypatch.setattr(reader.os, "_exit", ended.append)
+    with reader.reading() as con:
+        con.execute("SELECT 1")
+    with ops.run_lock(db.parent / ".run.lock"), pytest.raises(SystemExit, match="try again later"), reader.reading():
+        pass
+    time.sleep(1)
+    assert ended == []
+
+
 def test_a_run_waits_longer_than_any_read_can_last():
-    assert cli.READ_WAIT > reader.LIMIT + 10
+    assert cli.READ_WAIT >= reader.LIMIT + reader.GRACE + 10
 
 
 @pytest.mark.parametrize("argv", [["query", "SELECT 1"], ["query", "--tables"], ["stats"], ["facts", "1", "revenue"],
