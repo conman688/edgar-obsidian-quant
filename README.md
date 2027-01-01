@@ -363,6 +363,17 @@ is stored only if it has the session's close and every stored day, dividend and 
 no close that is zero, negative or infinite. One that fails does not fail the step, and Health counts what
 is still missing; a stored close like that counts as missing there and for the month-end record. A run that starts before the
 session's 16:00 New York close does not wait.
+If more than 1% are still missing after that and `EODHD_API_TOKEN` is set, the step asks a second source: EODHD's free
+plan, one request a company, given up at 23:10 (`src/ingestion/backup_close.py`). The plan allows 20 calls a day, counted
+in `data/eodhd-calls.txt` from midnight GMT (17:00 in Denver) and shared by every job. Five of them ask for companies whose
+closes Yahoo did send, drawn anew each night; all five must agree with Yahoo on this session and the one before, or
+nothing is filled. The rest fill up to 15 missing closes, and the log says how many are left and why. **This cannot repair
+a really thin night**: on 2026-12-23 2,412 closes were missing and the month-end record allows 41, so it helps only when 42 to
+56 are. A company is filled only if it has no row for the session, its own previous close (same CIK and ticker) agrees, it
+traded, no other company reads as the same symbol, no split or dividend takes effect that day (EODHD's `adjusted_close`
+shows one) and the new close is within 1.5 times the previous one. What is stored is EODHD's `close`, the price as traded.
+Those rows have source `eodhd`, Health counts them, and Yahoo's own close replaces them at the next refresh. A past session
+is never filled, and no problem here fails the step.
 Only after both are complete does it run `sync-vault`, which recomputes the screen. A failed step
 stops the run, so the vault keeps the previous dashboard. On a market holiday the provider has no
 new close and the dashboard uses the last one. Without `EOQ_VAULT_DIR` the daily is what it
@@ -447,6 +458,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/ingestion/companyfacts.py` | Loads SEC `companyfacts.zip` into `xbrl_facts`, per-filing idempotent |
 | `src/ingestion/reference.py` | Ticker map and company profiles (SIC, fiscal year end) |
 | `src/ingestion/prices.py` | Yahoo daily prices, splits, dividends; raw-price rebuild, coverage tracking |
+| `src/ingestion/backup_close.py` | Up to 15 closes Yahoo leaves out on a thin night, from EODHD's free plan; off without a key |
 | `src/ingestion/form4_insider.py` | Form 4 XML parser |
 | `src/ingestion/form4_sources.py` | Form 4 bulk data sets, form index, per-filing XML fetch, shared ledger |
 | `src/llm/schemas.py` | Optional quote-anchored extraction guard (only if an LLM is added) |

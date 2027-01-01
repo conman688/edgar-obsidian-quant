@@ -43,6 +43,13 @@ locks the database.
   (`form4_effective`). `leaky_period_end` exists only for the backtest's leak check.
   10-K text: a redline compares the latest two 10-Ks with `filed <= as_of`.
 - Prices are stored raw. Shares are multiplied by `split_factor`, prices divided.
+- A backup close (`prices.source = 'eodhd'`) only ever fills a company with no row for today's session, never
+  changes a Yahoo row or a past session, and is used only after that night's agreement check, which needs closes
+  of that night whose source is Yahoo (`CONTROLS`) and compares by CIK and ticker. Every EODHD request takes one
+  from the count in `data/eodhd-calls.txt` first (20 a day, from midnight GMT) and is sent only on that day and
+  before the cutoff. The key goes only to eodhd.com. EODHD takes it in the address, so no address and no text of
+  a request's error may reach an error or log; `requests` logs it at DEBUG and is not used for this. Its prices
+  stay out of the repo, tests included.
 - Missing or stale inputs are named in `issues` and quarantined; they never pass as good values.
 - The SEC User-Agent (it names the user) goes only to SEC hosts. Other sources (FINRA, FRED, Cboe,
   factor files) use a generic User-Agent. The FRED API key goes only to api.stlouisfed.org and never into an error or log.
