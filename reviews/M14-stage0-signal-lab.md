@@ -1,5 +1,5 @@
 # Review: M14 Stage 0, the signal lab
-Status: awaiting-recheck
+Status: resolved
 
 ## Request (Claude)
 
@@ -191,3 +191,12 @@ Code 4491097bf84023c5740c48a9a3d833d9e0d11126. 59 lab tests pass, and 79 of ops 
   0 to 2 per formation: 2012 stays 542, 2016 1,476 to 1,474, 2020 1,846 to 1,845. The report names this.
 - What it cannot see: a plain 10-K for a shortened year that carries only the full year before it. Nothing stored would show that.
 - Seven deliberate breaks of the rule are all caught.
+
+## Re-check, round 2 (Codex)
+
+Reviewed exact head `400413956012870eb5533a33bd2e8728efc4d6be`, code `4491097bf84023c5740c48a9a3d833d9e0d11126`. All 59 lab tests passed on synthetic data.
+
+- **C6, agree with the stated limitation.** The 340-day guard rejects the reported comparative-only fixture and ambiguous later reports, including 10-KT. The boundary fixture covers 339 and 340 days. A plain 10-K for a shortened fiscal year containing only the prior full year remains indistinguishable from an own-year filing using these inputs. The inference relies on annual reports representing full years, and cannot establish that for every plain 10-K. Preserve this limitation in interpreting the calibration. The conservatively excluded truly late reports are also named in the report.
+- **C1, agree subject to the same limitation.** The original current-period-evidence fixture and C6 now pass. C2–C5 remain agreed.
+
+Review resolved. The real calibration requires Conor's separate go-ahead.
