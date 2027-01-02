@@ -150,8 +150,9 @@ def test_a_signal_with_no_spread_makes_no_portfolio():
 
 
 def rows(con, name, first, last):
-    formed = lab.form(con, name, lab.returns(con), first, last)
-    return {r.month: r for r in lab.portfolios(formed.assignments, lab.returns(con), first, last)}
+    rets, series = lab.returns(con), lab.price_series(con)
+    formed = lab.form(con, name, rets, series, first, last)
+    return {r.month: r for r in lab.portfolios(formed.assignments, rets, series, first, last)}
 
 
 def test_momentum_portfolios_are_exact(twelve):
@@ -234,6 +235,61 @@ def test_a_broken_price_series_has_no_return_that_month(con):
     assert lab.returns(con)[date(2020, 2, 29)] == pytest.approx({1: 0.10})
 
 
+def held(con, assigned, last):
+    """Quintile 5's weights and the long-short for each month after June, from hand-set quintiles."""
+    lab.prepare(con, JUN, last)
+    return {r.month: (r.weights[5], r.long_short)
+            for r in lab.portfolios({JUN: assigned}, lab.returns(con), lab.price_series(con), JUL, last)}
+
+
+def test_a_position_never_earns_another_securitys_return(con):
+    """Codex C7. Company 1 is formed in June as ALPHA at 100. July's only quote is ALPHA-PA at 20, and ALPHA-PA
+    closes at 25 in August. Company 2 is a flat control beside it, company 3 the flat short."""
+    for m, ticker, value in ((JUN, "ALPHA", 100.0), (JUL, "ALPHA-PA", 20.0), (AUG, "ALPHA-PA", 25.0)):
+        close(con, 1, lab.last_session(m), value, ticker)
+    for cik in (2, 3):
+        path(con, cik, 10.0, {}, JUN, AUG)
+    assert held(con, {1: 5, 2: 5, 3: 1}, AUG) == {JUL: ({2: 1.0}, 0.0), AUG: ({2: 1.0}, 0.0)}
+    # Formed anew in July, it is the preferred that is held, and its August return counts.
+    again = lab.portfolios({JUL: {1: 5, 2: 5, 3: 1}}, lab.returns(con), lab.price_series(con), AUG, AUG)[0]
+    assert again.weights[5] == {1: 0.5, 2: 0.5} and again.long_short == pytest.approx(0.125)
+
+
+def test_every_unproved_break_ends_the_position_until_the_next_update(con):
+    """After June: 1 jumps tenfold in July, 2 has a held source action in July, 3 has no July quote and
+    returns under another ticker in August, 4 changes ticker and back within July. 5 is the control."""
+    for cik in range(1, 7):
+        path(con, cik, 10.0, {SEP: 0.10}, JUN, SEP)
+    con.execute("UPDATE prices SET close_raw = close_raw * 20 WHERE cik = 1 AND price_date > DATE '2019-07-01'")
+    con.execute("INSERT INTO price_actions_held VALUES (2, 'split', DATE '2019-07-15', 2.0, 'T2', 't', TIMESTAMP '2019-07-16')")
+    con.execute("DELETE FROM prices WHERE cik = 3 AND price_date = DATE '2019-07-31'")
+    con.execute("UPDATE prices SET ticker = 'NEW' WHERE cik = 3 AND price_date > DATE '2019-07-31'")
+    close(con, 4, date(2019, 7, 15), 10.0, "OTHER")
+    got = held(con, {1: 5, 2: 5, 3: 5, 4: 5, 5: 5, 6: 1}, SEP)
+    assert {m: set(w) for m, (w, _) in got.items()} == {JUL: {5}, AUG: {5}, SEP: {5}}
+
+
+def test_a_missing_quote_of_the_same_security_keeps_the_position(con):
+    """No July quote: no July and no August return. The ticker never changed, so September's counts."""
+    for cik in (1, 2, 3):
+        path(con, cik, 10.0, {SEP: 0.20} if cik == 1 else {}, JUN, SEP)
+    con.execute("DELETE FROM prices WHERE cik = 1 AND price_date = DATE '2019-07-31'")
+    got = held(con, {1: 5, 2: 5, 3: 1}, SEP)
+    assert {m: set(w) for m, (w, _) in got.items()} == {JUL: {2}, AUG: {2}, SEP: {1, 2}}
+    assert got[SEP][1] == pytest.approx(0.10)
+
+
+def test_momentum_ranks_only_the_security_it_was_measured_on(twelve):
+    """Month F is skipped by the signal, so a change of security in June itself leaves June's momentum
+    measured on another one than the close the portfolio is formed at: no signal. May's change breaks the window."""
+    for cik, since in ((10, "2019-06-01"), (9, "2019-05-15"), (8, "2019-07-01")):
+        twelve.execute(f"UPDATE prices SET ticker = 'X-PA' WHERE cik = ? AND price_date >= DATE '{since}'", [cik])
+    lab.prepare(twelve, date(2018, 6, 30), OCT)
+    formed = lab.form(twelve, "Mom12m", lab.returns(twelve), lab.price_series(twelve), JUL, JUL)
+    assert sorted(formed.assignments[JUN]) == [1, 2, 3, 4, 5, 6, 7, 8, 11, 12]
+    assert formed.counts[JUN]["ranked"] == 10 and formed.counts[JUN]["no_signal"] == 2
+
+
 def test_a_report_filed_on_the_last_session_first_counts_next_month(con):
     assets(con, 1, date(2017, 12, 31), 100.0, date(2018, 2, 20))
     assets(con, 1, date(2018, 12, 31), 110.0, date(2019, 2, 20))
@@ -257,7 +313,8 @@ def test_sign_before_sort(con):
     """C10: the lowest-growth quintile earns +2% and the highest-growth one -1%: the long-short is +3%."""
     growth = {1: -0.2, 2: 0.0, 3: 0.1, 4: 0.3, 5: 0.9}
     assigned = {JUN: lab.quintiles(lab.signed("AssetGrowth", growth))}
-    got = lab.portfolios(assigned, {JUL: {1: 0.02, 2: 0.0, 3: 0.0, 4: 0.0, 5: -0.01}}, JUL, JUL)
+    same = dict.fromkeys(growth, 0)
+    got = lab.portfolios(assigned, {JUL: {1: 0.02, 2: 0.0, 3: 0.0, 4: 0.0, 5: -0.01}}, {JUN: same, JUL: same}, JUL, JUL)
     assert got[0].long_short == pytest.approx(0.03)
 
 
@@ -274,7 +331,7 @@ def test_a_momentum_change_between_updates_leaves_the_last_quintile_in_place(twe
     """In August, company 1's momentum is no longer June's, but only September re-ranks."""
     later = lab.momentum(lab.returns(twelve), AUG)
     assert later[1] != pytest.approx(JUMP[1])
-    formed = lab.form(twelve, "Mom12m", lab.returns(twelve), JUL, OCT)
+    formed = lab.form(twelve, "Mom12m", lab.returns(twelve), lab.price_series(twelve), JUL, OCT)
     assert list(formed.assignments) == [JUN, SEP]
     r = rows(twelve, "Mom12m", JUL, OCT)
     assert set(r[SEP].weights[1]) == set(r[JUL].weights[1]) == {1, 2, 3}
@@ -377,6 +434,29 @@ def test_a_transition_period_gives_no_signal_until_two_full_years(con):
                    date(2020, 12, 31): pytest.approx({1: 0.10})}
 
 
+def test_a_later_quarter_named_in_an_annual_report_does_not_hide_its_year(con):
+    """Codex C8. A 2018 10-K filed on May 15, 2019 also names the March quarter's net income."""
+    day, q1 = date(2019, 5, 15), (date(2019, 1, 1), date(2019, 3, 31))
+    for cik in range(1, 7):
+        assets(con, cik, date(2017, 12, 31), 100.0, date(2018, 2, 20))
+    for cik in (1, 2, 3, 4):
+        assets(con, cik, date(2018, 12, 31), 110.0, day, accn=f"late{cik}")
+        fact(con, cik, "NetIncomeLoss", *q1, 1.0, day, f"late{cik}")
+    # 2 also gives a March balance: that is its own period, a transition report filed as a 10-K.
+    fact(con, 2, "StockholdersEquity", None, q1[1], 60.0, day, "late2")
+    # 3 has a 2018 report already, so this one is a newer report, whatever it leaves out.
+    assets(con, 3, date(2018, 12, 31), 110.0, date(2019, 2, 20))
+    # 4: a balance dated between the two periods decides nothing.
+    fact(con, 4, "Assets", None, date(2019, 1, 31), 111.0, day, "late4")
+    # 5: the year named beside the quarter is two years back: not this report's own (C6).
+    fact(con, 5, "NetIncomeLoss", date(2016, 1, 1), date(2016, 12, 31), 5.0, day, "late5")
+    fact(con, 5, "NetIncomeLoss", *q1, 1.0, day, "late5")
+    # 6: a 10-KT is never a full year's report.
+    assets(con, 6, date(2018, 12, 31), 110.0, day, accn="late6", form="10-KT")
+    fact(con, 6, "NetIncomeLoss", *q1, 1.0, day, "late6", "10-KT")
+    assert growth(con, JUN) == pytest.approx({1: 0.10, 4: 0.10})
+
+
 def test_reports_that_give_no_signal(con):
     def pair(cik, last, prior, before=100.0):
         assets(con, cik, prior, before, prior + timedelta(days=60))
@@ -469,7 +549,7 @@ def test_a_company_outside_the_panel_is_not_ranked(twelve):
     joins no portfolio even though it has a return the next month."""
     twelve.execute("UPDATE prices SET close_raw = close_raw / 200 WHERE cik = 12")
     lab.prepare(twelve, date(2018, 6, 30), OCT)
-    formed = lab.form(twelve, "Mom12m", lab.returns(twelve), JUL, JUL)
+    formed = lab.form(twelve, "Mom12m", lab.returns(twelve), lab.price_series(twelve), JUL, JUL)
     assert lab.momentum(lab.returns(twelve), JUN)[12] == pytest.approx(0.6)
     assert sorted(formed.assignments[JUN]) == list(range(1, 12))
     assert formed.counts[JUN]["under_min"] == 1 and formed.counts[JUN]["ranked"] == 11

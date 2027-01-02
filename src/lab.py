@@ -26,7 +26,7 @@ from pathlib import Path
 import duckdb
 
 from src import nt8k_check
-from src.backtest import month_ends, returns_sql
+from src.backtest import breaks_sql, month_ends, returns_sql
 from src.db.calendar import last_session
 from src.db.queries import MIN_PRICE, STALE_DAYS, sic_as_of_sql
 from src.m13 import RED_FLAGS
@@ -106,7 +106,8 @@ def prepare(con: duckdb.DuckDBPyConnection, first: date, last: date) -> None:
     lab_sessions: each month-end's last session, and the oldest one whose close is still fresh.
     lab_quotes: each company's latest close by that session, the one the portfolio is formed at. Build:
     it also decides who is eligible, as the plan defines the quote rule at the month-end; only filings
-    stop at the cutoff, the session before.
+    stop at the cutoff, the session before. `series` counts the breaks in the company's prices up to that
+    close, so two closes are proved to be of one security only when it is the same (Codex C7).
     lab_returns: a month's total return, known only between two fresh closes with no break in the
     series between them (backtest.returns_sql: a 10x jump, a change of ticker, a held source action).
     A company that stops trading has no return from then on: its last sale is never taken as one."""
@@ -116,12 +117,17 @@ def prepare(con: duckdb.DuckDBPyConnection, first: date, last: date) -> None:
         SELECT unnest($months::DATE[]) AS month, unnest($sessions::DATE[]) AS session, unnest($oldest::DATE[]) AS oldest
     """, {"months": months, "sessions": [last_session(m) for m in months],
           "oldest": [_sessions_back(m, FRESH_SESSIONS) for m in months]})
+    con.execute(f"CREATE OR REPLACE TEMP TABLE lab_breaks AS SELECT DISTINCT cik, d FROM ({breaks_sql()})")
     con.execute("""
         CREATE OR REPLACE TEMP TABLE lab_quotes AS
         WITH c AS (SELECT cik, min(price_date) AS first FROM prices GROUP BY cik),
-        g AS (SELECT c.cik, m.* FROM c JOIN lab_sessions m ON c.first <= m.session)
-        SELECT g.cik, g.month AS as_of, p.price_date, p.close_raw, p.price_date >= g.oldest AND p.close_raw > 0 AS fresh
-        FROM g ASOF JOIN prices p ON p.cik = g.cik AND p.price_date <= g.session
+        g AS (SELECT c.cik, m.* FROM c JOIN lab_sessions m ON c.first <= m.session),
+        q AS (
+            SELECT g.cik, g.month AS as_of, p.price_date, p.close_raw, p.price_date >= g.oldest AND p.close_raw > 0 AS fresh
+            FROM g ASOF JOIN prices p ON p.cik = g.cik AND p.price_date <= g.session
+        ),
+        b AS (SELECT cik, d, count(*) OVER (PARTITION BY cik ORDER BY d) AS n FROM lab_breaks)
+        SELECT q.*, coalesce(b.n, 0) AS series FROM q ASOF LEFT JOIN b ON b.cik = q.cik AND b.d <= q.price_date
     """)
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE lab_returns AS
@@ -142,6 +148,22 @@ def returns(con: duckdb.DuckDBPyConnection) -> Returns:
     return out
 
 
+Series = dict[date, dict[int, int]]
+
+
+def price_series(con: duckdb.DuckDBPyConnection) -> Series:
+    """{month: {company: which of its price series the month's fresh close belongs to}} (lab_quotes)."""
+    out: Series = {}
+    for month, cik, n in con.execute("SELECT as_of, cik, series FROM lab_quotes WHERE fresh ORDER BY ALL").fetchall():
+        out.setdefault(month, {})[cik] = n
+    return out
+
+
+def same_security(series: Series, a: date, b: date, cik: int) -> bool:
+    """Both months have a fresh close and no break lies between them."""
+    return series.get(a, {}).get(cik, -1) == series.get(b, {}).get(cik, -2)
+
+
 # ---- the two predictors ---------------------------------------------------------------------
 
 def momentum(rets: Returns, month: date) -> dict[int, float]:
@@ -156,9 +178,13 @@ def annual_reports(con: duckdb.DuckDBPyConnection) -> None:
     """Temp table lab_reports: every annual report filed before RESERVED_FROM, with its own period end `own`
     (STATEMENT_TAGS), whether a full year ends there, and the lowest and highest total assets it gives for
     that very date. Assets alone never say whose year a report is: a report may carry only last year's
-    balance (Codex C1), or only last year's figures (C6). So `own` is NULL, not known, when the newest period
+    balance (Codex C1), or only last year's figures (C6). So `own` is NULL, not known, when that period
     ended OWN_DAYS or more before the filing, and for every transition report (10-KT), which has no full year.
-    A truly late report is lost with them: nothing else in the database gives a 10-K's period."""
+    A truly late report is lost with them: nothing else in the database gives a 10-K's period.
+
+    `own` is the newest period, except that a late 10-K may also name the quarter after its year (C8). Its full
+    year is then its own if it gives no balance at the newer date, as a transition report would, and no annual
+    report filed before it gave that year (a year has one first report; a later one is of a newer period)."""
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE lab_reports AS
         WITH x AS (
@@ -168,13 +194,25 @@ def annual_reports(con: duckdb.DuckDBPyConnection) -> None:
         ),
         n AS (
             SELECT cik, accn, any_value(form) AS form, min(filed) AS filed,
-                   max(period_end) FILTER (WHERE tag IN {STATEMENT_TAGS} AND period_days >= 28) AS newest
+                   max(period_end) FILTER (WHERE tag IN {STATEMENT_TAGS} AND period_days >= 28) AS newest,
+                   max(period_end) FILTER (WHERE tag IN {STATEMENT_TAGS} AND period_kind = 'annual') AS year
             FROM x GROUP BY cik, accn
+        ),
+        given AS (      -- when each full year was first given
+            SELECT cik, period_end, min(filed) AS filed FROM x
+            WHERE tag IN {STATEMENT_TAGS} AND period_kind = 'annual' GROUP BY cik, period_end
+        ),
+        balance AS (SELECT DISTINCT cik, accn, period_end FROM x WHERE period_days = 0),
+        o AS (
+            SELECT n.cik, n.accn, n.form, n.filed,
+                   CASE WHEN b.accn IS NULL AND g.filed = n.filed THEN n.year ELSE n.newest END AS own
+            FROM n LEFT JOIN given g ON g.cik = n.cik AND g.period_end = n.year
+                   LEFT JOIN balance b ON b.cik = n.cik AND b.accn = n.accn AND b.period_end = n.newest
         ),
         r AS (
             SELECT cik, accn, form, filed,
-                   CASE WHEN filed - newest < {OWN_DAYS} AND form NOT LIKE '10-KT%' THEN newest END AS own
-            FROM n
+                   CASE WHEN filed - own < {OWN_DAYS} AND form NOT LIKE '10-KT%' THEN own END AS own
+            FROM o
         )
         SELECT r.cik, r.accn, r.form, r.filed, r.own, coalesce(bool_or(x.period_kind = 'annual'), FALSE) AS full_year,
                min(x.value) FILTER (WHERE x.tag = 'Assets' AND x.unit = 'USD' AND x.period_days = 0) AS lo,
@@ -272,13 +310,17 @@ def updates(name: str, first: date, last: date) -> list[date]:
     return [m for m in month_range(shift(first, -back), shift(last, -1)) if m.month in UPDATES[name]]
 
 
-def form(con: duckdb.DuckDBPyConnection, name: str, rets: Returns, first: date, last: date) -> Formed:
-    """Quintiles at each update formation behind return months first to last."""
+def form(con: duckdb.DuckDBPyConnection, name: str, rets: Returns, series: Series, first: date, last: date) -> Formed:
+    """Quintiles at each update formation behind return months first to last. Momentum skips month F, so it
+    counts only when F's close is still of the security it was measured on."""
     out = Formed()
     if name == "AssetGrowth":
         annual_reports(con)
     for f in updates(name, first, last):
-        raw = momentum(rets, f) if name == "Mom12m" else asset_growth(con, f)
+        if name == "Mom12m":
+            raw = {c: v for c, v in momentum(rets, f).items() if same_security(series, shift(f, -1), f, c)}
+        else:
+            raw = asset_growth(con, f)
         ok = eligible(con, f)
         out.assignments[f] = quintiles(signed(name, {c: v for c, v in raw.items() if c in ok}))
         out.counts[f] = panel_counts(con, f, raw)
@@ -292,13 +334,17 @@ class Row:
     long_short: float | None                    # quintile 5 less quintile 1; None without both
 
 
-def portfolios(assignments: dict[date, dict[int, int]], rets: Returns, first: date, last: date) -> list[Row]:
+def portfolios(assignments: dict[date, dict[int, int]], rets: Returns, series: Series, first: date,
+               last: date) -> list[Row]:
+    """Each month's equal-weighted returns of the carried members. What a member holds is the security of its
+    formation close: after a break it earns nothing more until the next update (Codex C7)."""
     out = []
     for m in month_range(first, last):
         formed = [f for f in assignments if f < m]
         month = rets.get(m, {})
-        carried = assignments[max(formed)] if formed else {}
-        members = {q: [c for c in sorted(carried) if carried[c] == q and c in month] for q in QUINTILES}
+        at = max(formed) if formed else None
+        carried = {c: q for c, q in assignments.get(at, {}).items() if c in month and same_security(series, at, m, c)}
+        members = {q: [c for c in sorted(carried) if carried[c] == q] for q in QUINTILES}
         mean = {q: math.fsum(month[c] for c in cs) / len(cs) for q, cs in members.items() if cs}
         out.append(Row(m, {q: {c: 1 / len(cs) for c in cs} for q, cs in members.items()},
                        mean[5] - mean[1] if 5 in mean and 1 in mean else None))
@@ -373,11 +419,11 @@ def calibrate(con: duckdb.DuckDBPyConnection, ref: dict[str, dict[date, float]])
     # Momentum for the first formation needs the close 12 months before it.
     start = min(updates(name, *span)[0] for name, span in spans.items())
     prepare(con, shift(start, -12), max(last for _, last in spans.values()))
-    rets = returns(con)
+    rets, series = returns(con), price_series(con)
     out: dict = {}
     for name, (first, last) in spans.items():
-        formed = form(con, name, rets, first, last)
-        mine = {r.month: r.long_short for r in portfolios(formed.assignments, rets, first, last)}
+        formed = form(con, name, rets, series, first, last)
+        mine = {r.month: r.long_short for r in portfolios(formed.assignments, rets, series, first, last)}
         out[name] = compare(name, mine, ref[name]) | {"formations": formed.counts}
     out["pass"] = all(out[name]["pass"] for name in spans)
     return out
@@ -440,6 +486,9 @@ def render(result: dict, meta: dict) -> str:
             f"- Late reports: figures that ended {OWN_DAYS} days or more before the filing may be a newer report's "
             "comparative column, so that report's year is not known and gives no signal.",
             "- Transition periods: no signal until two full years with reports of their own.",
+            "- Breaks: a change of ticker, a tenfold jump or an unresolved source action may be another security. A member "
+            "earns nothing more after one until the next update, and momentum measured before one in the formation month "
+            "gives no signal; the reference follows each security by its permanent number.",
             "- Month-ends: the quote rule and every return use the month's last session, the close the portfolio is formed "
             "at. Filings stop one session earlier.",
             "- Prices: stored closes, splits and ex-date dividends, against CRSP returns. The lab has no delisting return.",
