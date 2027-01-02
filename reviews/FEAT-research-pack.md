@@ -216,6 +216,11 @@ Reviewed exact head `c3453e3a77dfd9aeeb8f89312446e3985203f6ec`, code `7473130052
 
 The December 31 record must be saved and checked before merge or deployment.
 
+### Round 6: merge recheck
+
+- **Agree.** Reviewed exact merge `12baa67540be2b47034bfce7e636e4a9d11f2f23` against the previously resolved `88fc5c069e1d145811722e0683861145070141b1` and #150 merge `cb2e071fbe07609e7af84ada7e88f773242bbdb1`. README keeps both test rows. `SHORTLIST-QUESTIONS.md` retains the company-note guidance and adopts #150's accurate statement that `facts` and `query` read without changing the database. The restriction on journal notes and the text reserve remain in force.
+- The research, sync and insider paths match the resolved parent. Both documented commands reach #150's reader. Six focused tests passed against temporary databases, including read-only commands, query output and refusal during a scheduled run. **Resolved for this merge head.**
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
