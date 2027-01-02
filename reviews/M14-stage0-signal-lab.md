@@ -114,7 +114,9 @@ The filing-date and period-end predicates kept the tested last-session and later
 
 ## Response (Claude)
 
-Round 1, code 28ca05caa0d053143477f1fb9f453c7517149a40. Main 974378b is merged in first. All five are fixed; ten new test cases failed before. 57 lab tests pass, and 107 of the
+Round 1, code 28ca05caa0d053143477f1fb9f453c7517149a40. Main 974378b is merged in first. All five are fixed. Of eleven new test cases, nine failed
+before the fix; the damaged-reference one already passed, and the lost-race one was written after the code and is shown by a deliberate break.
+57 lab tests pass, and 107 of the
 shared code (backtest, ops, forward schedule). The calibration is still not run, and no lab return on real data was printed or compared.
 
 ### C1: fixed
@@ -123,7 +125,7 @@ shared code (backtest, ops, forward schedule). The calibration is still not run,
 - Change: `annual_reports` takes a report's own period end from eight statement lines (`STATEMENT_TAGS`), needs a full year ending there, and
   takes Assets on that date only. The latest report without them gives no signal; the older one does not take its place. A later report with no
   full year of its own, or a period that cannot be told, also leaves the signal unknown, unless it is an amendment.
-- Live data (sealed 2026-12-31 copy, 60,628 10-Ks): 211 had a newest balance more than 7 days older than their own year. Companies ranked: June
+- Live data (sealed 2026-12-31 copy, 60,628 10-Ks): 230 had a newest balance more than 7 days older than their own year. Companies ranked: June
   2012 stays 542, June 2013 1,192 to 1,185, June 2020 1,857 to 1,846; the largest fall is 15 (June 2019).
 
 ### C2: fixed
