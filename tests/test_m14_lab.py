@@ -40,9 +40,23 @@ def close(con, cik, day, value, ticker=None):
                 [cik, ticker or f"T{cik}", day, value])
 
 
+def fact(con, cik, tag, start, end, value, filed, accn, form="10-K"):
+    from src.ingestion.companyfacts import period_kind
+    days = 0 if start is None else (end - start).days + 1
+    con.execute("INSERT INTO xbrl_facts VALUES (?, 'us-gaap', ?, 'USD', ?, ?, ?, ?, ?, 'FY', ?, ?, ?, NULL, ?)",
+                [cik, tag, start or end, end, days, period_kind(days), end.year, form, accn, filed, value])
+
+
 def assets(con, cik, year_end, value, filed, accn=None, form="10-K"):
-    con.execute("INSERT INTO xbrl_facts VALUES (?, 'us-gaap', 'Assets', 'USD', ?, ?, 0, 'instant', ?, 'FY', ?, ?, ?, NULL, ?)",
-                [cik, year_end, year_end, year_end.year, form, accn or f"{cik}-{year_end}-{form}", filed, value])
+    """A balance sheet's total assets, and net income for the year that ends on its date."""
+    accn = accn or f"{cik}-{year_end}-{form}"
+    fact(con, cik, "Assets", None, year_end, value, filed, accn, form)
+    fact(con, cik, "NetIncomeLoss", year_end - timedelta(days=364), year_end, 5.0, filed, accn, form)
+
+
+def growth(con, month):
+    lab.annual_reports(con)
+    return lab.asset_growth(con, month)
 
 
 def path(con, cik, start, moves, first, last):
@@ -105,7 +119,7 @@ def test_momentum_signal_is_exact(twelve):
 
 
 def test_asset_growth_signal_is_exact(twelve):
-    assert lab.asset_growth(twelve, JUN) == pytest.approx(GROWTH, abs=1e-12)
+    assert growth(twelve, JUN) == pytest.approx(GROWTH, abs=1e-12)
 
 
 def test_quintiles_and_ranks_are_exact():
@@ -224,19 +238,19 @@ def test_a_report_filed_on_the_last_session_first_counts_next_month(con):
     assets(con, 1, date(2017, 12, 31), 100.0, date(2018, 2, 20))
     assets(con, 1, date(2018, 12, 31), 110.0, date(2019, 2, 20))
     assets(con, 1, date(2019, 4, 30), 999.0, date(2019, 5, 10), form="10-Q")      # not an annual report
-    before = lab.asset_growth(con, JUN)
+    before = growth(con, JUN)
     assets(con, 2, date(2018, 3, 31), 100.0, date(2018, 6, 15))
     assets(con, 2, date(2019, 3, 31), 130.0, date(2019, 6, 28))                   # June's last session
-    assert lab.asset_growth(con, JUN) == before == pytest.approx({1: 0.10})
-    assert lab.asset_growth(con, JUL) == pytest.approx({1: 0.10, 2: 0.30})
+    assert growth(con, JUN) == before == pytest.approx({1: 0.10})
+    assert growth(con, JUL) == pytest.approx({1: 0.10, 2: 0.30})
 
 
 def test_a_filing_after_the_cutoff_is_never_seen(con):
     assets(con, 1, date(2017, 12, 31), 100.0, date(2018, 2, 20))
     assets(con, 1, date(2018, 12, 31), 110.0, date(2019, 2, 20))
     assets(con, 1, date(2018, 12, 31), 500.0, date(2019, 8, 1), form="10-K/A")
-    assert lab.asset_growth(con, JUN) == pytest.approx({1: 0.10})
-    assert lab.asset_growth(con, AUG) == pytest.approx({1: 0.10})       # as first reported, always
+    assert growth(con, JUN) == pytest.approx({1: 0.10})
+    assert growth(con, AUG) == pytest.approx({1: 0.10})       # as first reported, always
 
 
 def test_sign_before_sort(con):
@@ -252,7 +266,7 @@ def test_a_july_report_leaves_junes_asset_growth_quintile_in_place(twelve):
     before = rows(twelve, "AssetGrowth", JUL, OCT)
     assets(twelve, 11, date(2019, 6, 30), 1.0, date(2019, 7, 10))
     assets(twelve, 11, date(2018, 6, 30), 10.0, date(2018, 7, 10))
-    assert lab.asset_growth(twelve, JUL)[11] == pytest.approx(-0.9)
+    assert growth(twelve, JUL)[11] == pytest.approx(-0.9)
     assert rows(twelve, "AssetGrowth", JUL, OCT) == before
 
 
@@ -276,7 +290,63 @@ def test_the_prior_year_comes_from_its_own_report_not_from_a_comparative(con):
     assets(con, 2, date(2017, 12, 31), 100.0, date(2018, 2, 20), accn="b")
     assets(con, 2, date(2018, 12, 31), 110.0, date(2019, 2, 20), accn="c")
     assets(con, 2, date(2017, 12, 31), 55.0, date(2019, 2, 20), accn="c")
-    assert lab.asset_growth(con, JUN) == pytest.approx({2: 0.10})
+    assert growth(con, JUN) == pytest.approx({2: 0.10})
+
+
+def test_a_report_with_only_last_years_assets_is_not_last_years_report(con):
+    """Codex C1. Company 1's second FY2019 filing carries only the FY2018 balance, next to FY2019 income, and
+    no FY2018 report exists. Company 2's newer annual report has no balance of its own date: the older year
+    does not take its place."""
+    day = date(2020, 2, 20)
+    assets(con, 1, date(2019, 12, 31), 110.0, day, accn="own")
+    fact(con, 1, "Assets", None, date(2018, 12, 31), 100.0, date(2020, 3, 20), "late")
+    fact(con, 1, "NetIncomeLoss", date(2019, 1, 1), date(2019, 12, 31), 5.0, date(2020, 3, 20), "late")
+    assets(con, 2, date(2017, 12, 31), 100.0, date(2018, 2, 20))
+    assets(con, 2, date(2018, 12, 31), 110.0, date(2019, 2, 20))
+    fact(con, 2, "Assets", None, date(2018, 12, 31), 110.0, day, "new")
+    fact(con, 2, "NetIncomeLoss", date(2019, 1, 1), date(2019, 12, 31), 5.0, day, "new")
+    assert growth(con, date(2019, 6, 30)) == pytest.approx({2: 0.10})
+    assert growth(con, date(2020, 6, 30)) == {}
+
+
+def test_a_report_whose_year_cannot_be_shown_leaves_the_signal_unknown(con):
+    """Each company has good reports for 2017 and 2018. Then, before June 2019's cutoff:"""
+    for cik in range(1, 9):
+        assets(con, cik, date(2017, 12, 31), 100.0, date(2018, 2, 20))
+        assets(con, cik, date(2018, 12, 31), 110.0, date(2019, 2, 20))
+    # 1: a transition report of three months, with the full year before it beside it.
+    day = date(2019, 5, 20)
+    fact(con, 1, "Assets", None, date(2019, 3, 31), 120.0, day, "t1", "10-KT")
+    fact(con, 1, "NetIncomeLoss", date(2019, 1, 1), date(2019, 3, 31), 1.0, day, "t1", "10-KT")
+    fact(con, 1, "NetIncomeLoss", date(2018, 1, 1), date(2018, 12, 31), 5.0, day, "t1", "10-KT")
+    # 2: an annual report with a balance and no period of any statement.
+    fact(con, 2, "Assets", None, date(2019, 3, 31), 120.0, day, "t2")
+    # 3: the same, as an amendment: it corrects a known report and replaces none.
+    fact(con, 3, "Assets", None, date(2018, 12, 31), 120.0, day, "t3", "10-K/A")
+    # 4: a late report for an older year.
+    fact(con, 4, "NetIncomeLoss", date(2016, 7, 1), date(2016, 12, 31), 5.0, day, "t4")
+    # 5: an event after the year end, outside the statements, in the 2018 report itself.
+    fact(con, 5, "StockRepurchased", date(2019, 1, 1), date(2019, 2, 15), 5.0, date(2019, 2, 20), "5-2018-12-31-10-K")
+    # 6: a transition report filed after the cutoff: not seen yet.
+    fact(con, 6, "NetIncomeLoss", date(2019, 1, 1), date(2019, 3, 31), 1.0, date(2019, 6, 28), "t6", "10-KT")
+    # 7: a report whose period cannot be told, filed before the two good ones.
+    fact(con, 7, "Assets", None, date(2016, 12, 31), 90.0, date(2017, 2, 20), "t7")
+    # 8: a loss of the first 20 days of 2019, named in the 2018 report.
+    fact(con, 8, "NetIncomeLoss", date(2019, 1, 1), date(2019, 1, 20), -1.0, date(2019, 2, 20), "8-2018-12-31-10-K")
+    assert growth(con, JUN) == pytest.approx({c: 0.10 for c in range(3, 9)})
+
+
+def test_a_transition_period_gives_no_signal_until_two_full_years(con):
+    """Year ends move from December to June: six months to June 2018, then full years to June 2019 and 2020."""
+    assets(con, 1, date(2016, 12, 31), 90.0, date(2017, 2, 20))
+    assets(con, 1, date(2017, 12, 31), 100.0, date(2018, 2, 20))
+    fact(con, 1, "Assets", None, date(2018, 6, 30), 105.0, date(2018, 9, 1), "t", "10-KT")
+    fact(con, 1, "NetIncomeLoss", date(2018, 1, 1), date(2018, 6, 30), 5.0, date(2018, 9, 1), "t", "10-KT")
+    assets(con, 1, date(2019, 6, 30), 110.0, date(2019, 9, 1))
+    assets(con, 1, date(2020, 6, 30), 121.0, date(2020, 9, 1))
+    got = {m: growth(con, m) for m in (date(2018, 6, 30), date(2018, 12, 31), date(2019, 12, 31), date(2020, 12, 31))}
+    assert got == {date(2018, 6, 30): pytest.approx({1: 100 / 90 - 1}), date(2018, 12, 31): {}, date(2019, 12, 31): {},
+                   date(2020, 12, 31): pytest.approx({1: 0.10})}
 
 
 def test_reports_that_give_no_signal(con):
@@ -290,14 +360,14 @@ def test_reports_that_give_no_signal(con):
     assets(con, 4, date(2018, 12, 31), 111.0, date(2019, 3, 1), accn=f"4-{date(2018, 12, 31)}-10-K")   # two values
     pair(5, date(2018, 12, 29), date(2017, 12, 30))             # a 52-week year
     pair(6, date(2018, 1, 31), date(2017, 1, 31))               # 17 months old: still in use
-    assert lab.asset_growth(con, JUN) == pytest.approx({5: 0.10, 6: 0.10})
+    assert growth(con, JUN) == pytest.approx({5: 0.10, 6: 0.10})
 
 
 def test_no_10k_filed_from_2021_is_ever_read(con):
     for year, value in ((2018, 100.0), (2019, 110.0), (2020, 990.0)):
         assets(con, 1, date(year, 12, 31), value, date(year + 1, 1, 4))
-    assert lab.asset_growth(con, date(2020, 6, 30)) == pytest.approx({1: 0.10})
-    assert lab.asset_growth(con, date(2021, 3, 31)) == pytest.approx({1: 0.10})      # not 990 over 110
+    assert growth(con, date(2020, 6, 30)) == pytest.approx({1: 0.10})
+    assert growth(con, date(2021, 3, 31)) == pytest.approx({1: 0.10})      # not 990 over 110
 
 
 def test_the_plans_update_calendar():
@@ -330,6 +400,40 @@ def test_only_the_quote_rule_decides_eligibility(con):
     assert lab.panel_counts(con, JUN, {1: 0.1, 2: 0.1, 4: 0.2, 5: 0.3}) == {
         "priced": 6, "stale": 1, "under_min": 1, "eligible": 4, "no_signal": 1, "ranked": 3,
         "form_25": 1, "form_15": 1}
+
+
+def test_a_price_after_the_last_session_changes_nothing(con):
+    """Codex C2. June 2019's last session is Friday the 28th. A row dated Saturday the 29th decides neither
+    who is eligible nor June's or July's return."""
+    may, sat = date(2019, 5, 31), date(2019, 6, 29)
+    for cik, jun in ((1, 0.90), (2, 1.00), (3, 11.0)):
+        close(con, cik, may, 1.00 if cik < 3 else 10.0)
+        close(con, cik, date(2019, 6, 28), jun)
+        close(con, cik, date(2019, 7, 31), 2 * jun)
+    close(con, 1, sat, 1.00)
+    close(con, 2, sat, 0.50)
+    close(con, 3, sat, 5.0)
+    close(con, 4, sat, 10.0)                                    # no close by the last session: not priced yet
+    lab.prepare(con, may, JUL)
+    assert lab.eligible(con, JUN) == {2, 3}                     # the last session's own close, $1.00 included
+    assert lab.panel_counts(con, JUN, {})["priced"] == 3
+    got = lab.returns(con)
+    assert got[JUN] == pytest.approx({1: -0.10, 2: 0.0, 3: 0.10})
+    assert got[JUL] == pytest.approx({1: 1.0, 2: 1.0, 3: 1.0})
+
+
+def test_a_month_is_complete_with_its_last_session(con):
+    """Codex C3. The feed ends on Friday June 28, 2019: June's return is known, and another company's later
+    price does not change it. A feed that ends the day before leaves June unknown."""
+    close(con, 1, date(2019, 5, 31), 10.0)
+    close(con, 1, date(2019, 6, 27), 10.5)
+    lab.prepare(con, date(2019, 5, 31), JUN)
+    assert lab.returns(con) == {}
+    close(con, 1, date(2019, 6, 28), 11.0)
+    for _ in range(2):
+        lab.prepare(con, date(2019, 5, 31), JUN)
+        assert lab.returns(con) == {JUN: pytest.approx({1: 0.10})}
+        close(con, 2, date(2019, 7, 1), 50.0)
 
 
 def test_a_company_outside_the_panel_is_not_ranked(twelve):
@@ -581,7 +685,82 @@ def test_the_command_refuses_the_live_file_and_a_held_lock(cli_run):
     with ops.run_lock(live.parent / ".run.lock"):
         with pytest.raises(SystemExit, match="holds"):
             run()
-    assert not list(reports.glob("*")) if reports.exists() else True
-    run()                                                       # the lab itself never keeps the lock
-    with ops.run_lock(live.parent / ".run.lock"):
+    assert not reports.exists() or not list(reports.iterdir())  # a refused start spends nothing
+    run()
+    with ops.run_lock(live.parent / ".run.lock"):               # and a finished one leaves the lock free
         pass
+
+
+def test_no_scheduled_run_can_start_during_the_calibration(cli_run, monkeypatch):
+    """Codex C4: the lock is held, not only looked at."""
+    from src import ops
+    run, _, live = cli_run
+    real, tried = lab.calibrate, []
+
+    def calibrate(*a):
+        with pytest.raises(ops.RunLocked):
+            with ops.run_lock(live.parent / ".run.lock"):
+                pass
+        tried.append(1)
+        return real(*a)
+    monkeypatch.setattr(lab, "calibrate", calibrate)
+    run()
+    assert tried == [1]
+
+
+@pytest.mark.parametrize("same_live", [True, False])
+def test_a_second_start_during_the_first_never_reaches_the_comparison(cli_run, monkeypatch, tmp_path, same_live):
+    """Codex C5, also with another live file named, whose lock is a different one."""
+    run, reports, live = cli_run
+    other = tmp_path / "other" / "edgar.duckdb"
+    other.parent.mkdir()
+    other.write_bytes(b"live")
+    real, entered = lab.calibrate, []
+
+    def calibrate(*a):
+        entered.append(1)
+        if len(entered) == 1:
+            with pytest.raises(SystemExit, match="not run"):
+                run("--live", str(live if same_live else other))
+        return real(*a)
+    monkeypatch.setattr(lab, "calibrate", calibrate)
+    run()
+    assert entered == [1]
+    out = list(reports.iterdir())
+    assert len(out) == 1 and "NOT FINISHED" not in out[0].read_text() and "FAIL" in out[0].read_text()
+
+
+def test_a_run_that_breaks_off_counts_as_the_attempt(cli_run, monkeypatch):
+    run, reports, _ = cli_run
+    with monkeypatch.context() as m:
+        m.setattr(lab, "calibrate", lambda *a: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            run()
+    left = list(reports.iterdir())
+    assert len(left) == 1 and "NOT FINISHED" in left[0].read_text()
+    with pytest.raises(SystemExit, match="one corrected rerun"):
+        run()
+    run("--rerun", "tests/test_m14_lab.py::test_x, review C9")
+    assert len(list(reports.iterdir())) == 2
+
+
+def test_a_damaged_reference_spends_nothing(cli_run, monkeypatch):
+    run, reports, _ = cli_run
+    monkeypatch.setattr(lab, "REFERENCE", lab.REFERENCE | {"bytes": 1})
+    with pytest.raises(SystemExit, match="not run"):
+        run()
+    assert not reports.exists() or not list(reports.iterdir())
+
+
+def test_a_start_that_loses_the_race_for_the_report_file_stops(cli_run, monkeypatch):
+    """Two starts under different locks can both count no earlier report: creating the file decides."""
+    from src import cli
+    run, reports, _ = cli_run
+    reports.mkdir()
+    taken = reports / "m14-calibration-2027-01-01.md"
+    taken.write_text("the other start")
+    monkeypatch.setattr(cli, "_calibration_attempt", lambda *a: taken)
+    monkeypatch.setattr(lab, "calibrate", lambda *a: pytest.fail("compared"))
+    with pytest.raises(SystemExit, match="another start"):
+        run()
+    assert taken.read_text() == "the other start"

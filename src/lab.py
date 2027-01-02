@@ -43,9 +43,14 @@ ANNUAL_FORMS = ("10-K", "10-K/A", "10-KT", "10-KT/A")
 RESERVED_FROM = date(2021, 1, 1)
 # Build: two year ends one year apart, as db/pit.py matches them (52 and 53-week years included).
 YEAR_DAYS = (355, 375)
-# Build: the latest year end may be up to 18 months old. The reference gives a report 6 months to come
-# out and then uses it for 12.
+# Build: the latest year end must be less than 18 month-ends old: a year that ended exactly 18 before the
+# formation month is out. The reference gives a report 6 months to come out and then uses it for 12.
 REPORT_MONTHS = 18
+# A report's own period is the newest one these statement lines cover. Other lines can run past the year
+# end (buybacks after it, for one), and under 28 days is no reporting period.
+STATEMENT_TAGS = ("NetIncomeLoss", "ProfitLoss", "ComprehensiveIncomeNetOfTax", "OperatingIncomeLoss", "Revenues",
+                  "IncomeLossFromContinuingOperations", "NetCashProvidedByUsedInOperatingActivities",
+                  "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations")
 
 # Plan 0b: the return months compared. Mom12m runs to the reference file's last month.
 RETURN_MONTHS: dict[str, tuple[date, date | None]] = {
@@ -93,25 +98,32 @@ def cutoff(month: date) -> date:
 # ---- closes and returns ---------------------------------------------------------------------
 
 def prepare(con: duckdb.DuckDBPyConnection, first: date, last: date) -> None:
-    """Temp tables for the month-ends from first to last:
-    lab_quotes: each company's latest close by the month-end; `fresh` when it is within
-    FRESH_SESSIONS sessions of the last one.
+    """Temp tables for the month-ends from first to last. A price row dated after a month's last session
+    is never that month's price (Codex C2):
+    lab_sessions: each month-end's last session, and the oldest one whose close is still fresh.
+    lab_quotes: each company's latest close by that session, the one the portfolio is formed at. Build:
+    it also decides who is eligible, as the plan defines the quote rule at the month-end; only filings
+    stop at the cutoff, the session before.
     lab_returns: a month's total return, known only between two fresh closes with no break in the
     series between them (backtest.returns_sql: a 10x jump, a change of ticker, a held source action).
     A company that stops trading has no return from then on: its last sale is never taken as one."""
     months = month_range(first, last)
     con.execute("""
+        CREATE OR REPLACE TEMP TABLE lab_sessions AS
+        SELECT unnest($months::DATE[]) AS month, unnest($sessions::DATE[]) AS session, unnest($oldest::DATE[]) AS oldest
+    """, {"months": months, "sessions": [last_session(m) for m in months],
+          "oldest": [_sessions_back(m, FRESH_SESSIONS) for m in months]})
+    con.execute("""
         CREATE OR REPLACE TEMP TABLE lab_quotes AS
-        WITH m AS (SELECT unnest($months::DATE[]) AS as_of, unnest($oldest::DATE[]) AS oldest),
-        c AS (SELECT cik, min(price_date) AS first FROM prices GROUP BY cik),
-        g AS (SELECT c.cik, m.* FROM c JOIN m ON c.first <= m.as_of)
-        SELECT g.cik, g.as_of, p.price_date, p.close_raw, p.price_date >= g.oldest AND p.close_raw > 0 AS fresh
-        FROM g ASOF JOIN prices p ON p.cik = g.cik AND p.price_date <= g.as_of
-    """, {"months": months, "oldest": [_sessions_back(m, FRESH_SESSIONS) for m in months]})
+        WITH c AS (SELECT cik, min(price_date) AS first FROM prices GROUP BY cik),
+        g AS (SELECT c.cik, m.* FROM c JOIN lab_sessions m ON c.first <= m.session)
+        SELECT g.cik, g.month AS as_of, p.price_date, p.close_raw, p.price_date >= g.oldest AND p.close_raw > 0 AS fresh
+        FROM g ASOF JOIN prices p ON p.cik = g.cik AND p.price_date <= g.session
+    """)
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE lab_returns AS
         SELECT r.cik, q.as_of AS month, r.ret_1m AS ret
-        FROM ({returns_sql("(SELECT cik, as_of, price_date, close_raw FROM lab_quotes WHERE fresh)")}) r
+        FROM ({returns_sql("(SELECT cik, as_of, price_date, close_raw FROM lab_quotes WHERE fresh)", sessions="lab_sessions")}) r
         JOIN lab_quotes q ON q.cik = r.cik AND q.fresh AND q.as_of = last_day((r.as_of + INTERVAL 1 MONTH)::DATE)
         WHERE r.ret_1m IS NOT NULL
     """)
@@ -137,30 +149,51 @@ def momentum(rets: Returns, month: date) -> dict[int, float]:
     return {c: math.prod(1 + w[c] for w in window) - 1 for c in sorted(known)}
 
 
+def annual_reports(con: duckdb.DuckDBPyConnection) -> None:
+    """Temp table lab_reports: every annual report filed before RESERVED_FROM, with its own period end `own`
+    (STATEMENT_TAGS), whether a full year ends there, and the lowest and highest total assets it gives for
+    that very date. Assets alone never say whose year a report is: a report may carry only last year's
+    balance (Codex C1)."""
+    con.execute(f"""
+        CREATE OR REPLACE TEMP TABLE lab_reports AS
+        WITH x AS (
+            SELECT cik, accn, form, filed, tag, unit, period_end, period_days, period_kind, value FROM xbrl_facts
+            WHERE taxonomy = 'us-gaap' AND form IN {ANNUAL_FORMS} AND filed < $reserved
+              AND period_end <= filed + INTERVAL 7 DAY                                 -- db/pit.py's guard
+        ),
+        r AS (
+            SELECT cik, accn, any_value(form) AS form, min(filed) AS filed,
+                   max(period_end) FILTER (WHERE tag IN {STATEMENT_TAGS} AND period_days >= 28) AS own
+            FROM x GROUP BY cik, accn
+        )
+        SELECT r.cik, r.accn, r.form, r.filed, r.own, coalesce(bool_or(x.period_kind = 'annual'), FALSE) AS full_year,
+               min(x.value) FILTER (WHERE x.tag = 'Assets' AND x.unit = 'USD' AND x.period_days = 0) AS lo,
+               max(x.value) FILTER (WHERE x.tag = 'Assets' AND x.unit = 'USD' AND x.period_days = 0) AS hi
+        FROM r LEFT JOIN x ON x.cik = r.cik AND x.accn = r.accn AND x.period_end = r.own
+        GROUP BY ALL
+    """, {"reserved": RESERVED_FROM})
+
+
 def asset_growth(con: duckdb.DuckDBPyConnection, month: date) -> dict[int, float]:
     """AssetGrowth for formation `month`: total assets of the latest annual report over those of the
-    annual report one year before it, less 1, both filed by the cutoff.
+    annual report one year before it, less 1, both filed by the cutoff. Needs annual_reports().
 
-    A report's assets are its own balance sheet's: the newest Assets date it carries, never its
-    prior-year column. Of two reports for one year end the first filed counts. A report giving two
-    values for that date counts as unknown."""
+    Each year's assets come from that year's own report. Of two reports for one year end the first filed
+    counts. No signal when either gives no assets, or two values, for its own date; nor when a later
+    report, other than an amendment, has no full year of its own or a period that cannot be told."""
     rows = con.execute(f"""
-        WITH r AS (
-            SELECT cik, accn, filed, period_end, min(value) AS lo, max(value) AS hi FROM xbrl_facts
-            WHERE taxonomy = 'us-gaap' AND tag = 'Assets' AND unit = 'USD' AND form IN {ANNUAL_FORMS}
-              AND filed <= $cutoff AND filed < $reserved
-              AND period_end <= $cutoff AND period_end <= filed + INTERVAL 7 DAY      -- db/pit.py's guards
-            GROUP BY cik, accn, filed, period_end
-            QUALIFY row_number() OVER (PARTITION BY cik, accn ORDER BY period_end DESC, filed) = 1
-        ),
-        y AS (SELECT * FROM r QUALIFY row_number() OVER (PARTITION BY cik, period_end ORDER BY filed, accn) = 1),
-        l AS (SELECT * FROM y QUALIFY row_number() OVER (PARTITION BY cik ORDER BY period_end DESC) = 1)
+        WITH r AS (SELECT * FROM lab_reports WHERE filed <= $cutoff),
+        y AS (SELECT * FROM r WHERE full_year AND own <= $cutoff
+              QUALIFY row_number() OVER (PARTITION BY cik, own ORDER BY filed, accn) = 1),
+        l AS (SELECT * FROM y QUALIFY row_number() OVER (PARTITION BY cik ORDER BY own DESC) = 1)
         SELECT l.cik, l.hi / p.hi - 1
-        FROM l JOIN y p ON p.cik = l.cik AND l.period_end - p.period_end BETWEEN {YEAR_DAYS[0]} AND {YEAR_DAYS[1]}
-        WHERE l.period_end > $oldest AND l.lo = l.hi AND p.lo = p.hi AND p.hi > 0
-        QUALIFY row_number() OVER (PARTITION BY l.cik ORDER BY abs(l.period_end - p.period_end - 365), p.period_end) = 1
+        FROM l JOIN y p ON p.cik = l.cik AND l.own - p.own BETWEEN {YEAR_DAYS[0]} AND {YEAR_DAYS[1]}
+        WHERE l.own > $oldest AND l.lo = l.hi AND p.lo = p.hi AND p.hi > 0
+          AND NOT EXISTS (SELECT 1 FROM r u WHERE u.cik = l.cik AND NOT u.full_year AND u.form NOT LIKE '%/A'
+                                              AND u.filed > l.filed AND (u.own IS NULL OR u.own > l.own))
+        QUALIFY row_number() OVER (PARTITION BY l.cik ORDER BY abs(l.own - p.own - 365), p.own) = 1
         ORDER BY l.cik
-    """, {"cutoff": cutoff(month), "reserved": RESERVED_FROM, "oldest": shift(month, -REPORT_MONTHS)}).fetchall()
+    """, {"cutoff": cutoff(month), "oldest": shift(month, -REPORT_MONTHS)}).fetchall()
     return dict(rows)
 
 
@@ -232,6 +265,8 @@ def updates(name: str, first: date, last: date) -> list[date]:
 def form(con: duckdb.DuckDBPyConnection, name: str, rets: Returns, first: date, last: date) -> Formed:
     """Quintiles at each update formation behind return months first to last."""
     out = Formed()
+    if name == "AssetGrowth":
+        annual_reports(con)
     for f in updates(name, first, last):
         raw = momentum(rets, f) if name == "Mom12m" else asset_growth(con, f)
         ok = eligible(con, f)
@@ -388,8 +423,13 @@ def render(result: dict, meta: dict) -> str:
             "firms is drawn from it.",
             "- Accounting dates: the lab uses a report from its filing date (a filing dated on the formation month's last "
             "session counts from the next month); the reference waits a fixed 6 months after the year end.",
-            "- Annual reports: the lab needs both years' own reports in XBRL, which smaller companies began to file in "
-            "2011, so its first asset-growth formations hold fewer of them.",
+            "- Annual reports: each year's assets come from that year's own first report, never from a later report's "
+            "comparative column. Smaller companies began to file XBRL in 2011, so the first asset-growth formations hold "
+            "few companies: compare ranked with eligible above. The tolerances are not adjusted for it.",
+            f"- Age: the latest year end must be less than {REPORT_MONTHS} month-ends old; one exactly that old is out.",
+            "- Transition periods: no signal until two full years with reports of their own.",
+            "- Month-ends: the quote rule and every return use the month's last session, the close the portfolio is formed "
+            "at. Filings stop one session earlier.",
             "- Prices: stored closes, splits and ex-date dividends, against CRSP returns. The lab has no delisting return.",
             "- Missing months: the lab needs all 11 momentum months; the reference counts a missing one as 0.",
             "- Carried members: the lab drops a company with no signal at an update; the reference can keep its earlier "

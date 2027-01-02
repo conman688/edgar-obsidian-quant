@@ -232,7 +232,7 @@ def _snapshots(con, dates, policy, out, insider_window_days, progress, sic, line
 ENTRIES = ("close", "next_close")
 
 
-def returns_sql(source: str, entry: str = "close", lineage: bool = False) -> str:
+def returns_sql(source: str, entry: str = "close", lineage: bool = False, sessions: str | None = None) -> str:
     """source rows (cik, as_of, price_date, close_raw, ...) plus ret_<h>m and exit_gap_<h>m.
 
     Total return on today's share basis: price / split_factor, plus split-adjusted dividends
@@ -248,12 +248,19 @@ def returns_sql(source: str, entry: str = "close", lineage: bool = False) -> str
 
     lineage (inside price_lineage): a change between two symbols a continuity quote proves for
     the series on their dates is not a break (review C6); any other ticker change still is.
+
+    sessions (the M14 lab): a table (month, session) naming each month-end's last session. The exit is then
+    the latest close on or before that session, known once the feed has reached it. Without it the exit date
+    is the calendar month-end. A month-end not in the table has no return.
     """
     if entry not in ENTRIES:
         raise ValueError(f"entry must be one of {ENTRIES}, not {entry!r}")
     nxt = entry == "next_close"
     series_ticker = lineage_ticker_sql("p") if lineage else "ticker"
     known = "m = {h} AND target <= last.d"
+    target = "last_day((s.as_of + to_months(h.m))::DATE)"
+    if sessions:
+        target = f"(SELECT session FROM {sessions} WHERE month = {target})"
     cols = ",\n".join(
         f"max(CASE WHEN {known.format(h=h)} AND NOT broke THEN ret END) AS ret_{h}m, "
         f"bool_or(CASE WHEN {known.format(h=h)} THEN gap END) AS exit_gap_{h}m, "
@@ -265,7 +272,7 @@ def returns_sql(source: str, entry: str = "close", lineage: bool = False) -> str
         SELECT s.cik, s.as_of, {"n.price_date" if nxt else "s.price_date"} AS entry_date, {"n.close_raw" if nxt else "s.close_raw"} AS entry_raw, h.m,
                -- Month end h months on: for month-end rebalances the 1m exit is the next
                -- rebalance date (April 30 + 1 month is May 31, not May 30; review C2).
-               last_day((s.as_of + to_months(h.m))::DATE) AS target{", s.price_date AS base_date" if nxt else ""}
+               {target} AS target{", s.price_date AS base_date" if nxt else ""}
         FROM s{" ASOF LEFT JOIN prices n ON n.cik = s.cik AND n.price_date > s.price_date" if nxt else ""} CROSS JOIN (SELECT unnest({list(HORIZONS)}) AS m) h
         WHERE s.close_raw IS NOT NULL
     ),

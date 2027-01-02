@@ -154,8 +154,9 @@ A research tool outside the screen: it changes no filter, rank, shortlist or for
 every eligible company on asset growth and on 12-month momentum and compares the monthly long-short
 returns with one pinned Open Source Asset Pricing file (not in the repo; checked by size and sha256).
 The report goes to `reports/m14-calibration-<date>.md`. The plan allows one run and one corrected
-rerun, so the command counts those reports and refuses a third. It also refuses the live file, and any
-start while a scheduled run holds the lock.
+rerun, so the command counts those reports and refuses a third. An attempt is spent when its report file is
+created, just before the comparison. It also refuses the live file, and holds the run lock while it works
+(about a minute), so no scheduled run overlaps it.
 
 Safeguards and limits:
 - Leak check: the whole run is repeated with numbers visible from their period end, weeks
