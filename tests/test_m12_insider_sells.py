@@ -255,14 +255,15 @@ def test_backtest_metrics_sql_is_unchanged_so_its_snapshot_cache_survives():
     # identity (shortlist fix 6b), cover shares per class (M11 2b), debt confirmed zero (M11 2c),
     # reviewed company-specific capex (M11 2d), the insider price checked against the latest close
     # within 5 days (M13 item 10 fix 8), no market cap from unverified cover classes (ROADMAP item 12),
-    # noncontrolling interest in EV (PR #26) and year-to-date periods counted in weeks (ROADMAP item 25 (g)):
+    # noncontrolling interest in EV (PR #26), the listed class's own value (ROADMAP item 25) and year-to-date
+    # periods counted in weeks (item 25 (g)):
     # every cached snapshot recomputes once.
     import hashlib
     from src.screen import metrics_sql
     assert hashlib.sha256(metrics_sql(90, "as_last_known").encode()).hexdigest() == \
-        "d771ce9f3745228f087c565c3d8ca0d065a88adf1c47dea2c40bc356efbda183"
+        "8d55f48460e634f339ae7f6332e3cb2098216ee42f5486da06edafeee7bf60e1"
     assert hashlib.sha256(metrics_sql(90, "as_first_reported").encode()).hexdigest() == \
-        "0845d4d360179af65f6a3e1d3806aec97d77fd02981861d41c2f3f462af59c2b"
+        "2695cb018c8a3c7418c3113ea66f6513bd46839be5aeabe09556118c1f34c709"
 
 
 def test_backtest_snapshot_cache_from_before_a1_is_reused(con, tmp_path):
