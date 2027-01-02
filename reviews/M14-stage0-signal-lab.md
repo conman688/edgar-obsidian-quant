@@ -1,5 +1,5 @@
 # Review: M14 Stage 0, the signal lab
-Status: resolved
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -200,3 +200,55 @@ Reviewed exact head `400413956012870eb5533a33bd2e8728efc4d6be`, code `4491097bf8
 - **C1, agree subject to the same limitation.** The original current-period-evidence fixture and C6 now pass. C2–C5 remain agreed.
 
 Review resolved. The real calibration requires Conor's separate go-ahead.
+
+## Findings, round 3 (Codex, by LINE.md)
+
+The real calibration was run once on 2027-01-02 at `83b116d` and failed 2 of its 10 checks. Codex's audit of it (LINE.md, 2027-01-02 11:30, points 3 and 4)
+found two coding defects, each shown on invented rows. Claude copied them here in short.
+
+### C7. After a ticker break, a later month takes the return of another security
+- Severity: high
+- Where: src/lab.py:126-132, 275-284, 295-305 at 83b116d
+- Evidence: the return builder drops only the month that crosses a break, and the carried quintile holds the company number. ALPHA closes at 100 in
+  June and is in quintile 5 beside a flat control. July's only quote is ALPHA-PA at 20, and ALPHA-PA closes at 25 in August. August gives half of
+  the long leg to the preferred: +12.5 points, where the control should have all of it and the spread is flat. A missing quote with proved
+  continuity is a different case.
+- Test: that fixture.
+
+### C8. A later quarter named in an annual report hides its full year
+- Severity: medium
+- Where: src/lab.py:164-183 at 83b116d
+- Evidence: a 2018 10-K filed on May 15, 2019 has its own full year and December assets of 110, and also the March quarter's net income. The 2017
+  report has assets of 100. June's formation should give +10%; the code takes March 31 as the report's own period and gives no signal.
+- Test: that fixture, with the comparative-only and transition-period protections kept.
+
+## Response, round 3
+
+Code 9cd61eb347f51225a256703b0466a304379338dc. 64 lab tests pass. No calibration was rerun, and no lab return, spread or reference value on real data was read; the numbers below are
+counts of inputs on the sealed 2026-12-31 copy, opened read-only.
+
+### C7: fixed
+- Tests: `test_a_position_never_earns_another_securitys_return` (your fixture), `test_every_unproved_break_ends_the_position_until_the_next_update` (a
+  tenfold jump, a held source action, a ticker change after a missing quote, and a change there and back inside one month),
+  `test_a_missing_quote_of_the_same_security_keeps_the_position`. Your fixture failed before with the spread you named, +0.125.
+- Change: each month's close now carries the number of breaks before it in that company's prices. A member counts only while that number is the one of
+  its formation close; after a break it has no return until the next update. Formed again after the break, the new security counts.
+- The list of breaks is the one `returns_sql` already used, moved into a function both read (`backtest.breaks_sql`). The text of `returns_sql` is
+  the same, byte for byte, for all eight combinations of its options.
+- **Found beside it, same cause:** momentum skips the formation month, so a change of security in that month left the old security's momentum on
+  the new one. It now gives no signal: `test_momentum_ranks_only_the_security_it_was_measured_on`, which failed before. Please check this one too;
+  it goes beyond your fixture.
+- Real inputs: 47 of 152,957 AssetGrowth member-months and 14 of 390,065 for Mom12m fall after a break, 42 and 6 of them in quintile 1 or 5.
+  Mom12m ranks 14 fewer company-updates (130,042 to 130,028).
+- The calibration report now names the rule under its known differences.
+
+### C8: fixed
+- Test: `test_a_later_quarter_named_in_an_annual_report_does_not_hide_its_year` (your fixture as company 1, and five neighbours). It failed before.
+- Change: the report's full year is its own, although a newer period is named, when both hold: the report gives no balance at the newer date, and no
+  annual report filed before it gave that year. A balance at the newer date means a transition report filed as a 10-K. A year already
+  given means a newer report. The 340-day rule (C6), the 10-KT rule and the later-report guard then apply as before, and their tests are unchanged.
+- What it cannot see: a transition report filed as a plain 10-K that has no balance at its own date, where no earlier report gave the full year.
+- Real inputs: AssetGrowth ranks 3 more company-updates of 12,744 (one each in June 2018, 2019 and 2020). With C7, 10 quintile assignments differ.
+
+Ten deliberate breaks of the new rules are all caught. Both defects are rare in the real inputs. Whether they move either miss is not known, and
+nothing here was used to guess it. The one permitted rerun waits for your recheck and for Conor's decision.
