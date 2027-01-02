@@ -309,6 +309,34 @@ def test_a_report_with_only_last_years_assets_is_not_last_years_report(con):
     assert growth(con, date(2020, 6, 30)) == {}
 
 
+def test_a_report_with_only_last_years_figures_is_not_last_years_report(con):
+    """Codex C6. A filing whose every figure is for 2018, filed after 2019 ended, may be the 2019 report with
+    only its comparative column: it is not the 2018 report (company 1), and a good 2018 report before it does
+    not stay the latest (2). Filed while 2019 still ran, it can only be 2018's own, however late (3)."""
+    y18, y19, mar = date(2018, 12, 31), date(2019, 12, 31), date(2020, 3, 20)
+    assets(con, 1, y18, 100.0, mar, accn="comparatives")
+    assets(con, 1, y19, 110.0, date(2020, 2, 20), accn="own")
+    assets(con, 2, date(2017, 12, 31), 100.0, date(2018, 2, 20))
+    assets(con, 2, y18, 110.0, date(2019, 2, 20))
+    assets(con, 2, y18, 110.0, mar, accn="comparatives")
+    assets(con, 3, y18, 100.0, y18 + timedelta(days=339))
+    assets(con, 3, y19, 110.0, date(2020, 2, 20))
+    assets(con, 4, y18, 100.0, y18 + timedelta(days=340))       # a 340-day year may have ended that day
+    assets(con, 4, y19, 110.0, date(2020, 2, 20))
+    assert growth(con, date(2019, 6, 30)) == pytest.approx({2: 0.10})
+    assert growth(con, date(2020, 6, 30)) == pytest.approx({3: 0.10})
+
+
+def test_a_transition_report_with_only_a_full_year_is_not_that_years_report(con):
+    """Codex C6: a 10-KT covers a shorter period, so a full year in it is the year before."""
+    for cik in (1, 2):
+        assets(con, cik, date(2017, 12, 31), 100.0, date(2018, 2, 20))
+    assets(con, 1, date(2018, 12, 31), 110.0, date(2019, 2, 20))
+    assets(con, 1, date(2018, 12, 31), 110.0, date(2019, 5, 20), form="10-KT")
+    assets(con, 2, date(2018, 12, 31), 110.0, date(2019, 5, 20), form="10-KT")
+    assert growth(con, JUN) == {}
+
+
 def test_a_report_whose_year_cannot_be_shown_leaves_the_signal_unknown(con):
     """Each company has good reports for 2017 and 2018. Then, before June 2019's cutoff:"""
     for cik in range(1, 9):
@@ -323,7 +351,7 @@ def test_a_report_whose_year_cannot_be_shown_leaves_the_signal_unknown(con):
     fact(con, 2, "Assets", None, date(2019, 3, 31), 120.0, day, "t2")
     # 3: the same, as an amendment: it corrects a known report and replaces none.
     fact(con, 3, "Assets", None, date(2018, 12, 31), 120.0, day, "t3", "10-K/A")
-    # 4: a late report for an older year.
+    # 4: figures for an older period only: a late report, or a newer one without its own figures.
     fact(con, 4, "NetIncomeLoss", date(2016, 7, 1), date(2016, 12, 31), 5.0, day, "t4")
     # 5: an event after the year end, outside the statements, in the 2018 report itself.
     fact(con, 5, "StockRepurchased", date(2019, 1, 1), date(2019, 2, 15), 5.0, date(2019, 2, 20), "5-2018-12-31-10-K")
@@ -333,7 +361,7 @@ def test_a_report_whose_year_cannot_be_shown_leaves_the_signal_unknown(con):
     fact(con, 7, "Assets", None, date(2016, 12, 31), 90.0, date(2017, 2, 20), "t7")
     # 8: a loss of the first 20 days of 2019, named in the 2018 report.
     fact(con, 8, "NetIncomeLoss", date(2019, 1, 1), date(2019, 1, 20), -1.0, date(2019, 2, 20), "8-2018-12-31-10-K")
-    assert growth(con, JUN) == pytest.approx({c: 0.10 for c in range(3, 9)})
+    assert growth(con, JUN) == pytest.approx({c: 0.10 for c in (3, 5, 6, 7, 8)})
 
 
 def test_a_transition_period_gives_no_signal_until_two_full_years(con):

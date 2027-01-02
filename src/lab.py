@@ -43,6 +43,9 @@ ANNUAL_FORMS = ("10-K", "10-K/A", "10-KT", "10-KT/A")
 RESERVED_FROM = date(2021, 1, 1)
 # Build: two year ends one year apart, as db/pit.py matches them (52 and 53-week years included).
 YEAR_DAYS = (355, 375)
+# A full year is at least this long (companyfacts.period_kind). So figures that ended fewer days before the
+# filing cannot be a comparative column: the report's own year would not have ended yet (Codex C6).
+OWN_DAYS = 340
 # Build: the latest year end must be less than 18 month-ends old: a year that ended exactly 18 before the
 # formation month is out. The reference gives a report 6 months to come out and then uses it for 12.
 REPORT_MONTHS = 18
@@ -153,7 +156,9 @@ def annual_reports(con: duckdb.DuckDBPyConnection) -> None:
     """Temp table lab_reports: every annual report filed before RESERVED_FROM, with its own period end `own`
     (STATEMENT_TAGS), whether a full year ends there, and the lowest and highest total assets it gives for
     that very date. Assets alone never say whose year a report is: a report may carry only last year's
-    balance (Codex C1)."""
+    balance (Codex C1), or only last year's figures (C6). So `own` is NULL, not known, when the newest period
+    ended OWN_DAYS or more before the filing, and for every transition report (10-KT), which has no full year.
+    A truly late report is lost with them: nothing else in the database gives a 10-K's period."""
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE lab_reports AS
         WITH x AS (
@@ -161,10 +166,15 @@ def annual_reports(con: duckdb.DuckDBPyConnection) -> None:
             WHERE taxonomy = 'us-gaap' AND form IN {ANNUAL_FORMS} AND filed < $reserved
               AND period_end <= filed + INTERVAL 7 DAY                                 -- db/pit.py's guard
         ),
-        r AS (
+        n AS (
             SELECT cik, accn, any_value(form) AS form, min(filed) AS filed,
-                   max(period_end) FILTER (WHERE tag IN {STATEMENT_TAGS} AND period_days >= 28) AS own
+                   max(period_end) FILTER (WHERE tag IN {STATEMENT_TAGS} AND period_days >= 28) AS newest
             FROM x GROUP BY cik, accn
+        ),
+        r AS (
+            SELECT cik, accn, form, filed,
+                   CASE WHEN filed - newest < {OWN_DAYS} AND form NOT LIKE '10-KT%' THEN newest END AS own
+            FROM n
         )
         SELECT r.cik, r.accn, r.form, r.filed, r.own, coalesce(bool_or(x.period_kind = 'annual'), FALSE) AS full_year,
                min(x.value) FILTER (WHERE x.tag = 'Assets' AND x.unit = 'USD' AND x.period_days = 0) AS lo,
@@ -427,6 +437,8 @@ def render(result: dict, meta: dict) -> str:
             "comparative column. Smaller companies began to file XBRL in 2011, so the first asset-growth formations hold "
             "few companies: compare ranked with eligible above. The tolerances are not adjusted for it.",
             f"- Age: the latest year end must be less than {REPORT_MONTHS} month-ends old; one exactly that old is out.",
+            f"- Late reports: figures that ended {OWN_DAYS} days or more before the filing may be a newer report's "
+            "comparative column, so that report's year is not known and gives no signal.",
             "- Transition periods: no signal until two full years with reports of their own.",
             "- Month-ends: the quote rule and every return use the month's last session, the close the portfolio is formed "
             "at. Filings stop one session earlier.",
