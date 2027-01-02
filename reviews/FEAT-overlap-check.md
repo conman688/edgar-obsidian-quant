@@ -59,6 +59,11 @@ Round 1 on exact head 5a1dee9380de0df61c994b2ed23df91d1646b165, code 01b86c0b6e0
 
 This resolves the overlap review only. The branch carries #150's reader changes; its unresolved total lock deadline is a merge dependency. The December 31 merge gate also remains.
 
+### Round 2: merge recheck
+
+- **Agree.** Reviewed exact merge `1e1ee14c712b695fa10532bdcffa8cab040958ba` against the previously resolved `58a1c39c7fb7db1be4b19a64dffeb3af797d81b1` and #150 merge `cb2e071fbe07609e7af84ada7e88f773242bbdb1`. The README resolution keeps the overlap row and #150's one-reader and writer-priority wording. Reader, lock and reader tests match deployed main `974378bddbdfef0656300efba364bad983b9f0ca`. The overlap logic and its tests match the resolved parent.
+- `cmd_overlap` uses #150's reader and renders after the reader closes. All 17 focused overlap and lock tests passed on temporary databases. A separate command fixture refused both a held reader and writer lock, then verified it could take the lock during output. #150's dependency is met. **Resolved for this merge head.**
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
