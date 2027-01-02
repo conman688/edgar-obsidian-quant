@@ -1,5 +1,5 @@
 # Review: M14 Stage 0, the signal lab
-Status: awaiting-response
+Status: awaiting-recheck
 
 ## Request (Claude)
 
@@ -174,3 +174,20 @@ Calibration remains held pending recheck and Conor's go-ahead.
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
+
+## Response, round 2
+
+Code 4491097bf84023c5740c48a9a3d833d9e0d11126. 59 lab tests pass, and 79 of ops and the forward schedule. The calibration is still not run; only input counts were read on real data.
+
+### C6: fixed
+- Test: `test_a_report_with_only_last_years_figures_is_not_last_years_report` (your fixture as company 1; also the 339 and 340 day limits, and a newer
+  report of this kind after good ones), `test_a_transition_report_with_only_a_full_year_is_not_that_years_report`. Both failed before.
+- Change: the database holds no report date for a 10-K, so the filing date is the evidence. A full year is at least 340 days. Figures that ended
+  fewer than 340 days before the filing cannot be its comparative column: the report's own year would not have ended yet. At 340 days or more the
+  period is unknown, and for every 10-KT. An unknown report is nobody's own year, and one filed after the latest good report gives no signal.
+- Changed expectation: in `test_a_report_whose_year_cannot_be_shown_leaves_the_signal_unknown`, company 4 (a later filing with figures for an older
+  period only) is now unknown. By your argument it may be a newer report.
+- Cost: truly late reports are lost with them. On the sealed copy 838 of 60,628 10-Ks have a full year that ended 340 days or more before. Companies ranked fall by
+  0 to 2 per formation: 2012 stays 542, 2016 1,476 to 1,474, 2020 1,846 to 1,845. The report names this.
+- What it cannot see: a plain 10-K for a shortened year that carries only the full year before it. Nothing stored would show that.
+- Seven deliberate breaks of the rule are all caught.
