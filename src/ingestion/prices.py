@@ -37,6 +37,7 @@ HISTORY_START = date(2010, 1, 1)    # 52-week highs for a 2011+ backtest
 REFRESH_OVERLAP = timedelta(days=7)  # re-read the last week to catch late corrections
 EXCHANGES = ("NYSE", "Nasdaq")
 OUTAGE_BATCHES = 3                   # strict daily: this many whole batches failing in a row = outage
+PREFERRED = "-P[A-Z]?$"              # SEC's form of a NYSE preferred share: BEPF-PA, PHXE-P
 USABLE = "isfinite(close_raw) AND close_raw > 0"    # a stored close that can be a price (Codex C4, #143)
 
 
@@ -94,6 +95,10 @@ def universe(con: duckdb.DuckDBPyConnection, exchanges: tuple[str, ...] = EXCHAN
     class first, e.g. GOOGL before GOOG) that trades on one of `exchanges`. Financials
     and shells are skipped: the screens exclude them. A changed primary ticker
     returns last_date None so the full history is fetched again.
+
+    A company whose first-listed ticker is a preferred share (PREFERRED) is left out, also when asked
+    for by name: its common is not listed, and the next ticker can be its notes (BEPF-PA, then BEPH, once
+    BEP left the list). Its stored prices stay as they are and go stale, which the screens show.
     """
     where = "t.ticker IN (SELECT unnest($tickers))" if tickers else \
         "t.exchange IN (SELECT unnest($exchanges)) AND NOT c.is_financial AND NOT c.is_shell"
@@ -105,6 +110,7 @@ def universe(con: duckdb.DuckDBPyConnection, exchanges: tuple[str, ...] = EXCHAN
         WHERE {where} AND t.cik IN (SELECT cik FROM loaded_filings)
         QUALIFY row_number() OVER (
             PARTITION BY t.cik ORDER BY coalesce(list_position(c.tickers, t.ticker), 999), t.ticker) = 1
+            AND NOT regexp_matches(t.ticker, '{PREFERRED}')
         ORDER BY 3 NULLS FIRST, 2
     """, {"tickers": [x.upper() for x in tickers]} if tickers else {"exchanges": list(exchanges)}).fetchall()
     return rows

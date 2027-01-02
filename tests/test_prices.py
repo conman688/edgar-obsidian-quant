@@ -437,6 +437,53 @@ def test_ticker_change_with_full_source_history_still_replaces_it():
     assert con.execute("SELECT count(*) FROM dividends WHERE cik = 2").fetchall() == [(0,)]
 
 
+# --- Preferred shares (2027-01-02): BEP left the SEC list and BEPF-PA replaced its closes from 2020-02-20 ---
+
+def _list_nvda(con, symbols):
+    con.execute("DELETE FROM tickers WHERE cik = 2")
+    con.executemany("INSERT INTO tickers VALUES (2, ?, 'Nvidia', 'NYSE', DATE '2027-01-02')", [[s] for s in symbols])
+    con.execute("UPDATE companies SET tickers = ? WHERE cik = 2", [symbols])
+
+
+@pytest.mark.parametrize("listed", [["NVDF-PA", "NVDH", "NVD-PA"], ["NVDA-P"]])
+def test_a_preferred_share_never_replaces_the_common_shares_history(listed):
+    # The common is off the list. SEC puts the common first, so a preferred share in first place means
+    # the common is not there. The next symbol (NVDH: notes, like BEPH) does not take its place either.
+    con = connect(":memory:")
+    seed(con)
+    prices.load(con, pause_s=0, download=FakeYahoo({"NVDA": NVDA}))
+    tables = ("prices", "splits", "dividends", "price_status", "price_actions_held")
+    before = {t: con.execute(f"SELECT * FROM {t} WHERE cik = 2 ORDER BY ALL").fetchall() for t in tables}
+    assert len(before["prices"]) == 4
+    _list_nvda(con, listed)
+    other = yahoo([("2024-06-06", 25.0, 1e6, 0.3, 0.0), ("2024-06-11", 25.1, 1e6, 0.0, 0.0), ("2026-11-06", 25.2, 1e6, 0.0, 0.0)])
+    fake = FakeYahoo({s: other for s in listed})
+    prices.load(con, pause_s=0, download=fake)
+    prices.load(con, tickers=listed[:1], pause_s=0, download=fake)          # nor when it is asked for by name
+    assert {t: con.execute(f"SELECT * FROM {t} WHERE cik = 2 ORDER BY ALL").fetchall() for t in tables} == before
+    assert not {s for asked, _ in fake.calls for s in asked} & set(listed)
+
+
+def test_the_common_takes_over_again_when_it_is_listed():
+    # A company whose closes came from a preferred share is priced from its common once that is listed first.
+    con = connect(":memory:")
+    seed(con)
+    _list_nvda(con, ["NVDF-PA"])
+    con.execute("INSERT INTO prices VALUES (2, 'NVDF-PA', DATE '2024-06-11', 25.1, 1e6, 'yahoo')")
+    con.execute("INSERT INTO price_status VALUES (2, 'NVDF-PA', 'ok', DATE '2024-06-11', DATE '2024-06-11', NULL, now())")
+    _list_nvda(con, ["NVDA", "NVDF-PA"])
+    prices.load(con, pause_s=0, download=FakeYahoo({"NVDA": NVDA}))
+    assert con.execute("SELECT DISTINCT ticker FROM prices WHERE cik = 2").fetchall() == [("NVDA",)]
+
+
+@pytest.mark.parametrize("symbol", ["BF-B", "MOG-A", "PBR-A", "AKO-A", "P", "PPL", "AGM-A"])
+def test_share_classes_are_still_priced(symbol):
+    con = connect(":memory:")
+    seed(con)
+    _list_nvda(con, [symbol])
+    assert [t for c, t, _ in prices.universe(con) if c == 2] == [symbol]
+
+
 def test_refresh_after_a_rename_keeps_old_rows_inside_its_window():
     # Codex, C1 edge 1: only an OLD quote on 10-30, NEW from 11-05. The next normal refresh
     # starts at 11-06 - 7 days = 10-30; it must not delete the OLD row or its dividend (which
