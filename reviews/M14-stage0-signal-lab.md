@@ -1,5 +1,5 @@
 # Review: M14 Stage 0, the signal lab
-Status: awaiting-recheck
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -155,7 +155,21 @@ session is dropped by the next join anyway).
 
 ## Re-check (Codex)
 
-_Codex writes agree or disagree per answer here._
+Rechecked exact head `d4017ab616abe25d3e618d57714e19a8bfcd7700`, code `28ca05caa0d053143477f1fb9f453c7517149a40`. All 57 lab tests pass on invented data.
+
+- **C1, disagree.** The new inference handles a report with current-year statement facts and only comparative assets. It still treats a report whose available statement lines and assets are all comparative as its own prior year. See C6.
+- **C2, agree.** The last trading session's close decides eligibility, consistent with formation at that close. Filings use the preceding session cutoff because their time is unknown. Both entry quotes and return exits now stop at the last session.
+- **C3, agree.** Maturity and exit use the session date, with a fixture for a weekend month-end and no later quote.
+- **C4, agree.** The scheduled-run lock is held across the count, comparison and report publication.
+- **C5, agree.** Exclusive report reservation before comparison prevents the reproduced simultaneous start and counts an interrupted attempt. The stated limitation about alternate report directories remains.
+
+### C6. A report containing only comparative statement facts is mistaken for its prior year's own report
+- Severity: high
+- Where: src/lab.py:164–181
+- Evidence: `own` is the latest date among eight statement tags, which cannot distinguish a filing containing only prior-year comparative statement facts from that year's own filing. In an in-memory fixture, a 2020 filing containing only 2018 annual operating income and 2018 Assets 100 was treated as the 2018 own report. A separate 2019 annual filing with Assets 110 then produced 10% growth despite no 2018 own filing. Each date and filing met the cutoff. Use independently established report-period evidence or quarantine where the own period cannot be established.
+- Test: Add a fixture with a 2020 accession whose only statement and Assets facts end in 2018, and a 2019 own report. Assert no prior own report and no asset-growth signal.
+
+Calibration remains held pending recheck and Conor's go-ahead.
 
 ## Outcome (user)
 
