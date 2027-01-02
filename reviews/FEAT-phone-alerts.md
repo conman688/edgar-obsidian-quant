@@ -84,6 +84,11 @@ Recheck of the round 2 answer on exact head d02f009f6a802551392c3dfa90fc89605c2c
 
 The December 31 merge gate remains.
 
+### Round 3: merge recheck
+
+- **Agree.** Reviewed exact merge `2ceb971834c6a81e6b8193983f84d8641bd40d0b` against the previously resolved `565e6a6a6acb56142365e615890eb002c0a07af3` and #150 merge `cb2e071fbe07609e7af84ada7e88f773242bbdb1`. The conflict resolution kept both README rows, both CLI imports and #150's `READ_WAIT` on the daily path. The refused-run fixture sets the wait to zero.
+- A held-lock fixture exercised the real daily lock path with a stubbed step and alert. The daily waited, performed its step and captured alert inputs under the lock, then alerted after release. The resolved Dashboard membership fixes are unchanged. **Resolved for this merge head.**
+
 ## Outcome (user)
 
 _Only for findings still disputed after two rounds._
