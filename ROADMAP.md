@@ -18,7 +18,7 @@ A missed month-end is never filled in later.
 | Open work (`## Order` item) | State | Waits for |
 |---|---|---|
 | Same-night price retry (18) | Live since 12-24; not yet needed, so untried on a thin night | A thin night |
-| Second source for missing closes (19) | Draft #144, off. Not on course: its first real comparison was not clean | By 12-30: Massive's written answer that its terms allow use in the forward benchmark, a clean comparison over five sessions, and Codex's review. Otherwise it stays out |
+| Second source for missing closes (19) | Draft #144, off, not used for the 12-31 record | Nothing planned: Massive gave no permission for the forward benchmark, and the first comparison was not clean |
 | Two small Yahoo tests (18) | Approved, waiting | The nights of 12-28 to 12-30 |
 | Three screen data fixes (17) | Planned | The 12-31 record; (b) and (c) also need the user's yes before deploy |
 | Filing-language pilot (20) | Plan and scripts written, download approved | The 12-31 record, saved and checked |
@@ -1811,7 +1811,8 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-24):
     - Permission is separate from access. The user made the account and key on 2026-12-26, which gives access.
       Section 5(d) of Massive's market data terms (https://massive.com/legal/market-data-terms-of-service)
       covers creating or calculating a benchmark, not only publishing one, and the forward record calculates
-      a private one from these closes. The user asked Massive about this use on 2026-12-26; no answer yet.
+      a private one from these closes. The user asked Massive about this use on 2026-12-26.
+      Its support pointed to the terms and gave no permission, so gate (1) is not met and #144 stays out.
     - Comparison so far (2026-12-26, one of five sessions, ten requests): on 12-09 no close filled from Massive
       differs from Yahoo's. With the companies hidden that Yahoo left out on 12-23, 45 of 2,400 stay empty and
       12 had no close anyway: 57 missing against 41 allowed. Of the 45, 25 had no trade that day, 14 moved more
@@ -1887,6 +1888,12 @@ Remaining work, in order (user, 2026-12-01: "set the order"; status 2026-12-24):
       the saved FY2025 10-K (0000077476-26-000007). Check operating profit, operating cash flow and capex on
       the same basis. Reject an unmatched span or one that starts mid-year. Count the other issuers affected
       before proposing a general change. PEP's insider-trade issue remains under 17(c).
+      - Built in draft #153 (user, 2026-12-26), not to be merged before the 12-31 record is saved and checked: a year to
+        date of 16, 24, 28 or 36 weeks counts when the prior year has one of the same length. On the December 26 backup
+        4 companies change: PEP (0000077476-26-000048, to 2026-09-05) and BRID (0001493152-26-039892, to 2026-07-10) go
+        from quarantine to fail; ACI (0001646972-26-000065, to 2026-09-12) and DPZ (0001286681-26-000040, to 2026-09-06)
+        stay fail and lose `stale_financials`. The shortlist does not change. Over a year 12 screened companies file such
+        periods. Left out on purpose: four more whose fiscal year changed (FDX, FDXF, FERG, LFCR).
       - Next, carry the AN and APA evidence into the existing items. Under (e), AN's 2026-09-30 balance
         sheet shows $4.344B of recourse borrowings, including the $555M commercial paper used by the
         screen, and $2.587B of nonrecourse debt. Reconcile the debt note and vehicle floorplan obligations

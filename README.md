@@ -437,7 +437,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | Path | Role |
 |---|---|
 | `src/db/schema.py` | DuckDB tables: immutable XBRL facts, splits, prices, Form 4 rows, run ledger |
-| `src/db/pit.py` | Point-in-time resolution (`filed <= as_of`), tag fallback ladder, TTM |
+| `src/db/pit.py` | Point-in-time resolution (`filed <= as_of`), tag fallback ladder, TTM (also for quarters of 12 or 16 weeks) |
 | `src/db/queries.py` | Screens: share-count trend, valuation, cluster buys, insider holdings |
 | `src/screen.py` | `screen`: joins the screens into one ranked, traceable table; Parquet snapshot |
 | `src/backtest.py` | Monthly point-in-time backtest, snapshot cache, forward returns, leak check, report |
@@ -469,6 +469,7 @@ Uncapped, a heavy query on an 8 GB machine with little free disk can crash the c
 | `src/ops.py` | `run`, `backup`, `schedule`: run lock, steps, `run_log`, health report, backup and retention, launchd files |
 | `src/journal.py` | Decision journal: frozen screen snapshot, journal notes read back, return since the decision |
 | `tests/test_failure_modes.py` | One test per audited failure mode |
+| `tests/test_ttm_week_quarters.py` | Trailing 12 months for quarters of 12 or 16 weeks (PepsiCo, Albertsons) |
 | `tests/test_reader.py` | Read-only access: nothing can be changed or reached outside, the time limit, one read at a time, giving way to runs |
 | `tests/test_ingest.py` | Bulk load idempotency, crash resume, reference data, conditional download |
 | `tests/test_ingest_recovery.py` | 304 after failed or filtered loads, M0 upgrade, facts added to known filings |
