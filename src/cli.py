@@ -31,7 +31,7 @@ from typing import Callable
 
 import duckdb
 
-from src import backtest, config, ops, reader
+from src import alerts, backtest, config, ops, reader
 from src.db.pit import concept_sql
 from src.db.schema import connect
 from src.ingestion import (companyfacts, events_8k, factors, form4_sources, form13f, form144, form_index,
@@ -919,9 +919,25 @@ def _run_forward() -> None:
 
 
 def cmd_run(args) -> None:
-    """A scheduled run: lock, backup (weekly), the job's steps on one connection, health report."""
-    if args.job == "forward":
-        return _run_forward()
+    """A scheduled run, then the phone alert about it (src/alerts.py), whatever way the run ended."""
+    r = new = error = None
+    try:
+        if args.job == "forward":
+            _run_forward()
+        else:
+            r, new = _run_job(args)
+            if r["status"] != "ok":
+                sys.exit(1)
+    except (Exception, SystemExit) as e:
+        error = e
+        raise
+    finally:
+        alerts.after_run(args.job, r, error, new)
+
+
+def _run_job(args) -> tuple[dict, dict | None]:
+    """Lock, backup (weekly), the job's steps on one connection, health report. Returns the run and what
+    the alert needs from the database."""
     today = date.today()
     ops.raise_open_files()
     try:
@@ -945,6 +961,7 @@ def cmd_run(args) -> None:
                 r = ops.run_steps(con, args.job, steps, today, backup=b,
                                   throttled=lambda: _client().throttled if _client.cache_info().currsize else 0,
                                   dropped=lambda: _client().dropped if _client.cache_info().currsize else 0)
+                new = alerts.after_steps(con, config.VAULT_DIR, today)
     except ops.RunLocked as e:
         sys.exit(f"not started: {e}")
     report = ops.render_health(r)
@@ -953,8 +970,7 @@ def cmd_run(args) -> None:
         upsert_note(config.VAULT_DIR / "Reports" / "Health.md",
                     {"type": "health", "job": r["job"], "status": r["status"], "started": r["started"],
                      "warnings": len(r["warnings"])}, report)
-    if r["status"] != "ok":
-        sys.exit(1)
+    return r, new
 
 
 def _step(parser: argparse.ArgumentParser, argv: list[str], con) -> None:
