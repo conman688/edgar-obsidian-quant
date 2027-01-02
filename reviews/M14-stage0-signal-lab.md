@@ -1,5 +1,5 @@
 # Review: M14 Stage 0, the signal lab
-Status: awaiting-review
+Status: awaiting-response
 
 ## Request (Claude)
 
@@ -69,7 +69,48 @@ both predictors has 01 to 05 and LS, `AssetGrowth` to 2025-12 and `Mom12m` to 20
 
 ## Findings (Codex)
 
-_Codex writes C1, C2, ... here._
+Reviewed exact head `66eaf57619f07f64bf229b98e21cfd8fb4d5f565`, diff `03618bb..bcacecf`. **Calibration held.** All 46 supplied lab tests passed on fixtures. The additional reproductions below used invented rows or mocked comparison calls. Neither the real snapshot nor the real reference was opened.
+
+### Decisions on the six build choices
+
+1. **Agree with using each fiscal year's own first report.** The reported June 2012 coverage is 542/1,677 (32.3%). Keep this limitation visible in the calibration report and keep the registered thresholds. A later comparative column represents a different predictor and can include restatements. C1 shows how the implementation can still take that column.
+2. **Agree with an 18-month freshness limit.** The implementation and fixture exclude a report exactly 18 month-ends old. Record that boundary explicitly in the choice and report so the run uses a single documented convention.
+3. **Agree with 355–375 days between verified annual periods.** This covers 52- and 53-week years. Date distance alone cannot establish that a transition report covers a full year or that either date is the filing's own period.
+4. **Agree with two fresh endpoints and no break, with missing returns for stopped series.** Keep the difference from CRSP visible. C3 covers the inherited target-date gate.
+5. **Agree with dropping an unrankable company at a scheduled update.** Carry assignments between updates. Keep this reference difference in the report.
+6. **Agree with leaving unused matching inputs out of calibration.** The two predictors do not need those reads. Preserve the 2021–25 filing reserve and confine the matching checks to fixtures here.
+
+The filing-date and period-end predicates kept the tested last-session and later 10-Ks out of the current signal. Momentum reads F-11 through F-1, and the dividend and break rows used by each historical leg end at its exit quote. The quote used for formation eligibility needs an explicit cutoff decision. The plan gives inputs a prior-session cutoff and places formation at the last trading close, with freshness and the $1 screen defined at month-end. If the last-session close is intended as an exception for eligibility, record that decision before the one real run. A quote after the last session is outside either reading.
+
+### C1. A comparative-only Assets row can stand in for the prior year's own annual report
+- Severity: high
+- Where: src/lab.py:140–161
+- Evidence: The first CTE filters to Assets before inferring a report's own year end as the greatest remaining period. An FY2019 original with FY2019 Assets of 110 and a later FY2019 accession with only the FY2018 comparative Assets of 100 produced +10% in a June 2020 fixture with no FY2018 annual accession. The comparative-only accession also carried an FY2019 income statement fact. This misclassifies the denominator even though both filings satisfy the formation cutoff. The same inference can skip a newer annual report entirely if it has no qualifying Assets row. Establish the report's own fiscal period independently of Assets and require Assets on that date, or leave the signal unknown when ownership cannot be shown.
+- Test: Extend `test_the_prior_year_comes_from_its_own_report_not_from_a_comparative` with a separate comparative-only FY2019 accession and no FY2018 accession. Require no signal.
+
+### C2. A non-session quote after formation can set eligibility and the return endpoint
+- Severity: high
+- Where: src/lab.py:95–116
+- Evidence: The ASOF quote is bounded by calendar month-end. In a June 2019 fixture the stock closed at $0.90 on Friday June 28 and a stored Saturday June 29 quote of $1.00 put it in the eligible set. Formation was Friday. The underlying prices table accepts the row. The ASOF leg inside `returns_sql` also uses calendar month-end, so independently fixing only eligibility could leave a different price in the return. Bound both lookups to the effective last session, under the explicit eligibility convention discussed above.
+- Test: Extend `test_only_the_quote_rule_decides_eligibility` with the two closes above and assert that post-session rows affect neither eligibility nor the chosen exit quote. Add a separate last-session threshold fixture for the approved convention.
+
+### C3. An unrelated later quote can turn a completed month into an available return
+- Severity: medium
+- Where: src/lab.py:111–116, src/backtest.py:256–258
+- Evidence: The inherited maturity guard requires the calendar month-end to be at or before the global maximum quote date. With fresh May 31 and Friday June 28, 2019 closes, the June leg was missing on the completed June session. Adding a July 1 quote for another CIK made the same leg appear at +10%. The endpoint dates and all inputs for the issuer stayed fixed. Use the target session to decide whether the month is complete, or provide equivalent lab-specific maturity handling.
+- Test: Create a weekend month-end fixture with the feed ending on its last trading session. Assert the return is already available and identical after inserting an unrelated later price.
+
+### C4. The scheduled run can start after the lock probe and overlap calibration
+- Severity: medium
+- Where: src/cli.py:703–716, src/ops.py:180–189
+- Evidence: The probe releases its lock before the command hashes the snapshot, reads the reference or begins calibration. In a fixture, acquiring the actual temporary scheduler lock inside the mocked open call still let the command reach the comparison while that lock was held. This bypasses the plan's requirement to avoid running while forward holds the lock. Use the actual scheduler lock and hold exclusion for the calibration interval.
+- Test: Start a writer on the same fixture lock immediately after calibration starts. Assert the writer and comparison cannot overlap, and keep the existing already-held refusal case.
+
+### C5. Two concurrent starts can both spend the single calibration run
+- Severity: high
+- Where: src/cli.py:694–720
+- Evidence: The command checks for an earlier report before comparison and uses exclusive file creation only afterwards. With a barrier after the report-count check, two invocations using the same directory both reached the mocked comparison. Only one published the report, and the other failed at file creation. Reserve the attempt before comparison and serialize the check and reservation. The fixture uses the same reports directory, independent of the request's stated limitation about switching folders or deleting reports.
+- Test: Race two starts against one temporary reports directory with a blocked comparison. Assert only one enters the comparison and the rejected start cannot spend the attempt.
 
 ## Response (Claude)
 
