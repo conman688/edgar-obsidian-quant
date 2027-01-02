@@ -232,7 +232,30 @@ def _snapshots(con, dates, policy, out, insider_window_days, progress, sic, line
 ENTRIES = ("close", "next_close")
 
 
-def returns_sql(source: str, entry: str = "close", lineage: bool = False) -> str:
+def _breaks(series_ticker: str) -> str:
+    """The CTEs adj and pb: every date on which a company's price series breaks."""
+    return f"""    adj AS (SELECT cik, price_date, ticker, {series_ticker} AS series, close_raw / split_factor(cik, price_date) AS a
+            FROM prices p),
+    pb AS (
+        -- A 10x jump, or a change of ticker (possibly another security: review
+        -- PRICES-ticker-change C1), breaks the series: no return across it.
+        SELECT cik, price_date AS d FROM (
+            SELECT cik, price_date, a, ticker, series, lag(a) OVER w AS prev, lag(ticker) OVER w AS prev_ticker,
+                   lag(series) OVER w AS prev_series
+            FROM adj WINDOW w AS (PARTITION BY cik ORDER BY price_date)
+        ) WHERE a >= {PRICE_BREAK} * prev OR (ticker <> prev_ticker AND series <> prev_series)
+        UNION ALL
+        SELECT cik, ex_date FROM price_actions_held      -- unresolved source action (review C2)
+    ),
+"""
+
+
+def breaks_sql() -> str:
+    """(cik, d): the dates returns_sql lets no return cross, one row per break."""
+    return f"WITH {_breaks('ticker').rstrip().removesuffix(',')} SELECT cik, d FROM pb"
+
+
+def returns_sql(source: str, entry: str = "close", lineage: bool = False, sessions: str | None = None) -> str:
     """source rows (cik, as_of, price_date, close_raw, ...) plus ret_<h>m and exit_gap_<h>m.
 
     Total return on today's share basis: price / split_factor, plus split-adjusted dividends
@@ -248,12 +271,19 @@ def returns_sql(source: str, entry: str = "close", lineage: bool = False) -> str
 
     lineage (inside price_lineage): a change between two symbols a continuity quote proves for
     the series on their dates is not a break (review C6); any other ticker change still is.
+
+    sessions (the M14 lab): a table (month, session) naming each month-end's last session. The exit is then
+    the latest close on or before that session, known once the feed has reached it. Without it the exit date
+    is the calendar month-end. A month-end not in the table has no return.
     """
     if entry not in ENTRIES:
         raise ValueError(f"entry must be one of {ENTRIES}, not {entry!r}")
     nxt = entry == "next_close"
     series_ticker = lineage_ticker_sql("p") if lineage else "ticker"
     known = "m = {h} AND target <= last.d"
+    target = "last_day((s.as_of + to_months(h.m))::DATE)"
+    if sessions:
+        target = f"(SELECT session FROM {sessions} WHERE month = {target})"
     cols = ",\n".join(
         f"max(CASE WHEN {known.format(h=h)} AND NOT broke THEN ret END) AS ret_{h}m, "
         f"bool_or(CASE WHEN {known.format(h=h)} THEN gap END) AS exit_gap_{h}m, "
@@ -265,7 +295,7 @@ def returns_sql(source: str, entry: str = "close", lineage: bool = False) -> str
         SELECT s.cik, s.as_of, {"n.price_date" if nxt else "s.price_date"} AS entry_date, {"n.close_raw" if nxt else "s.close_raw"} AS entry_raw, h.m,
                -- Month end h months on: for month-end rebalances the 1m exit is the next
                -- rebalance date (April 30 + 1 month is May 31, not May 30; review C2).
-               last_day((s.as_of + to_months(h.m))::DATE) AS target{", s.price_date AS base_date" if nxt else ""}
+               {target} AS target{", s.price_date AS base_date" if nxt else ""}
         FROM s{" ASOF LEFT JOIN prices n ON n.cik = s.cik AND n.price_date > s.price_date" if nxt else ""} CROSS JOIN (SELECT unnest({list(HORIZONS)}) AS m) h
         WHERE s.close_raw IS NOT NULL
     ),
@@ -273,20 +303,7 @@ def returns_sql(source: str, entry: str = "close", lineage: bool = False) -> str
         SELECT l.*, p.price_date AS exit_date, p.close_raw AS exit_raw
         FROM legs l ASOF LEFT JOIN prices p ON p.cik = l.cik AND p.price_date <= l.target
     ),
-    adj AS (SELECT cik, price_date, ticker, {series_ticker} AS series, close_raw / split_factor(cik, price_date) AS a
-            FROM prices p),
-    pb AS (
-        -- A 10x jump, or a change of ticker (possibly another security: review
-        -- PRICES-ticker-change C1), breaks the series: no return across it.
-        SELECT cik, price_date AS d FROM (
-            SELECT cik, price_date, a, ticker, series, lag(a) OVER w AS prev, lag(ticker) OVER w AS prev_ticker,
-                   lag(series) OVER w AS prev_series
-            FROM adj WINDOW w AS (PARTITION BY cik ORDER BY price_date)
-        ) WHERE a >= {PRICE_BREAK} * prev OR (ticker <> prev_ticker AND series <> prev_series)
-        UNION ALL
-        SELECT cik, ex_date FROM price_actions_held      -- unresolved source action (review C2)
-    ),
-    cd AS (
+{_breaks(series_ticker)}    cd AS (
         SELECT cik, ex_date,
                sum(amount_raw / split_factor(cik, ex_date)) OVER (PARTITION BY cik ORDER BY ex_date) AS cum
         FROM dividends

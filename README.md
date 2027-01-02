@@ -144,6 +144,20 @@ An April 30 entry is explained by May's factors. It shows alpha and loadings for
 RF (invested months only) and for strategy minus universe. The factor files only explain past
 returns; they never feed the screen.
 
+Signal lab (M14 Stage 0, `src/lab.py`, plan `reports/m14-signal-lab-plan-2026-12-27.md`):
+
+```bash
+uv run python -m src.cli lab calibrate --db <read-only copy> --live <live file> --reference <parquet file>
+```
+
+A research tool outside the screen: it changes no filter, rank, shortlist or forward record. It sorts
+every eligible company on asset growth and on 12-month momentum and compares the monthly long-short
+returns with one pinned Open Source Asset Pricing file (not in the repo; checked by size and sha256).
+The report goes to `reports/m14-calibration-<date>.md`. The plan allows one run and one corrected
+rerun, so the command counts those reports and refuses a third. An attempt is spent when its report file is
+created, just before the comparison. It also refuses the live file, and holds the run lock while it works
+(about a minute), so no scheduled run overlaps it.
+
 Safeguards and limits:
 - Leak check: the whole run is repeated with numbers visible from their period end, weeks
   before filing. That version must score better, or the harness cannot tell look-ahead from skill.

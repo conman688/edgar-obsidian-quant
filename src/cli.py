@@ -720,6 +720,63 @@ def cmd_m13_forward(args) -> None:
     print(f"wrote {m13.write_forward(rec, Path(args.reports), before_publish=on_the_day)}")
 
 
+def _calibration_attempt(reports: Path, rerun: str | None, today: date) -> Path:
+    """The report file this attempt may write, or a refusal. The reports on disk are the count."""
+    earlier = sorted(reports.glob("m14-calibration-*.md"))
+    if len(earlier) > 1:
+        sys.exit(f"not run: {earlier[-1]} was the one corrected rerun; the plan ends Stage 0 here")
+    if earlier and not rerun:
+        sys.exit(f"not run: {earlier[0]} exists. The plan allows one corrected rerun, for a reviewed coding defect: "
+                 "name its test and review with --rerun")
+    if rerun and not earlier:
+        sys.exit("not run: --rerun given, but there is no earlier calibration report")
+    return reports / f"m14-calibration-{today.isoformat()}{'-rerun' if rerun else ''}.md"
+
+
+def cmd_lab_calibrate(args) -> None:
+    """M14 Stage 0 (reports/m14-signal-lab-plan-2026-12-27.md): the lab's two predictors against the pinned
+    reference file, on a read-only copy, never the live file: <reports>/m14-calibration-<date>.md.
+
+    The plan allows one run and, for a coding defect shown by a new failing test and reviewed, one
+    corrected rerun. An attempt is spent when its report file is created, just before the comparison, so a
+    second start or a run that breaks off cannot get another one (Codex C5). Keep the files.
+
+    The run lock is held from the count to the report (Codex C4): no scheduled run starts meanwhile. The
+    copy is hashed before, because the daily waits for the lock only READ_WAIT seconds."""
+    import tempfile
+
+    from src import lab, m13
+    reports = Path(args.reports)
+    db, digest = _m13_copy(args)
+    meta = {"run_date": date.today().isoformat(), "db": db.name, "db_sha256": digest, "commit": _commit(),
+            "reference": Path(args.reference).name, "rerun": args.rerun}
+    try:
+        with ops.run_lock(Path(args.live).parent / ".run.lock"):
+            out = _calibration_attempt(reports, args.rerun, date.today())
+            try:
+                ref = lab.read_reference(args.reference)
+            except (lab.LabError, OSError) as e:
+                sys.exit(f"not run: {e}")
+            # Spill files go to a folder of their own, never beside the sealed copy.
+            with tempfile.TemporaryDirectory() as tmp, contextlib.closing(m13.open_read_only(str(db))) as con:
+                con.execute("SET temp_directory = ?", [tmp])
+                con.execute("SET max_temp_directory_size = ?", [config.DB_TEMP_MAX])
+                reports.mkdir(parents=True, exist_ok=True)
+                try:
+                    f = open(out, "x")
+                except FileExistsError:
+                    sys.exit(f"not run: another start has just taken {out}")
+                with f:
+                    f.write(f"# M14 Stage 0 calibration, {meta['run_date']}: NOT FINISHED\n\nStarted, and broken off "
+                            f"before a result. It counts as an attempt.\n\nCopy `{db.name}`, sha256 `{digest}`. "
+                            f"Code `{meta['commit']}`.\n")
+                result = lab.calibrate(con, ref)
+            out.write_text(lab.render(result, meta))
+    except ops.RunLocked as e:
+        sys.exit(f"not run: {e}; try again when it is done")
+    print(f"wrote {out}: {'PASS' if result['pass'] else 'FAIL'}")
+
+
 def cmd_fetch_factors(args, con=None) -> None:
     """Factor returns for the backtest's attribution section (M12-A5). Touches no database."""
     root, today = Path(args.dir), date.today()
@@ -1089,6 +1146,16 @@ def build_parser() -> argparse.ArgumentParser:
     mf.add_argument("--helped", help="signals that helped in step 5, comma-separated (none: no candidate)")
     mf.add_argument("--reports", default="reports")
     mf.set_defaults(func=cmd_m13_forward)
+
+    lb = sub.add_parser("lab", help="M14: the signal lab, a research tool outside the screen")
+    lc = lb.add_subparsers(dest="lab", required=True).add_parser(
+        "calibrate", help="Stage 0: two known predictors against the pinned reference file, on a read-only copy")
+    lc.add_argument("--db", required=True, help="the read-only copy, named in the report by its sha256")
+    lc.add_argument("--live", required=True, help="the live database file, refused by path and by inode")
+    lc.add_argument("--reference", required=True, help="PredictorAltPorts_QuintilesEW.parquet, checked against its pin")
+    lc.add_argument("--rerun", help="the one corrected rerun: the new failing test and its review")
+    lc.add_argument("--reports", default="reports")
+    lc.set_defaults(func=cmd_lab_calibrate)
 
     ff = sub.add_parser("fetch-factors", help="download French, q5 and AQR factor returns as a dated snapshot "
                                               "for the backtest's attribution (no database)")
