@@ -79,6 +79,7 @@ peak profits are the most common way a stock looks cheap when it is not.
 | 1b, 1c, 1d, 3, 4c | The latest 10-K and 10-Q: cash flow statement, debt, lease and pension notes, cover page, equity note |
 | 2a, 2b, 5c | The last two earnings calls and results releases |
 | 4a: pay | The latest proxy statement (DEF 14A) |
+| 6b | `src.cli overlap` with the tickers the user names (README, "Read the data"). Ask for them; never open a broker account |
 
 **Method**
 - Normal EV/EBIT = the screen's EV, corrected for 1c and 1d, divided by average EBIT. The screen's limit is 6.
